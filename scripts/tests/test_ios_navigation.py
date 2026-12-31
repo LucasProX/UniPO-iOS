@@ -258,8 +258,13 @@ class PagePresentationTests(unittest.TestCase):
         self.assertLess(extra.index('choose(app,id:11,'), extra.index("checkMoments(app,school:school)"))
         self.assertLess(extra.index('"light"'), extra.index("checkMoments(app,school:school)"))
         catalogue = capture_names()
-        self.assertEqual(len(catalogue), 28)
-        self.assertEqual(catalogue[24:], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png", "trial-28-options.png"))
+        self.assertEqual(len(catalogue), 29)
+        self.assertEqual(catalogue[24:], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png",
+                                         "trial-28-options.png", "trial-29-letter-wall.png"))
+        wall = contents.split("tap(mailbox)", 1)[1].split('back(app, "表白墙"', 1)[0]
+        for expected in ['requirePage(app, "表白墙")', "致艺术楼门口的蓝伞同学", 'app.buttons["写一封信"]',
+                         'XCTAssertFalse(app.buttons["领取"]', "trial-29-letter-wall"]:
+            self.assertIn(expected, wall)
         for expected in ['"campus.post.119"', '"campus.post.119.photo.0"', '"campus.post.119.photo.1"',
                          '"campus.post.119.comments"', "第二张是不是旧图书馆背后", "下午三点去，树影会刚好落在窗上",
                          'comments.value as? String,"2"', 'app.buttons["取消发布"]', 'app.buttons["发 PO"]',

@@ -46,21 +46,23 @@ extension TrialCampus {
     /// The IDs below are reserved for the offline album. Local creations start
     /// above 100000. Deleted, edited and previously seen rows remain untouched.
     func addCampusMoments() {
-        guard !state.localFlag("photoEdition2") else { return }
+        let needsPhotos = !state.localFlag("photoEdition2")
+        let needsLetters = !state.localFlag("letterEdition1")
+        guard needsPhotos || needsLetters else { return }
         var posts = rows("posts")
         var comments = rows("comments")
-        if let cat = posts.firstIndex(where: { $0.localID() == 111 && $0.localID("authorId") == 2 &&
+        if needsPhotos, let cat = posts.firstIndex(where: { $0.localID() == 111 && $0.localID("authorId") == 2 &&
             $0.localText("status") == "published" && $0["editedAt"] == nil &&
             ($0["images"] as? [String]) == ["sample:orange","sample:grey","sample:kitten"] }) {
             posts[cat]["images"] = ["sample:sleepy","sample:blackcat","sample:calico"]
         }
 
-        func moment(_ id: Int64, after anchor: Int64, by owner: Int64, _ lane: CampusLane,
+        func moment(_ id: Int64, after anchor: Int64?, by owner: Int64, _ lane: CampusLane,
                     _ title: String, _ body: String, photos: [String] = [],
                     likes: Int, extras: TrialRow = [:], replies: [(Int64,String)]) {
             guard !posts.contains(where: { $0.localID() == id }) else { return }
-            let previous = posts.firstIndex(where: { $0.localID() == anchor })
-            let minutes = Int(112 - anchor) * 6 + 3
+            let previous = anchor.flatMap { id in posts.firstIndex(where: { $0.localID() == id }) }
+            let minutes = Int(112 - (anchor ?? 100)) * 6 + 3
             let created = iso(-Double(minutes * 60))
             var post: TrialRow = [
                 "id":id, "authorId":owner, "board":"school", "sourceType":"student",
@@ -81,50 +83,69 @@ extension TrialCampus {
                 ])
             }
         }
-        moment(119, after:110, by:8, .daily, "从来没往湖对面走过",
-               "绕远路去上课才发现，这边一排座位都能晒到太阳。顺手拍了两张。",
-               photos:["lakewalk","courtyard"], likes:42, extras:["labels":["绕路回宿舍"]],
-               replies:[(7,"第二张是不是旧图书馆背后？"),(10,"下午三点去，树影会刚好落在窗上。")])
-        moment(118, after:109, by:5, .daily, "夜宵投牛肉面一票",
-               "晚课结束从小门出来，拐角那家还开着。要吃凉面的早点去，我前面一位点走了最后一份。",
-               photos:["nightstall"], likes:23, replies:[(3,"还好你说了，我都准备下楼了。")])
-        moment(117, after:108, by:11, .question, "第一次实习，简历上的课设怎么写？",
-               "四个人的小组，我负责导入课表和处理重复课。现在只写了一行「负责数据处理」，自己读着都像没干活。",
-               likes:17, extras:["board":"major","guide":"internship","guideTitle":"第一次实习怎么准备",
-                                 "wall":["kind":"QUESTION","state":"OPEN","version":1,"capacity":0,"joined":0,"waiting":0] as TrialRow],
-               replies:[(6,"写一条导入失败的例子，再说你怎么让它能重新导入。面试也能顺着讲。"),
-                        (1,"我给项目录了半分钟操作，比贴一屏技术名词好讲。")])
-        moment(116, after:107, by:7, .daily, "这里真的只听得到翻书声",
-               "靠窗这一列有插座。去二楼记得带外套，坐了半小时才发现空调在头顶。",
-               photos:["quietfloor"], likes:34, replies:[(2,"上次在最里面那张桌子从午饭坐到闭馆。")])
-        var exhibition = TrialRow()
-        if currentActivityCard(701) != nil { exhibition["activity"] = ["id":701] as TrialRow }
-        moment(115, after:106, by:10, .club, "周末看展，有一张照片想找作者",
-               "进门左边那张下雨的操场，放大看才发现跑道上有一只小猫。想问问是怎么等到的。",
-               photos:["eventgallery"], likes:19, extras:exhibition,
-               replies:[(2,"摄影社周末有人值班，带你去问。")])
-        moment(114, after:105, by:3, .daily, "最后一球打了十七分钟",
-               "每次有人说投进就走，就全员突然不会投篮了。", photos:["eastcourt"], likes:51,
-               replies:[(11,"我路过两次，你们两次都在喊最后一个。"),(5,"下次换成投不进就走。")])
-        moment(113, after:104, by:6, .club, "这周三不讲课，互相试一下对方做的东西",
-               "带能跑的版本过来就好。上周同学只点了两下就发现我忘记做返回按钮，笑了半天。",
-               photos:["coding"], likes:27, extras:["board":"college"],
-               replies:[(1,"我带上次那个课表，这回可以改周次了。")])
-        moment(112, after:103, by:9, .daily, "今天没带耳机",
-               "走过琴房，听到有人把同一小节练了七遍。第八遍终于接上了，我在楼下也跟着松了口气。",
-               likes:76, replies:[(7,"那段和弦我也卡了一周。"),(8,"原来楼下还有听众。")])
+        if needsPhotos {
+            moment(119, after:110, by:8, .daily, "从来没往湖对面走过",
+                   "绕远路去上课才发现，这边一排座位都能晒到太阳。顺手拍了两张。",
+                   photos:["lakewalk","courtyard"], likes:42, extras:["labels":["绕路回宿舍"]],
+                   replies:[(7,"第二张是不是旧图书馆背后？"),(10,"下午三点去，树影会刚好落在窗上。")])
+            moment(118, after:109, by:5, .daily, "夜宵投牛肉面一票",
+                   "晚课结束从小门出来，拐角那家还开着。要吃凉面的早点去，我前面一位点走了最后一份。",
+                   photos:["nightstall"], likes:23, replies:[(3,"还好你说了，我都准备下楼了。")])
+            moment(117, after:108, by:11, .question, "第一次实习，简历上的课设怎么写？",
+                   "四个人的小组，我负责导入课表和处理重复课。现在只写了一行「负责数据处理」，自己读着都像没干活。",
+                   likes:17, extras:["board":"major","guide":"internship","guideTitle":"第一次实习怎么准备",
+                                     "wall":["kind":"QUESTION","state":"OPEN","version":1,"capacity":0,"joined":0,"waiting":0] as TrialRow],
+                   replies:[(6,"写一条导入失败的例子，再说你怎么让它能重新导入。面试也能顺着讲。"),
+                            (1,"我给项目录了半分钟操作，比贴一屏技术名词好讲。")])
+            moment(116, after:107, by:7, .daily, "这里真的只听得到翻书声",
+                   "靠窗这一列有插座。去二楼记得带外套，坐了半小时才发现空调在头顶。",
+                   photos:["quietfloor"], likes:34, replies:[(2,"上次在最里面那张桌子从午饭坐到闭馆。")])
+            var exhibition = TrialRow()
+            if currentActivityCard(701) != nil { exhibition["activity"] = ["id":701] as TrialRow }
+            moment(115, after:106, by:10, .club, "周末看展，有一张照片想找作者",
+                   "进门左边那张下雨的操场，放大看才发现跑道上有一只小猫。想问问是怎么等到的。",
+                   photos:["eventgallery"], likes:19, extras:exhibition,
+                   replies:[(2,"摄影社周末有人值班，带你去问。")])
+            moment(114, after:105, by:3, .daily, "最后一球打了十七分钟",
+                   "每次有人说投进就走，就全员突然不会投篮了。", photos:["eastcourt"], likes:51,
+                   replies:[(11,"我路过两次，你们两次都在喊最后一个。"),(5,"下次换成投不进就走。")])
+            moment(113, after:104, by:6, .club, "这周三不讲课，互相试一下对方做的东西",
+                   "带能跑的版本过来就好。上周同学只点了两下就发现我忘记做返回按钮，笑了半天。",
+                   photos:["coding"], likes:27, extras:["board":"college"],
+                   replies:[(1,"我带上次那个课表，这回可以改周次了。")])
+            moment(112, after:103, by:9, .daily, "今天没带耳机",
+                   "走过琴房，听到有人把同一小节练了七遍。第八遍终于接上了，我在楼下也跟着松了口气。",
+                   likes:76, replies:[(7,"那段和弦我也卡了一周。"),(8,"原来楼下还有听众。")])
+            let covers: [Int64:String] = [701:"eventgallery",702:"eventresume",703:"eastcourt",704:"calico",
+                                          705:"guitar",706:"note",707:"quietfloor",708:"coding"]
+            var events = rows("trialEvents")
+            for index in events.indices {
+                guard events[index].localID("version") == 1, events[index]["coverUrl"] == nil,
+                      let name = covers[events[index].localID()] else { continue }
+                events[index]["coverUrl"] = "sample:" + name
+            }
+            state["trialEvents"] = events
+            state["photoEdition2"] = true
+        }
+        if needsLetters {
+            // Published examples live in the ordinary feed. Unclaimed submissions
+            // stay in the review queue and cannot be returned by a mood filter.
+            moment(122, after:102, by:7, .letter, "一起躲雨的十分钟",
+                   "昨天在西门躲雨，你把耳机分了我一只。车来的时候歌还没放完。要是你看到这封信，能把歌名告诉我吗？",
+                   likes:38, extras:["tags":[LetterStamp.topic, LetterStamp.meet.rawValue]],
+                   replies:[(2,"好想知道那首歌，找到了也告诉我一声。")])
+            moment(121, after:101, by:5, .letter, "其实北门那家豆花也很好吃",
+                   "你问我为什么每周三都绕路去南门吃早饭。因为只有那天，我们的第一节课在同一栋楼。",
+                   likes:87, extras:["tags":[LetterStamp.topic, LetterStamp.heart.rawValue]],
+                   replies:[(3,"下周三记得多买一碗。")])
+            moment(120, after:nil, by:10, .letter, "给明天第一次上台的室友",
+                   "你的开场白我已经会背了。明天要是紧张就往第三排看，我们四个会坐在一起。",
+                   likes:25, extras:["tags":[LetterStamp.topic, LetterStamp.wish.rawValue]],
+                   replies:[(8,"有这样的室友真好。")])
+            state["letterEdition1"] = true
+        }
         state["posts"] = posts
         state["comments"] = comments
-        let covers: [Int64:String] = [701:"eventgallery",702:"eventresume",703:"eastcourt",704:"calico",
-                                      705:"guitar",706:"note",707:"quietfloor",708:"coding"]
-        var events = rows("trialEvents")
-        for index in events.indices {
-            guard events[index].localID("version") == 1, events[index]["coverUrl"] == nil,
-                  let name = covers[events[index].localID()] else { continue }
-            events[index]["coverUrl"] = "sample:" + name
-        }
-        state["trialEvents"] = events
-        state["photoEdition2"] = true
     }
 
     func publishLetter(title: String, text: String, owner: Int64, id: Int64) {

@@ -64,12 +64,60 @@ final class TrialCampusTests: XCTestCase {
         XCTAssertThrowsError(try campus.perform(.init("posts/117"), token:other.token, as:PostView.self))
     }
 
+    func testLetterWallShowsPublishedExamplesForEveryMood() throws {
+        let campus = TrialCampus(directory:nil)
+        let session = try campus.activate(1)
+        let all: CommunityPage<PostView> = try campus.perform(.init("posts/letters"), token:session.token)
+        XCTAssertEqual(all.items.map(\.id), [106,122,121,120])
+        for stamp in LetterStamp.allCases {
+            let request = TrialRequest("posts/letters","GET",[URLQueryItem(name:"mood",value:stamp.rawValue)])
+            let filtered: CommunityPage<PostView> = try campus.perform(request,token:session.token)
+            XCTAssertEqual(filtered.items.count,1)
+            let entry = try XCTUnwrap(filtered.items.first)
+            XCTAssertEqual(entry.status,"published")
+            XCTAssertEqual(entry.stamp,stamp)
+            XCTAssertTrue(entry.isLetter)
+            XCTAssertEqual(all.items.first(where: { $0.stamp == stamp })?.id,entry.id)
+        }
+    }
+
+    func testLetterUpgradeDoesNotRestoreDeletedPostsOrOverwriteEdits() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let prior = TrialCampus(directory:dir)
+        _ = try prior.activate(7)
+        XCTAssertTrue(prior.state.localFlag("photoEdition2"))
+        prior.state["letterEdition1"] = nil
+        prior.state["posts"] = prior.rows("posts").filter { ![119,120,122].contains($0.localID()) }
+        prior.state["comments"] = prior.rows("comments").filter { ![119,120,122].contains($0.localID("postId")) }
+        prior.change("posts",id:121) { $0["content"] = "保留这封信的修改" }
+        prior.change("trialEvents",id:701) { $0["coverUrl"] = nil }
+        try prior.save()
+
+        let restored = TrialCampus(directory:dir)
+        XCTAssertEqual(restored.who,7)
+        XCTAssertTrue(restored.state.localFlag("letterEdition1"))
+        XCTAssertNil(restored.visiblePost(119))
+        XCTAssertNil(restored.trFind("trialEvents",701)?["coverUrl"])
+        XCTAssertEqual(restored.visiblePost(121)?.localText("content"),"保留这封信的修改")
+        for id: Int64 in 120...122 {
+            XCTAssertEqual(restored.rows("posts").filter { $0.localID() == id }.count,1)
+            XCTAssertEqual(restored.visibleComments(id).count,1)
+        }
+        restored.state["posts"] = restored.rows("posts").filter { $0.localID() != 120 }
+        try restored.save()
+        let again = TrialCampus(directory:dir)
+        XCTAssertNil(again.visiblePost(120))
+        XCTAssertEqual(again.visibleComments(122).count,1)
+    }
+
     func testUpgradeKeepsLocalEditsDeletedRowsAndCustomCovers() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:dir) }
         let old = TrialCampus(directory:dir)
         _ = try old.activate(7)
         old.state["photoEdition2"] = nil
+        old.state["letterEdition1"] = nil
         old.state["posts"] = old.rows("posts").filter { $0.localID() <= 112 }
         old.state["comments"] = old.rows("comments").filter { $0.localID("postId") <= 111 }
         old.change("posts",id:111) {
@@ -92,6 +140,10 @@ final class TrialCampusTests: XCTestCase {
         XCTAssertEqual(restored.trFind("trialEvents",702)?.localText("coverUrl"),"sample:myphoto")
         let second = TrialCampus(directory:dir)
         XCTAssertEqual(second.rows("posts").filter { $0.localID() == 119 }.count,1)
+        for id: Int64 in 120...122 {
+            XCTAssertEqual(second.rows("posts").filter { $0.localID() == id }.count,1)
+            XCTAssertEqual(second.visibleComments(id).count,1)
+        }
         XCTAssertEqual(second.visibleComments(119).count,2)
         XCTAssertEqual(second.rows("comments").count,restored.rows("comments").count)
     }

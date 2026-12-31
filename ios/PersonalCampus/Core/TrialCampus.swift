@@ -102,7 +102,8 @@ final class TrialCampus: @unchecked Sendable {
         }
         state = saved
         storageFailure = false
-        if !state.localFlag("trialPassportHistory") || !state.localFlag("photoEdition2") {
+        if !state.localFlag("trialPassportHistory") || !state.localFlag("photoEdition2")
+            || !state.localFlag("letterEdition1") {
             upgradeTrialPassports()
             addCampusMoments()
             // A failed atomic save leaves the prior file intact. The next write

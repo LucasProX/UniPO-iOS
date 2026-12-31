@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 if __package__:
     from .export_guest_screenshots import _allowed_method, checked_image
@@ -25,7 +26,8 @@ PHOTOS = ("trial-01-home.png", "trial-02-profile.png", "trial-03-identities.png"
           "trial-15-tools.png", "trial-16-course.png", "trial-17-weeks.png", "trial-18-edit.png",
           "trial-19-explore.png", "trial-20-inbox.png", "trial-21-direct.png", "trial-22-group.png",
           "trial-23-identities-dark.png", "trial-24-letters-dark.png",
-          "trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png", "trial-28-options.png")
+          "trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png", "trial-28-options.png",
+          "trial-29-letter-wall.png")
 
 
 def confirmed_journey(lines: list[str]) -> str:
@@ -103,6 +105,47 @@ def collect(folder: Path, output: Path):
     return validate(output)
 
 
+def progress(lines):
+    # The live log is public. Only relay fixed stage names and known screenshot
+    # IDs, never raw XCTest elements, launch arguments, paths or build settings.
+    for raw in reversed(lines):
+        tag = re.fullmatch(r"UniPO-Journey-Capture (trial-\d{2}-[a-z-]+)", raw.strip())
+        if tag and tag[1] + ".png" in PHOTOS:
+            return tag[1]
+        if "testPersonalCampusJourney]' started." in raw:
+            return "interaction"
+        if raw.startswith(("CodeSign ", "Ld ", "GenerateDSYMFile ")):
+            return "link"
+        if raw.startswith(("SwiftCompile ", "SwiftDriver ", "SwiftEmitModule ")):
+            return "compile"
+    return "prepare"
+
+
+def run_journey(command, project, log, *, timeout=26 * 60):
+    start = time.monotonic()
+    with log.open("xb") as stream, subprocess.Popen(
+            command, cwd=project, stdout=stream, stderr=subprocess.STDOUT) as child:
+        try:
+            while child.poll() is None:
+                try:
+                    child.wait(timeout=45)
+                except subprocess.TimeoutExpired:
+                    elapsed = int(time.monotonic() - start)
+                    stage = progress(log.read_text(encoding="utf-8", errors="replace").splitlines())
+                    print(f"UniPO-Journey-Progress {elapsed}s {stage}", flush=True)
+                    if elapsed >= timeout:
+                        raise TimeoutError(f"Simulator test timeout at {stage}")
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+        return subprocess.CompletedProcess(command, child.returncode)
+
+
 def run(output: Path):
     from capture_ios_samples import fresh_iphone, select_iphone
     require(sys.platform == "darwin" and not output.exists() and not output.is_symlink(),
@@ -121,13 +164,12 @@ def run(output: Path):
         result = path / "Journey.xcresult"
         with fresh_iphone(runtime, device) as created:
             log = path / "simulator.log"
-            with log.open("wb") as stream:
-                status = subprocess.run(["xcodebuild", "test", "-project", "UniPO.xcodeproj", "-scheme", "UniPO",
+            status = run_journey(["xcodebuild", "test", "-project", "UniPO.xcodeproj", "-scheme", "UniPO",
                             "-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + created,
                             "-derivedDataPath", str(path / "DerivedData"), "-parallel-testing-enabled", "NO",
                             "-only-testing:UniPOUITests/TrialJourneyTests/testPersonalCampusJourney",
                             "-resultBundlePath", str(result), "-disableAutomaticPackageResolution",
-                            "-skipPackageUpdates"], cwd=project, stdout=stream, stderr=subprocess.STDOUT)
+                            "-skipPackageUpdates"], project, log)
             details = log.read_text(encoding="utf-8", errors="replace").splitlines()
             if status.returncode:
                 # The runner is disposable. Report the failing action and the assertion

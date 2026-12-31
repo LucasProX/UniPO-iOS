@@ -77,6 +77,7 @@ final class TrialJourneyTests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+        print("UniPO-Journey-Capture \(name)")
     }
 
     @MainActor
@@ -171,11 +172,15 @@ final class TrialJourneyTests: XCTestCase {
     private func checkExplore(_ app: XCUIApplication) {
         tap(app.tabBars.buttons["探索"])
         let market = app.buttons["explore.service_market"]
-        require(app.buttons["explore.letters"])
+        let mailbox = app.buttons["explore.letters"]
+        require(mailbox)
+        XCTAssertTrue(app.frame.contains(mailbox.frame))
+        XCTAssertTrue(mailbox.isHittable)
         let services = ["market", "circle", "events", "notices", "growth", "tools"]
         let frames = services.map { name -> CGRect in
             let entry = app.buttons["explore.service_" + name]
             require(entry)
+            XCTAssertTrue(entry.isHittable)
             return entry.frame
         }
         for frame in frames {
@@ -193,6 +198,26 @@ final class TrialJourneyTests: XCTestCase {
             }
         }
         capture(app, "trial-19-explore", anchor:market)
+        tap(mailbox)
+        requirePage(app, "表白墙")
+        let published = app.descendants(matching:.any)
+            .matching(NSPredicate(format:"label CONTAINS %@", "致艺术楼门口的蓝伞同学")).firstMatch
+        require(published)
+        let write = app.buttons["写一封信"].firstMatch
+        require(write)
+        XCTAssertTrue(write.isHittable)
+        XCTAssertTrue(published.frame.intersects(app.frame))
+        XCTAssertFalse(app.navigationBars["表白墙"].buttons["审核"].exists)
+        XCTAssertFalse(app.buttons["领取"].firstMatch.exists)
+        for pending in ["给深夜还亮着的那扇窗", "致帮我捡起一地画笔的你", "致合唱团的老朋友"] {
+            let draft = app.descendants(matching:.any)
+                .matching(NSPredicate(format:"label CONTAINS %@ OR value == %@",pending,pending)).firstMatch
+            XCTAssertFalse(draft.exists)
+        }
+        capture(app, "trial-29-letter-wall", anchor:published)
+        tap(published)
+        back(app, "校园来信", returningTo: published)
+        back(app, "表白墙", returningTo: mailbox)
         tap(market)
         let item = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "market.listing.")).firstMatch
         require(item)
@@ -448,6 +473,16 @@ final class TrialJourneyTests: XCTestCase {
         capture(app, "trial-05-letters", anchor: claim)
         back(app, "表白墙审核", returningTo: app.buttons["trial.identities"])
 
+        tap(app.tabBars.buttons["探索"])
+        let mailbox = app.buttons["explore.letters"]
+        tap(mailbox)
+        let reviewLink = app.navigationBars["表白墙"].buttons["审核"]
+        tap(reviewLink)
+        require(claim)
+        back(app, "表白墙审核", returningTo: reviewLink)
+        back(app, "表白墙", returningTo: mailbox)
+        tap(app.tabBars.buttons["我的"])
+        require(reviewer)
         openSelector(app)
         choose(app, id: 6, name: "阿遥")
         let leader = button(app, containing: "社团工作台")

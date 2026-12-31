@@ -26,7 +26,7 @@ jobs:
       github.actor == 'LucasProX' && github.event.repository.private == false &&
       github.event.repository.fork == false
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       # A motion-only commit tests the same app using a fresh local simulator.
