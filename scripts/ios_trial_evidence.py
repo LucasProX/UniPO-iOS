@@ -1,0 +1,156 @@
+"""Test the actual personal Debug app on a fresh simulator, then export named UI captures."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+if __package__:
+    from .export_guest_screenshots import _allowed_method, checked_image
+    from .ios_personal import ROOT, require, stage
+else:
+    from export_guest_screenshots import _allowed_method, checked_image
+    from ios_personal import ROOT, require, stage
+
+CAPTURE_NAME = re.compile(r"(?<![a-z0-9])trial-\d{2}-[a-z]+(?:-[a-z]+)*(?![a-z0-9-])")
+
+PHOTOS = ("trial-01-home.png", "trial-02-profile.png", "trial-03-identities.png",
+          "trial-04-reviewer.png", "trial-05-letters.png", "trial-06-leader.png",
+          "trial-07-club.png", "trial-08-service.png", "trial-09-timetable.png", "trial-10-dark.png",
+          "trial-11-post.png", "trial-12-market.png", "trial-13-product.png", "trial-14-circles.png",
+          "trial-15-tools.png", "trial-16-course.png", "trial-17-weeks.png", "trial-18-edit.png",
+          "trial-19-explore.png", "trial-20-inbox.png", "trial-21-direct.png", "trial-22-group.png",
+          "trial-23-identities-dark.png", "trial-24-letters-dark.png",
+          "trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png", "trial-28-options.png")
+
+
+def confirmed_journey(lines: list[str]) -> str:
+    """Require this exact XCTest method and the completion of the same xcodebuild test."""
+    method = "Test Case '-[UniPOUITests.TrialJourneyTests testPersonalCampusJourney]'"
+    complete = re.compile(re.escape(method) + r" passed \([0-9]+(?:\.[0-9]+)? seconds?\)\.")
+    ended = []
+    markers = []
+    for index, raw in enumerate(lines):
+        line = raw.strip()
+        if line.startswith(method + " ") and line != method + " started.":
+            ended.append((index, line))
+        if line.startswith("** TEST ") and line.endswith(" **"):
+            markers.append((index, line))
+    require(len(ended) == 1 and complete.fullmatch(ended[0][1])
+            and len(markers) == 1 and markers[0][1] == "** TEST SUCCEEDED **"
+            and ended[0][0] < markers[0][0], "Unconfirmed personal campus UI test result")
+    return ended[0][1]
+
+
+def validate(folder: Path) -> dict[str, str]:
+    from PIL import Image
+    require(folder.is_dir() and not folder.is_symlink() and {item.name for item in folder.iterdir()} == set(PHOTOS),
+            "Unexpected personal screenshot set")
+    seen = set()
+    size = None
+    hashes = {}
+    for name in PHOTOS:
+        image = checked_image(folder, name)
+        require(0 < image.stat().st_size <= 18 * 1024 * 1024, "Oversized screenshot")
+        with Image.open(image) as frame:
+            require(frame.format == "PNG" and getattr(frame, "n_frames", 1) == 1
+                    and 1170 <= frame.width <= 1600 and 2532 <= frame.height <= 3400, "Invalid iPhone image geometry")
+            frame.verify()
+        with Image.open(image) as frame:
+            require(size is None or size == frame.size, "Screenshots came from different display sizes")
+            size = frame.size
+            rgb = frame.convert("RGB")
+            low, high = rgb.convert("L").getextrema()
+            require(high - low >= 20, "Blank screenshot")
+            fingerprint = hashlib.sha256(rgb.tobytes()).digest()
+            require(fingerprint not in seen, "Repeated screenshots")
+            seen.add(fingerprint)
+        hashes[name] = hashlib.sha256(image.read_bytes()).hexdigest()
+    return hashes
+
+
+def collect(folder: Path, output: Path):
+    index = folder / "manifest.json"
+    require(not folder.is_symlink() and index.is_file() and not index.is_symlink(), "Invalid screenshot manifest")
+    tests = json.loads(index.read_text(encoding="utf-8"))
+    require(isinstance(tests, list), "Invalid attachments")
+    found = {}
+    for test in tests:
+        if not isinstance(test, dict) or _allowed_method(test, "TrialJourneyTests") != "testPersonalCampusJourney":
+            continue
+        for item in test.get("attachments", []):
+            if not isinstance(item, dict) or item.get("isAssociatedWithFailure"):
+                continue
+            names = set()
+            for key in ("suggestedHumanReadableName", "name", "exportedFileName"):
+                raw = item.get(key) or ""
+                require(isinstance(raw, str), "Invalid attachment name")
+                names.update(CAPTURE_NAME.findall(raw))
+            if not names:
+                continue
+            require(len(names) == 1, "Conflicting attachment names")
+            filename = names.pop() + ".png"
+            require(filename in PHOTOS and filename not in found, "Unknown or repeated capture")
+            found[filename] = checked_image(folder, item.get("exportedFileName"))
+    require(found.keys() == set(PHOTOS), "Missing UI captures: " + str(sorted(set(PHOTOS) - found.keys())))
+    output.mkdir()
+    for name, source in found.items():
+        shutil.copyfile(source, output / name)
+    return validate(output)
+
+
+def run(output: Path):
+    from capture_ios_samples import fresh_iphone, select_iphone
+    require(sys.platform == "darwin" and not output.exists() and not output.is_symlink(),
+            "Use a fresh output directory on an Xcode host")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="unipo-journey-", dir=output.parent) as temp:
+        path = Path(temp).resolve()
+        project = path / "ios"
+        stage(ROOT / "ios", project)
+        subprocess.run(["swift", "test", "--package-path", str(project / "Packages/UniPOCore"),
+                        "--scratch-path", str(path / "CoreBuild")], cwd=project, check=True)
+        subprocess.run(["xcodegen", "generate"], cwd=project, check=True)
+        runtime, device = select_iphone()
+        require(re.search(r"iOS-(2[6-9]|[3-9][0-9])(?:-|$)",runtime), "iOS 26 simulator required for Liquid Glass review")
+        print(f"UniPO-Trial-Device {runtime} {device}", flush=True)
+        result = path / "Journey.xcresult"
+        with fresh_iphone(runtime, device) as created:
+            log = path / "simulator.log"
+            with log.open("wb") as stream:
+                status = subprocess.run(["xcodebuild", "test", "-project", "UniPO.xcodeproj", "-scheme", "UniPO",
+                            "-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + created,
+                            "-derivedDataPath", str(path / "DerivedData"), "-parallel-testing-enabled", "NO",
+                            "-only-testing:UniPOUITests/TrialJourneyTests/testPersonalCampusJourney",
+                            "-resultBundlePath", str(result), "-disableAutomaticPackageResolution",
+                            "-skipPackageUpdates"], cwd=project, stdout=stream, stderr=subprocess.STDOUT)
+            details = log.read_text(encoding="utf-8", errors="replace").splitlines()
+            if status.returncode:
+                # The runner is disposable. Report the failing action and the assertion
+                # before removing the .xcresult, without publishing the result archive.
+                for line in [s for s in details if re.search(
+                        r"^\s*t =|error:|XCTAssert|XCTFail|TrialJourneyTests\.swift:\d+|Test Case .*failed", s)][-55:]:
+                    print(line[:480], flush=True)
+                if result.is_dir():
+                    summary = subprocess.run(["xcrun","xcresulttool","get","test-results","summary",
+                                              "--path",str(result)],capture_output=True,text=True)
+                    if not summary.returncode:
+                        for failure in json.loads(summary.stdout).get("testFailures", [])[:3]:
+                            print(str(failure.get("failureText", ""))[:12400], flush=True)
+                status.check_returncode()
+            print(confirmed_journey(details), flush=True)
+        folder = path / "attachments"
+        subprocess.run(["xcrun", "xcresulttool", "export", "attachments",
+                        "--path", str(result), "--output-path", str(folder)], check=True)
+        for name, digest in collect(folder, output).items():
+            print(f"UniPO-Trial-PNG {digest}  {name}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    run(parser.parse_args().output.resolve())

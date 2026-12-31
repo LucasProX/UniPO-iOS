@@ -1,0 +1,13 @@
+{
+  "images": [
+    {
+      "filename": "pin_tide.png",
+      "idiom": "universal",
+      "scale": "1x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

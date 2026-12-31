@@ -1,0 +1,287 @@
+import SwiftUI
+import UniPOCore
+import UniPOUI
+
+private extension RoomPoll {
+    var accent: Color { UniColor.link }
+    var symbol: String { mode == .time ? "calendar.badge.clock" : "chart.bar.fill" }
+    func caption(_ now: Date) -> String {
+        if decision != nil { return "时间已确定" }
+        if ended(at:now) { return "投票已结束" }
+        return mode == .time ? "一起约时间" : "群投票 · " + mode.title
+    }
+}
+
+struct RoomPollTile: View {
+    let title: String
+    let poll: RoomPoll
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    var body: some View {
+        TimelineView(.periodic(from:.now,by:30)) { tick in
+            VStack(alignment:.leading,spacing:8) {
+                HStack {
+                    Label(poll.caption(tick.date),systemImage:poll.symbol)
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength:6)
+                    if !poll.selected.isEmpty { Image(systemName:"checkmark.circle.fill").accessibilityLabel("我已参与") }
+                }.foregroundStyle(poll.accent)
+                Text(verbatim:title).lineLimit(3).font(.headline).foregroundStyle(.primary)
+                if let fixed = poll.decision {
+                    Text(fixed.title(minutes:poll.minutes)).font(.subheadline.weight(.medium)).foregroundStyle(poll.accent)
+                } else {
+                    Text("\(poll.voters) 人参与  ·  " + (poll.ended(at:tick.date) ?
+                        "共 \(poll.options.count) 项" : ActivityTime.short(poll.endsAt) + " 截止"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    let maximum = Double(max(1,poll.options.map(\.votes).max() ?? 0))
+                    HStack(alignment:.bottom,spacing:3) {
+                        ForEach(poll.options) { option in
+                            Capsule().fill(poll.accent.opacity(option.selected || option.number == poll.chosen ? 1 : 0.35))
+                                .frame(width:5,height:CGFloat(4 + 14*Double(option.votes)/maximum))
+                                .animation(reduced ? nil : UniMotion.transition,value:option.votes)
+                        }
+                    }.frame(height:18,alignment:.bottom).accessibilityHidden(true)
+                    Spacer(minLength:6)
+                    Text(poll.ended(at:tick.date) ? "查看结果" : (!poll.selected.isEmpty ? "查看投票" :
+                        (poll.mode == .time ? "选择时段" : "参与投票")))
+                    Image(systemName:"chevron.right").font(.caption)
+                }.font(.footnote.weight(.semibold)).foregroundStyle(poll.accent).padding(.top,4)
+            }
+            .multilineTextAlignment(.leading).padding(14).frame(maxWidth:285,alignment:.leading)
+            .background(LinearGradient(colors:[poll.accent.opacity(0.09),.clear],startPoint:.topLeading,endPoint:.center))
+            .background(UniColor.surface)
+            .clipShape(RoundedRectangle(cornerRadius:17,style:.continuous))
+        }
+    }
+}
+
+struct RoomPollReader: View {
+    let group, message: Int64
+    @Environment(AuthStore.self) private var auth
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var line: RoomLine?
+    @State private var canSend = false
+    @State private var selection = RoomSelection()
+    @State private var busy = false
+    @State private var issue: String?
+    @State private var check: [StudyBlock] = []
+    @State private var calendarIssue: String?
+    @State private var withdraw = false
+    @State private var finish = false
+    @State private var revision = UUID()
+    @State private var refreshPending = false
+
+    var body: some View {
+        Group {
+            if phase == .background { Color(uiColor:.systemBackground) }
+            else if let line, let poll = line.poll {
+                TimelineView(.periodic(from:.now,by:10)) { tick in
+                    survey(line,poll,now:tick.date)
+                }
+            } else if let issue {
+                UniErrorState(issue) { Task { await load() } }
+            } else { UniLoadingState("查看投票…") }
+        }
+        .navigationTitle(line?.poll?.mode == .time ? "约时间" : "群投票")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .onChange(of:phase) { _,next in
+            if next == .active { Task { await load() } }
+        }
+        .onChange(of:auth.authenticationRevision) { _,_ in
+            revision = UUID(); line = nil; check = []; dismiss()
+        }
+        .onReceive(NotificationCenter.default.publisher(for:.campusRoomsChanged)) { _ in
+            if phase == .active { Task { await load() } }
+        }
+    }
+
+    private func survey(_ line: RoomLine,_ poll: RoomPoll,now: Date) -> some View {
+        let closed = poll.ended(at:now)
+        let candidates = poll.candidates(at:now)
+        return ScrollView {
+            VStack(alignment:.leading,spacing:14) {
+                HStack {
+                    UniAvatar(url:line.author.avatarUrl,name:line.author.nickname,size:28,shape:.circle)
+                    Text(line.author.name + " 发起").lineLimit(2)
+                    Spacer()
+                    Text(closed ? poll.caption(now) : (poll.selected.isEmpty ? "进行中" : "已参与"))
+                        .foregroundStyle(poll.accent).fontWeight(.semibold)
+                }.font(.subheadline).foregroundStyle(.secondary)
+                Text(verbatim:line.content).font(.title2.bold()).fixedSize(horizontal:false,vertical:true)
+                VStack(alignment:.leading,spacing:5) {
+                    Text((poll.mode == .time ? "可多选 · 每次 \(poll.minutes) 分钟" : poll.mode.title) + " · \(poll.voters) 人参与")
+                        .contentTransition(reduced ? .identity : .numericText())
+                    Text(ActivityTime.short(poll.closedAt ?? poll.endsAt) + (closed ? " 结束" : " 截止") + " · 北京时间")
+                    if poll.mode == .time && !closed {
+                        Label(calendarIssue ?? "已对照本机课表和日程，冲突仅自己可见",systemImage:"calendar")
+                    }
+                }.font(.footnote).foregroundStyle(.secondary)
+                if let issue {
+                    Button { Task { await load() } } label: { Label(issue + " · 刷新",systemImage:"arrow.clockwise") }
+                        .font(.footnote).foregroundStyle(UniColor.danger)
+                }
+                ForEach(poll.options) { option in
+                    row(option,line:line,poll:poll,closed:closed)
+                }
+                Text("只展示票数和你自己的选择。选择可以在截止前修改或撤回，退群后会移除你的票。"
+                     + (poll.mode == .one ? "" : "每项占比按参与人数计算。"))
+                    .font(.footnote).foregroundStyle(.secondary)
+                NavigationLink("查看消息上下文") { RoomWindowView(group:group,message:message) }.font(.footnote)
+            }.padding(18)
+        }
+        .refreshable { await load() }
+        .safeAreaInset(edge:.bottom) {
+            if !closed { submitBar(line,poll) }
+        }
+        .toolbar {
+            if poll.canEnd && (!closed || !candidates.isEmpty) {
+                UniTopItem(placement:.primaryAction) {
+                    Button(candidates.isEmpty ? "结束" : "定时间") { finish = true }.disabled(busy)
+                }
+            }
+        }
+        .confirmationDialog("撤回我的选择？",isPresented:$withdraw,titleVisibility:.visible) {
+            Button("撤票",role:.destructive) { act(line,.vote([])) }
+        } message: { Text("截止前还可以重新参与。") }
+        .confirmationDialog(candidates.isEmpty ? "结束投票？" : "确定一个时间并结束投票",
+                            isPresented:$finish,titleVisibility:.visible) {
+            ForEach(candidates) { option in
+                Button(option.title(minutes:poll.minutes) + " · \(option.votes) 票") { act(line,.end(option.number)) }
+            }
+            if !closed {
+                Button(candidates.isEmpty ? "确认结束投票" : "仅结束投票",role:.destructive) { act(line,.end(nil)) }
+            }
+        } message: {
+            Text("结束后不能更改选择。约定时间仅在群内显示。")
+        }
+        .tint(poll.accent)
+    }
+
+    private func row(_ option: RoomPollOption,line: RoomLine,poll: RoomPoll,closed: Bool) -> some View {
+        let picked = (closed ? poll.selected : selection.picks).contains(option.number)
+        let chosen = option.number == poll.chosen
+        let accent = poll.accent
+        let conflict = !closed && option.conflicts(minutes:poll.minutes,with:check)
+        let ratio = min(1,Double(option.votes)/Double(max(1,poll.voters)))
+        return Button {
+            withAnimation(reduced ? nil : UniMotion.change) {
+                selection.toggle(option.number,line:line)
+            }
+        } label: {
+            VStack(alignment:.leading,spacing:9) {
+                HStack(alignment:.firstTextBaseline,spacing:8) {
+                    Image(systemName:picked ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(picked ? accent : Color.secondary)
+                        .accessibilityHidden(true)
+                    Text(verbatim:option.title(minutes:poll.minutes)).font(.body.weight(.medium))
+                        .foregroundStyle(.primary).multilineTextAlignment(.leading)
+                    Spacer(minLength:2)
+                    Text("\(option.votes) 票").monospacedDigit().font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary).contentTransition(reduced ? .identity : .numericText())
+                }
+                if chosen { Label("已定时间",systemImage:"calendar.badge.checkmark").font(.footnote).foregroundStyle(accent) }
+                if conflict { Text("与我的安排冲突，仍可选择").font(.footnote).foregroundStyle(UniColor.secondary) }
+                UniMeter(value:ratio).tint(chosen || picked ? accent : accent.opacity(0.38))
+                    .animation(reduced ? nil : UniMotion.transition,value:ratio)
+            }
+            .padding(15)
+            .background(chosen || picked ? accent.opacity(0.09) : UniColor.paper,
+                        in:RoundedRectangle(cornerRadius:16,style:.continuous))
+            .overlay {
+                if picked || chosen { RoundedRectangle(cornerRadius:16).strokeBorder(accent.opacity(0.46),lineWidth:1) }
+            }
+        }.buttonStyle(.plain).disabled(closed || busy || !canSend)
+            .accessibilityAddTraits(picked ? .isSelected : [])
+    }
+
+    private func submitBar(_ line: RoomLine,_ poll: RoomPoll) -> some View {
+        let same = selection.picks == poll.selected
+        let label = !canSend ? "当前无法投票" : (poll.selected.isEmpty ? "提交选择" : (same ? "已提交" : "保存改选"))
+        return HStack(spacing:14) {
+            if !poll.selected.isEmpty {
+                Button("撤票",role:.destructive) { withdraw = true }.disabled(busy)
+            }
+            Button { act(line,.vote(selection.picks)) } label: {
+                Group { if busy { UniBusy() } else { Text(label).fontWeight(.semibold) } }
+                    .frame(maxWidth:.infinity,minHeight:32)
+            }
+            .buttonStyle(UniAction(primary:true)).buttonBorderShape(.capsule)
+            .disabled(!canSend || same || busy || selection.picks.isEmpty)
+        }.padding(.horizontal,18).padding(.vertical,8).background(UniColor.surface)
+    }
+
+    private enum Change { case vote(Set<Int>), end(Int?) }
+
+    private func act(_ original: RoomLine,_ change: Change) {
+        guard auth.isAuthenticated, !busy, original.id == message, original.groupId == group else { return }
+        let owner = auth.authenticationRevision
+        revision = UUID()
+        busy = true
+        issue = nil
+        Task { @MainActor in
+            defer {
+                busy = false
+                if refreshPending { refreshPending = false; Task { await load() } }
+            }
+            guard auth.authenticationRevision == owner else { return }
+            do {
+                let response: RoomLine
+                switch change {
+                case .vote(let picks): response = try await APIClient.shared.submitRoomBallot(original,picks:picks)
+                case .end(let chosen): response = try await APIClient.shared.endRoomPoll(original,chosen:chosen)
+                }
+                guard owner == auth.authenticationRevision else { return }
+                try display(response)
+                campusRoomChanged()
+            } catch {
+                guard owner == auth.authenticationRevision else { return }
+                issue = error.localizedDescription
+                if GroupTimeline.denied(error) { line = nil; canSend = false }
+                if case .server(_,_,let code) = error as? APIError, [403,404,409].contains(code) {
+                    refreshPending = true
+                }
+            }
+        }
+    }
+
+    private func display(_ row: RoomLine) throws {
+        guard row.groupId == group, row.id == message, !row.withdrawn, row.kind == "POLL", row.poll != nil else {
+            throw APIError.server(code:"POLL",message:"投票已不可见",status:404)
+        }
+        line = row
+        selection.accept(row)
+    }
+
+    @MainActor private func load() async {
+        guard !busy else { refreshPending = true; return }
+        let run = UUID(), owner = auth.authenticationRevision
+        revision = run
+        do {
+            guard let id = auth.profile?.id, auth.isAuthenticated else { throw APIError.unauthorized("请重新登录") }
+            let detail = try await APIClient.shared.groupDetail(group)
+            guard owner == auth.authenticationRevision, run == revision, !Task.isCancelled else { return }
+            guard detail.joined, detail.room.id == group else { throw APIError.server(code:"GROUP",message:"已不在群中",status:403) }
+            let row = try await APIClient.shared.roomLine(group,message:message)
+            guard owner == auth.authenticationRevision, run == revision, !Task.isCancelled else { return }
+            try display(row)
+            canSend = detail.canSend
+            issue = nil
+            if row.poll?.mode == .time {
+                let local = ToolLibrary(owner:id)
+                check = local.practiceObligations(from:Date(),days:47)
+                calendarIssue = local.error
+            }
+        } catch {
+            guard owner == auth.authenticationRevision, run == revision, !Task.isCancelled else { return }
+            if GroupTimeline.denied(error) {
+                line = nil; canSend = false; check = []; finish = false; withdraw = false
+            }
+            issue = error.localizedDescription
+        }
+    }
+}

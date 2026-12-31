@@ -1,0 +1,247 @@
+import SwiftUI
+import Foundation
+
+/// A long choice reads like a single row. The next page keeps the current
+/// item visible, and filters long rosters locally without a request per letter.
+public struct UniSelectionField<Value: Hashable>: View {
+    private let title: String
+    @Binding private var selection: Value
+    private let choices: [(Value, String)]
+    private let compact: Bool
+    private let inline: Bool
+    private let isEnabled: (Value) -> Bool
+    @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    public init(_ title: String, selection: Binding<Value>, _ choices: [(Value, String)], compact: Bool = false,
+                inline: Bool = false, isEnabled: @escaping (Value) -> Bool = { _ in true }) {
+        self.title = title
+        self._selection = selection
+        self.choices = choices
+        self.compact = compact
+        self.inline = inline
+        self.isEnabled = isEnabled
+    }
+
+    public init(_ title: String, selection: Binding<Value>, values: [Value], compact: Bool = false,
+                inline: Bool = false, isEnabled: @escaping (Value) -> Bool = { _ in true },
+                label: (Value) -> String) {
+        self.init(title, selection: selection, values.map { ($0, label($0)) }, compact: compact,
+                  inline: inline, isEnabled: isEnabled)
+    }
+
+    private var summary: String {
+        choices.first { $0.0 == selection }?.1 ?? (choices.isEmpty ? "暂无选项" : "请选择")
+    }
+
+    public var body: some View {
+        if inline {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(reduced ? nil : UniMotion.change) { expanded.toggle() }
+                } label: { summaryRow }
+                .buttonStyle(TactileButton(scale: 0.985)).disabled(choices.isEmpty)
+                .accessibilityLabel(title).accessibilityValue(summary + (expanded ? "，已展开" : "，已收起"))
+                if expanded {
+                    ForEach(choices.indices, id: \.self) { index in
+                        let item = choices[index]
+                        UniOptionLine(label: item.1, active: selection == item.0) {
+                            guard isEnabled(item.0) else { return }
+                            withAnimation(reduced ? nil : UniMotion.change) { expanded = false }
+                            if selection != item.0 { selection = item.0 }
+                        }.disabled(!isEnabled(item.0))
+                    }
+                }
+            }
+        } else {
+            NavigationLink {
+                UniOptionsPage(title: title, selection: $selection, choices: choices, isEnabled: isEnabled)
+            } label: { summaryRow }
+            .buttonStyle(TactileButton(scale: 0.985)).disabled(choices.isEmpty)
+            .accessibilityLabel(title).accessibilityValue(summary)
+        }
+    }
+
+    @ViewBuilder private var summaryRow: some View {
+            if compact {
+                HStack(spacing: 6) {
+                    selectedText
+                    Image(systemName: inline && expanded ? "chevron.up" : "chevron.down").uniFont(11, weight: .medium)
+                        .foregroundStyle(UniColor.secondary).accessibilityHidden(true)
+                }
+                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) {
+                        heading.fixedSize()
+                        Spacer(minLength: 0)
+                        selectedText.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 6) { heading; selectedText }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+    }
+
+    private var heading: some View {
+        Text(title).uniFont(15).foregroundStyle(UniColor.ink).multilineTextAlignment(.leading)
+    }
+
+    private var selectedText: some View {
+        HStack(spacing: 6) {
+            Text(summary).uniFont(15, weight: .medium).multilineTextAlignment(.leading)
+                .foregroundStyle(UniColor.link).fixedSize(horizontal: false, vertical: true)
+            if inline && !compact {
+                Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    .uniFont(11, weight: .medium).foregroundStyle(UniColor.secondary).accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+private struct UniOptionsPage<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let choices: [(Value, String)]
+    let isEnabled: (Value) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.isEnabled) private var enabled
+    @State private var query = ""
+
+    var body: some View {
+        let searchable = choices.count > 12
+        let key = searchable ? query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let rows = choices.indices.filter { key.isEmpty || choices[$0].1.localizedCaseInsensitiveContains(key) }
+        VStack(spacing: 0) {
+            if searchable {
+                UniSearchField(text: $query, prompt: "搜索" + title)
+                    .padding(.horizontal, 16).padding(.vertical, 4)
+            }
+            if rows.isEmpty {
+                Text(choices.isEmpty ? "暂无可选内容" : "没有匹配项，换个关键词试试")
+                    .uniFont(15).foregroundStyle(UniColor.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(rows, id: \.self) { index in
+                                option(choices[index]).id(index)
+                            }
+                        }
+                        .padding(.horizontal, 19).padding(.vertical, 6)
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .onAppear {
+                        if let active = rows.first(where: { choices[$0].0 == selection }) {
+                            reader.scrollTo(active, anchor: .center)
+                        }
+                    }
+                    .onChange(of: key) { _, _ in
+                        if let first = rows.first { reader.scrollTo(first, anchor: .top) }
+                    }
+                }
+            }
+        }
+        .background(UniColor.surface)
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func option(_ item: (Value, String)) -> some View {
+        let active = item.0 == selection
+        return UniOptionLine(label: item.1, active: active) {
+            guard enabled, isEnabled(item.0), choices.contains(where: { $0.0 == item.0 }) else { return }
+            if !active { selection = item.0 }
+            dismiss()
+        }.disabled(!isEnabled(item.0))
+    }
+}
+
+private struct UniOptionLine: View {
+    let label: String
+    let active: Bool
+    let onChoose: () -> Void
+    var body: some View {
+        Button(action: onChoose) {
+            HStack(spacing: 14) {
+                Text(label).uniFont(16, weight: active ? .semibold : .regular)
+                    .foregroundStyle(active ? UniColor.link : UniColor.ink)
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if active {
+                    Image(systemName: "checkmark").uniFont(16, weight: .semibold)
+                        .foregroundStyle(UniColor.link).accessibilityHidden(true)
+                }
+            }
+            .padding(.vertical, 12).frame(minHeight: 54).contentShape(Rectangle())
+            .overlay(alignment: .bottom) { Rectangle().fill(UniColor.mist).frame(height: 0.6) }
+        }
+        .buttonStyle(TactileButton(scale: 0.99))
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+/// Fast adjustments, including press-and-hold and VoiceOver swipe adjustment.
+public struct UniCounter: View {
+    private let title: String
+    @Binding private var value: Int
+    private let limits: ClosedRange<Int>
+    private let step: Int
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var size
+
+    public init(_ title: String, value: Binding<Int>, in limits: ClosedRange<Int>, step: Int = 1) {
+        self.title = title
+        self._value = value
+        self.limits = limits
+        self.step = max(1, step)
+    }
+
+    public var body: some View {
+        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) :
+            AnyLayout(HStackLayout(spacing: 10))
+        layout {
+            Text(title).uniFont(15).monospacedDigit().foregroundStyle(UniColor.ink)
+                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                .contentTransition(reduced ? .identity : .numericText(value: Double(value)))
+                .animation(reduced ? nil : UniMotion.feedback, value: value)
+            HStack(spacing: 4) {
+                adjuster(-1)
+                adjuster(1)
+            }.fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: change(1)
+            case .decrement: change(-1)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func change(_ direction: Int) {
+        guard enabled else { return }
+        let target = value.addingReportingOverflow(direction * step)
+        let end = direction > 0 ? limits.upperBound : limits.lowerBound
+        let next = target.overflow ? end : min(limits.upperBound, max(limits.lowerBound, target.partialValue))
+        if next != value { value = next }
+    }
+
+    private func adjuster(_ direction: Int) -> some View {
+        Button { change(direction) } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(UniColor.paper).frame(width: 37, height: 34)
+                Capsule().fill(UniColor.inkSoft).frame(width: 14, height: 1.7)
+                if direction > 0 { Capsule().fill(UniColor.inkSoft).frame(width: 1.7, height: 14) }
+            }
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(TactileButton(scale: 0.94)).buttonRepeatBehavior(.enabled)
+        .disabled(direction > 0 ? value >= limits.upperBound : value <= limits.lowerBound)
+        .accessibilityLabel(direction > 0 ? "增加" : "减少")
+    }
+}

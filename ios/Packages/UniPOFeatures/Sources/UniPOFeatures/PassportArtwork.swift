@@ -1,0 +1,288 @@
+import SwiftUI
+import UniPOCore
+import UniPOUI
+
+struct PassPaper: View {
+    let pin:String?
+    var reward=0
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var charged=false
+
+    var art:String {
+        switch pin {
+        case "BUD","AURORA": return "passport_forest"
+        case "WEEK","DAWN","ORBIT": return "passport_dusk"
+        case "LUNA": return "passport_moon"
+        case "PEAK": return "passport_peak"
+        default: return "passport_coast"
+        }
+    }
+
+    var body:some View {
+        Image(art).resizable().id(art).transition(.opacity)
+            .animation(reduced ? nil:UniMotion.transition,value:art)
+            .overlay {
+                if reward>0 && !reduced {
+                    GeometryReader { frame in
+                        LinearGradient(colors:[.clear,.white.opacity(0.17),.clear],startPoint:.leading,endPoint:.trailing)
+                            .frame(width:frame.size.width*0.43,height:frame.size.height*1.6)
+                            .rotationEffect(.degrees(20))
+                            .offset(x:frame.size.width*(charged ? 1.2 : -0.78),y:-frame.size.height*0.3)
+                            .onAppear { withAnimation(UniMotion.transition.delay(0.12)) { charged=true } }
+                    }
+                }
+            }.accessibilityHidden(true)
+    }
+}
+
+struct PassportHeader: View {
+    let book: SocialPassport
+    var reward=0
+    @Environment(AuthStore.self) private var auth
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo:.title) private var levelSize: CGFloat = 31
+
+    @ViewBuilder private var student: some View {
+        if let user=auth.profile {
+            HStack(spacing:8) {
+                UniAvatar(url:user.avatarUrl,name:user.nickname,size:34,shape:.circle)
+                Text(user.nickname).font(.headline).lineLimit(2).fixedSize(horizontal:false,vertical:true)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing:15) {
+            if typeSize >= .xxLarge { student }
+            HStack(spacing:12) {
+                VStack(alignment:.leading,spacing:10) {
+                    if typeSize < .xxLarge { student }
+                    Text("Lv.\(book.level)").font(.system(size:min(43,levelSize),weight:.bold,design:.rounded))
+                        .contentTransition(.numericText())
+                }
+                Spacer(minLength:0)
+                Group {
+                    if let pin=book.currentPin {
+                        VStack(spacing:3) {
+                            Image(pin.art).resizable().scaledToFit().frame(width:78,height:78)
+                            Text(pin.title).font(.footnote.bold())
+                        }.id(pin.code).transition(reduced ? .opacity : .scale.combined(with:.opacity))
+                    } else {
+                        Image(systemName:"rosette").font(.largeTitle).foregroundStyle(.white.opacity(0.7))
+                            .frame(width:78,height:78).background(.white.opacity(0.09),in:Circle())
+                    }
+                }
+                .background {
+                    ForEach(0..<4,id:\.self) { i in
+                        Circle().stroke(.white.opacity(0.14),lineWidth:0.65).frame(width:113+CGFloat(i*44))
+                    }
+                }
+            }
+            if let seal=book.card.seal() {
+                Label(seal.organization,systemImage:"checkmark.seal.fill")
+                    .font(.footnote.weight(.medium)).frame(maxWidth:.infinity,alignment:.leading)
+            }
+            UniMeter(value:book.ratio).tint(.white).accessibilityLabel("等级进度")
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:8) {
+                    Text(book.nextLevelXp>0 ? "\(book.xp) / \(book.nextLevelXp) 经验" : "已满级").fixedSize()
+                    Spacer(minLength:0)
+                    if book.nextLevelXp>0 { Text("还差 \(book.remainingXp) 经验升级").fixedSize() }
+                }
+                VStack(alignment:.leading,spacing:4) {
+                    Text(book.nextLevelXp>0 ? "\(book.xp) / \(book.nextLevelXp) 经验" : "已满级")
+                    if book.nextLevelXp>0 { Text("还差 \(book.remainingXp) 经验升级") }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }.font(.footnote.weight(.medium)).monospacedDigit().accessibilityElement(children:.combine)
+        }
+        .padding(19).foregroundStyle(.white)
+        .background { PassPaper(pin:book.currentPin?.code,reward:reward) }
+        .animation(reduced ? nil:UniMotion.transition,value:book.currentPin?.code)
+        .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
+    }
+}
+
+struct PinMedallion: View {
+    let pin: CheckPin
+    let book: SocialPassport
+    let select: (String?)->Void
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var tilt=0.0
+    @State private var appeared=false
+    private var wearing: Bool { book.currentPin == pin }
+    var body: some View {
+        ScrollView {
+            VStack(spacing:13) {
+                Image(pin.art).resizable().scaledToFit().frame(width:151,height:151)
+                    .rotation3DEffect(.degrees(tilt),axis:(x:0.2,y:1,z:0.15))
+                    .scaleEffect(appeared || reduce ? 1 : 0.84)
+                    .background {
+                        Circle().fill(UniColor.blue.opacity(0.1)).blur(radius:20)
+                    }
+                    .onAppear {
+                        guard !reduce else { return }
+                        tilt = -48
+                        withAnimation(UniMotion.transition) { tilt=0; appeared=true }
+                    }
+                    .gesture(DragGesture(minimumDistance:4).onChanged {
+                        guard !reduce else { return }
+                        tilt=min(48,max(-48,Double($0.translation.width)*0.55))
+                    }.onEnded { _ in withAnimation(reduce ? nil : UniMotion.transition) { tilt=0 } })
+                    .accessibilityLabel(pin.title+"徽章")
+                Text(pin.title).font(.title.bold())
+                Text(pin.earned ? pin.rule+" · 已获得" : pin.rule+"，还差 \(pin.remaining(total:book.totalDays,streak:book.streak)) 天")
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if !pin.earned && pin.required>0 {
+                    let count=pin.required-pin.remaining(total:book.totalDays,streak:book.streak)
+                    let label=(pin.metric=="STREAK" ? "本次连续" : "已累计")+" \(count) / \(pin.required) 天"
+                    UniMeter(value:Double(count),total:Double(pin.required)).tint(UniColor.link)
+                        .accessibilityHidden(true)
+                    Text(label).font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                }
+                Button {
+                    select(pin.earned ? (wearing ? "NONE" : pin.code) : nil)
+                } label: {
+                    Text(!pin.earned ? "知道了" : wearing ? "取下徽章" : "佩戴到名片").frame(maxWidth:.infinity)
+                }.buttonStyle(UniAction(primary:true)).buttonBorderShape(.capsule).controlSize(.large).padding(.top,10)
+            }.padding(22)
+        }
+        .navigationTitle("签到徽章")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            UniTopItem(placement:.cancellationAction) {
+                Button("关闭") { select(nil) }
+                    .accessibilityIdentifier("passport.badge.close")
+            }
+        }
+    }
+}
+
+struct CheckRecord: View {
+    let book: SocialPassport
+    @ScaledMetric(relativeTo:.subheadline) private var dayWidth: CGFloat = 34
+    @State private var page: SocialPassport?
+    @State private var offset=0
+    @State private var selected=""
+    @State private var failure: String?
+    @State private var retry=false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AuthStore.self) private var auth
+    private var month: AttendanceMonth? { AttendanceMonth.month(book.month,adding:offset) }
+    private var rows: [SocialPassport.Day] { offset==0 ? book.days : page?.days ?? [] }
+    private let weekdays=["一","二","三","四","五","六","日"]
+    var body: some View {
+        NavigationStack {
+            GeometryReader { frame in
+                ScrollView {
+                    if let month {
+                        monthControls(month)
+                        if offset==0 || page?.month==month.key {
+                            // Do not let a long detail line switch the whole calendar into list mode.
+                            if frame.size.width >= max(44,dayWidth)*7 {
+                                calendar(month)
+                            } else {
+                                dailyRows(month)
+                            }
+                        } else if let failure {
+                            Button(failure+"，重试") { retry.toggle() }
+                        } else { UniBusy("正在读取签到记录") }
+                    } else {
+                        UniFeedback("无法显示这个月的签到记录", systemImage:"calendar.badge.exclamationmark",
+                                               description: Text("请关闭日历，刷新名片后再试。"))
+                    }
+                }.font(.subheadline)
+            }.padding(.horizontal,14)
+            .navigationTitle("签到日历").navigationBarTitleDisplayMode(.inline)
+            .toolbar { UniTopItem(placement:.confirmationAction){ Button("完成") { dismiss() } } }
+            .task(id:"\(book.card.uid):\(book.month):\(offset):\(retry)") {
+                failure=nil; page=nil; selected=offset==0 ? book.today : ""
+                guard offset != 0, let month else { return }
+                do {
+                    let value=try await APIClient.shared.socialPassport(month:month.key)
+                    guard !Task.isCancelled else { return }
+                    guard value.card.uid==auth.profile?.publicUid, value.card.uid==book.card.uid else {
+                        failure="名片已变化，未能读取这个月的记录"
+                        return
+                    }
+                    if value.month==month.key { page=value }
+                    else { failure="未能读取这个月的记录" }
+                } catch { if !Task.isCancelled { failure=error.localizedDescription } }
+            }
+        }
+    }
+    private func monthControls(_ month: AttendanceMonth) -> some View {
+        VStack(spacing:0) {
+            HStack(spacing:6) {
+                Button { offset-=1 } label: { Image(systemName:"chevron.left").frame(width:44,height:44) }
+                    .disabled(AttendanceMonth.month(month.key,adding:-1)==nil).accessibilityLabel("上个月")
+                Text(month.title).font(.headline).multilineTextAlignment(.center)
+                    .frame(maxWidth:.infinity).accessibilityAddTraits(.isHeader)
+                Button { offset+=1 } label: { Image(systemName:"chevron.right").frame(width:44,height:44) }
+                    .disabled(offset==0).accessibilityLabel("下个月")
+            }
+            if offset != 0 {
+                Button("回到本月") { offset=0 }
+                    .frame(maxWidth:.infinity,minHeight:44,alignment:.trailing)
+            }
+        }
+    }
+
+    private func dailyRows(_ month: AttendanceMonth) -> some View {
+        VStack(alignment:.leading,spacing:9) {
+            Text("本月已签到 \(rows.count) 天").font(.headline).padding(.vertical,8)
+            ForEach(month.days.indices,id:\.self) { index in
+                let day=month.days[index]
+                if day <= book.today {
+                    dayRow(day,weekday:weekdays[(index+month.offset)%7])
+                    Divider()
+                }
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    private func dayRow(_ day: String,weekday: String) -> some View {
+        VStack(alignment:.leading,spacing:5) {
+            Text("\(Int(day.suffix(2)) ?? 0) 日  周\(weekday)" + (day==book.today ? " · 今天" : ""))
+                .font(.body.weight(.medium)).monospacedDigit()
+            if let row=rows.first(where:{ $0.date==day }) {
+                Text("+\(row.xp) 经验 · 连续 \(row.streak) 天").foregroundStyle(UniColor.link)
+            } else { Text("未签到").foregroundStyle(.secondary) }
+        }.accessibilityElement(children:.combine)
+    }
+
+    private func calendar(_ month: AttendanceMonth) -> some View {
+        VStack(spacing:10) {
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:0),count:7),spacing:3) {
+                ForEach(weekdays,id:\.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                ForEach(0..<month.offset,id:\.self) { _ in Color.clear.frame(height:32) }
+                ForEach(month.days,id:\.self) { day in
+                    let signed=rows.contains { $0.date==day }
+                    let picked=day==selected
+                    let tint = picked ? UniColor.actionFill : signed ? UniColor.link.opacity(0.13) : Color.clear
+                    Button { selected=day } label: {
+                        VStack(spacing:2) {
+                            Text(String(Int(day.suffix(2)) ?? 0)).monospacedDigit()
+                                .frame(width:dayWidth,height:dayWidth)
+                                .foregroundStyle(picked ? Color.white : signed ? UniColor.link : Color.primary)
+                                .background(tint,in:Circle())
+                            Circle().fill(signed ? UniColor.link : Color.clear).frame(width:4,height:4)
+                        }.frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+                    }
+                    .disabled(day>book.today)
+                    .accessibilityLabel(day).accessibilityValue(day>book.today ? "未到日期" : signed ? "已签到" : "未签到")
+                    .accessibilityAddTraits(picked ? .isSelected : [])
+                }
+            }.padding(.vertical,10)
+            Group {
+                if let day=rows.first(where:{ $0.date==selected }) {
+                    Text("\(day.date) · +\(day.xp) 经验 · 连续 \(day.streak) 天")
+                } else if !selected.isEmpty {
+                    Text(selected+(selected==book.today ? " · 今天还没有签到" : " · 未签到"))
+                } else { Text("本月已签到 \(rows.count) 天") }
+            }
+            .monospacedDigit().padding(14).frame(maxWidth:.infinity,alignment:.leading)
+            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:UniRadius.control))
+        }
+    }
+}

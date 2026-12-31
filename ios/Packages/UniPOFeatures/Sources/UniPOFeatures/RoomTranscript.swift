@@ -1,0 +1,387 @@
+import SwiftUI
+import UniPOCore
+import UniPOUI
+
+private struct RoomEnd: PreferenceKey {
+    static var defaultValue: RoomViewport { RoomViewport(end: .infinity, height: 0) }
+    static func reduce(value: inout RoomViewport, nextValue: () -> RoomViewport) { value = nextValue() }
+}
+
+/// Group chat separates runs at seven minutes or a campus day boundary.
+/// Direct messages have their own threshold.
+private struct RoomSequence {
+    let showTime: Bool
+    let showAuthor: Bool
+
+    init(previous:RoomLine?, line:RoomLine, unread:Bool) {
+        guard let previous, let prior = ActivityTime.parse(previous.sentAt),
+              let current = ActivityTime.parse(line.sentAt) else {
+            showTime = ActivityTime.parse(line.sentAt) != nil
+            showAuthor = true
+            return
+        }
+        let gap = current.timeIntervalSince(prior)
+        let time = gap < 0 || gap >= 420 || !ActivityTime.calendar.isDate(prior,inSameDayAs:current)
+        showTime = time
+        showAuthor = time || unread || previous.withdrawn || previous.author.id != line.author.id ||
+            previous.author.uid != line.author.uid || previous.author.role != line.author.role || previous.mine != line.mine
+    }
+}
+
+struct RoomTranscript: View {
+    let timeline: GroupTimeline
+    let foreground: Bool
+    let goToTail: Int
+    let handle: (RoomIntent) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var atEnd = false
+    @State private var following = true
+    @State private var newest: Int64?
+    @State private var fetchingHistory = false
+    @State private var unseen = false
+    @State private var firstUnread: Int64?
+    @State private var marker: Int64?
+    @State private var mention = false
+    @State private var ignored: Int64?
+    @Namespace private var space
+    private var receipt: String {
+        "\(foreground && atEnd):\(timeline.rows.first?.id ?? 0):\(timeline.detail?.room.unread ?? 0)"
+    }
+
+    var body: some View {
+        let ordered = Array(timeline.rows.reversed())
+        return GeometryReader { bounds in
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(spacing:6) {
+                        if timeline.cursor != nil {
+                            Button("更早的消息") {
+                                let anchor = ordered.first?.id
+                                fetchingHistory = true
+                                Task {
+                                    await timeline.load(more:true)
+                                    if let anchor { reader.scrollTo(anchor,anchor:.top) }
+                                    fetchingHistory = false
+                                }
+                            }.disabled(timeline.loading).font(.footnote).frame(minHeight:44)
+                        } else if !timeline.loading {
+                            Label("仅展示你加入后的消息",systemImage:"lock")
+                                .font(.caption).foregroundStyle(UniColor.tertiary).padding(.vertical,9)
+                        }
+                        if timeline.loading && (ordered.isEmpty || fetchingHistory) { UniBusy() }
+                        if !timeline.loading && ordered.isEmpty && timeline.issue == nil {
+                            Text("和大家打个招呼吧").foregroundStyle(.secondary).font(.callout)
+                                .padding(.vertical,42)
+                        }
+                        ForEach(Array(ordered.enumerated()),id:\.element.id) { index,line in
+                            row(line,previous:index > 0 ? ordered[index-1] : nil).id(line.id)
+                        }
+                        Color.clear.frame(height:3).id("room-end")
+                    }
+                    .padding(.horizontal,13).padding(.top,9)
+                    .background(GeometryReader { area in
+                        Color.clear.preference(key:RoomEnd.self,value:RoomViewport(
+                            end:area.frame(in:.named(space)).maxY,height:bounds.size.height))
+                    })
+                }
+                .coordinateSpace(name:space)
+                .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.interactively)
+                .refreshable { await timeline.load() }
+                .onPreferenceChange(RoomEnd.self) { viewport in
+                    atEnd = viewport.atEnd
+                    if atEnd { unseen = false }
+                    if !fetchingHistory { following = viewport.following }
+                }
+                .onChange(of:timeline.rows.first?.id) { old,current in
+                    guard let current else { newest = nil; return }
+                    defer { newest = current }
+                    guard !fetchingHistory else { return }
+                    if old == nil || newest == nil || (foreground && following) {
+                        jump(reader,animate:old != nil)
+                    } else if let old, current > old { unseen = true }
+                }
+                .onChange(of:timeline.detail?.unreadStart,initial:true) { _,next in
+                    guard let next, let detail = timeline.detail else { return }
+                    if firstUnread == nil || !atEnd {
+                        if detail.room.unread > 1 { firstUnread = next }
+                        mention = detail.mentionTarget != nil
+                        if !atEnd || detail.room.unread > 4 {
+                            marker = detail.mentionTarget ?? (detail.room.unread > 4 ? next : nil)
+                        }
+                    }
+                }
+                .overlay(alignment:.topTrailing) {
+                    if let marker, marker != ignored, marker != timeline.rows.first?.id {
+                        HStack(spacing:3) {
+                            Button { handle(.view(marker)); ignored = marker } label: {
+                                Label(mention ? "有人提到你" : "定位未读",systemImage:mention ? "at" : "scope")
+                                    .font(.subheadline.weight(.medium)).padding(.leading,12).frame(minHeight:44)
+                            }
+                            Button { ignored = marker } label: {
+                                Image(systemName:"xmark").font(.footnote).frame(width:44,height:44)
+                            }.accessibilityLabel("忽略定位")
+                        }.softActionSurface(radius:17).padding(12)
+                    }
+                }
+                .onChange(of:goToTail) { _,_ in jump(reader) }
+                .overlay(alignment:.bottomTrailing) {
+                    if !atEnd && (!following || unseen) && !ordered.isEmpty {
+                        Button { jump(reader) } label: {
+                            HStack(spacing:6) {
+                                Image(systemName:"arrow.down")
+                                if unseen { Text("有新消息") }
+                            }.font(.subheadline.bold()).padding(.horizontal,14).frame(minWidth:44,minHeight:44)
+                                .softActionSurface(radius:17)
+                        }.accessibilityLabel("回到最新消息").padding(12)
+                    }
+                }
+                .task(id:receipt) {
+                    guard foreground, atEnd, let id = timeline.rows.first?.id else { return }
+                    let seat = timeline.seatEpoch
+                    for delay in [420, 1600, 5200, 15000] {
+                        do { try await Task.sleep(for:.milliseconds(delay)) } catch { return }
+                        guard !Task.isCancelled, foreground, atEnd, seat == timeline.seatEpoch,
+                              timeline.awaitingRead(id) else { return }
+                        if await timeline.read(visible:id,foreground:foreground) {
+                            campusRoomChanged()
+                            return
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ line:RoomLine, previous:RoomLine?) -> some View {
+        let run = RoomSequence(previous:previous,line:line,unread:firstUnread == line.id)
+        return VStack(spacing:8) {
+            if firstUnread == line.id {
+                HStack(spacing:10) {
+                    Rectangle().fill(UniColor.tertiary.opacity(0.19)).frame(height:0.5)
+                    Text("以下为新消息").font(.caption).foregroundStyle(UniColor.tertiary).fixedSize()
+                    Rectangle().fill(UniColor.tertiary.opacity(0.19)).frame(height:0.5)
+                }
+            }
+            if run.showTime {
+                Text(MessageTimeline.label(line.sentAt)).font(.caption2).foregroundStyle(UniColor.tertiary)
+                    .monospacedDigit().padding(.top,previous == nil ? 0 : 4)
+            }
+            if let detail = timeline.detail {
+                RoomBubble(line:line,detail:detail,handle:handle,showAuthor:run.showAuthor)
+            }
+        }.padding(.top,run.showAuthor ? 6 : 0)
+    }
+
+    private func jump(_ reader: ScrollViewProxy, animate: Bool = true) {
+        following = true
+        withAnimation(reduced || !animate ? nil : UniMotion.change) {
+            reader.scrollTo("room-end",anchor:.bottom)
+        }
+    }
+}
+
+/// Only the current room seat can confer a crown or shield. A campus credential is separate.
+struct RoomAuthorName: View {
+    let author: RoomPerson
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:3)) :
+            AnyLayout(HStackLayout(spacing:5))
+        layout {
+            Text(author.name).font(.caption.weight(.medium)).foregroundStyle(UniColor.secondary)
+                .lineLimit(size.isAccessibilitySize ? nil : 1)
+            if author.role.active && StudentPlate.visibleUID(author.uid) {
+                HStack(spacing:4) {
+                    if let card = author.card {
+                        StudentMarks(uid:author.uid,direct:card,level:true)
+                    }
+                    if author.role.staff {
+                        let owner = author.role == .owner
+                        let metal = Color(hex:scheme == .dark ? 0xDCBC8E : 0x91652E)
+                        Image(systemName:owner ? "crown.fill" : "checkmark.shield.fill")
+                            .font(.system(size:12,weight:.medium))
+                            .foregroundStyle(owner ? metal : UniColor.link)
+                            .accessibilityLabel(author.role.label)
+                    }
+                }.fixedSize(horizontal:true,vertical:false).layoutPriority(1)
+            }
+        }.accessibilityElement(children:.combine)
+            .campusMarkProbe("room.author.\(author.uid)")
+    }
+}
+
+struct RoomBubble: View {
+    let line: RoomLine
+    let detail: RoomDetail
+    let handle: (RoomIntent) -> Void
+    var showAuthor = true
+    @State private var report: ReportTarget?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var size
+    private var author: RoomPerson { line.author }
+
+    var body: some View {
+        if line.withdrawn {
+            Text((line.mine ? "你" : author.name) + "的消息已撤回")
+                .font(.footnote).foregroundStyle(UniColor.tertiary).padding(.vertical,6)
+        } else {
+            HStack(alignment:.top,spacing:9) {
+                if line.mine { Spacer(minLength:size.isAccessibilitySize ? 8 : 50) }
+                else if showAuthor {
+                    UserProfileLink(uid:author.uid,name:author.nickname) {
+                        UniAvatar(url:author.avatarUrl,name:author.nickname,size:36,shape:.circle)
+                    }.disabled(!StudentPlate.visibleUID(author.uid)).accessibilityLabel(author.nickname + "的主页")
+                } else { Color.clear.frame(width:36,height:1).accessibilityHidden(true) }
+                VStack(alignment:line.mine ? .trailing : .leading,spacing:4) {
+                    if !line.mine && showAuthor { RoomAuthorName(author:author) }
+                    RoomLineContent(line:line,handle:handle)
+                        .contentShape(.contextMenuPreview,RoundedRectangle(cornerRadius:17))
+                        .contextMenu { actions }
+                    if !line.reactions.isEmpty { stamps }
+                }
+                if !line.mine { Spacer(minLength:size.isAccessibilitySize ? 0 : 19) }
+            }
+            .modifier(ChatReplyGesture(enabled:detail.canSend) { handle(.reply(line)) })
+            .coversChat(report != nil)
+            .fullScreenCover(item:$report) { ReportSheet(target:$0) }
+        }
+    }
+
+    private var stamps: some View {
+        ViewThatFits(in:.horizontal) {
+            HStack(spacing:5) { reactions }
+            ScrollView(.horizontal,showsIndicators:false) { HStack(spacing:5) { reactions } }
+        }
+    }
+    private var reactions: some View {
+        ForEach(line.reactions) { stamp in
+            Button { handle(.react(line,stamp.emoji)) } label: {
+                HStack(spacing:4) {
+                    Text(RoomEmoji.glyph(stamp.emoji)).font(.footnote)
+                    Text("\(stamp.count)").font(.caption.weight(.semibold))
+                        .contentTransition(reduced ? .identity : .numericText())
+                }
+                .foregroundStyle(stamp.mine ? UniColor.link : UniColor.secondary)
+                .padding(.horizontal,9).padding(.vertical,5)
+                .background(stamp.mine ? UniColor.link.opacity(0.09) : UniColor.surface,in:Capsule())
+                .overlay(Capsule().strokeBorder(stamp.mine ? UniColor.link.opacity(0.42) : UniColor.ink.opacity(0.08),lineWidth:0.7))
+                .frame(minWidth:40,minHeight:34).contentShape(Rectangle())
+            }.buttonStyle(TactileButton(scale:0.97)).disabled(!detail.canSend)
+                .accessibilityLabel((stamp.mine ? "取消回应 " : "回应 ") + RoomEmoji.glyph(stamp.emoji))
+                .accessibilityValue("\(stamp.count) 人回应")
+                .accessibilityAddTraits(stamp.mine ? .isSelected : [])
+                .animation(reduced ? nil : UniMotion.feedback,value:stamp.mine)
+                .animation(reduced ? nil : UniMotion.change,value:stamp.count)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if detail.canSend {
+            ControlGroup {
+                ForEach(RoomEmoji.choices,id:\.self) { item in
+                    Button(RoomEmoji.glyph(item)) { handle(.react(line,item)) }
+                }
+            }
+            Button("引用",systemImage:"arrowshape.turn.up.left") { handle(.reply(line)) }
+            if !line.mine && author.role.active {
+                Button("提醒 " + author.name,systemImage:"at") { handle(.mention(author)) }
+            }
+        }
+        Button("查看上下文",systemImage:"scope") { handle(.view(line.id)) }
+        if !line.content.isEmpty {
+            Button("复制文字",systemImage:"doc.on.doc") { UIPasteboard.general.string = line.content }
+        }
+        if !line.mine, author.role.active {
+            Button("私信",systemImage:"bubble.left") { handle(.direct(author)) }
+        }
+        if detail.canManage {
+            Button(detail.pinned?.id == line.id ? "取消置顶" : "置顶消息",systemImage:"pin") { handle(.pin(line)) }
+        }
+        if line.canRecall || line.canRemove {
+            Button(line.mine ? "撤回" : "移除",systemImage:"trash",role:.destructive) { handle(.remove(line)) }
+        }
+        if !line.mine {
+            if author.role == .owner {
+                Button("向平台举报群主",systemImage:"flag",role:.destructive) {
+                    report = .user(uid:author.uid,name:author.nickname)
+                }
+            } else {
+                Button("举报群消息",systemImage:"flag",role:.destructive) { handle(.report(line)) }
+            }
+        }
+    }
+}
+
+struct RoomLineContent: View {
+    let line: RoomLine
+    let handle: (RoomIntent) -> Void
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        VStack(alignment:line.mine ? .trailing : .leading,spacing:4) {
+            if let quote = line.visibleReply {
+                Button { handle(.view(quote.id)) } label: {
+                    quoted(quote.author + " · " + quote.summary)
+                }
+                .buttonStyle(TactileButton(scale:0.98))
+                .accessibilityHint("查看引用的上下文")
+            } else if line.replyMissing {
+                quoted("引用的消息已不可见")
+            }
+            if line.attachment {
+                Button { handle(.attachment(line)) } label: {
+                    if line.kind == "IMAGE" { RoomPhoto(line:line) }
+                    else { RoomDocumentCard(line:line) }
+                }.buttonStyle(TactileButton(scale:0.985))
+            }
+            if line.kind == "POLL", let poll = line.poll {
+                Button { handle(.poll(line.id)) } label: {
+                    RoomPollTile(title:line.content,poll:poll)
+                }.buttonStyle(TactileButton(scale:0.985))
+            } else if let card = CampusCard(message:line.content,space:CardEnvironment.space) {
+                CampusMessageCard(card:card,route:Binding(get:{ nil },set:{ if let target = $0 { handle(.card(target)) } }))
+            } else if !line.content.isEmpty || line.mentionName != nil {
+                bubble
+            }
+        }
+    }
+
+    private func quoted(_ text:String) -> some View {
+        HStack(alignment:.firstTextBaseline,spacing:6) {
+            Image(systemName:"arrowshape.turn.up.left").font(.caption2.weight(.medium)).accessibilityHidden(true)
+            Text(verbatim:text).font(.caption).lineSpacing(2).lineLimit(size.isAccessibilitySize ? nil : 2)
+                .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
+        }
+        .foregroundStyle(UniColor.secondary)
+        .padding(.horizontal,10).padding(.vertical,7)
+        .background(UniColor.secondary.opacity(0.075),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .contentShape(Rectangle())
+    }
+
+    private var message: AttributedString {
+        var text = AttributedString("")
+        if let name = line.mentionName, !name.isEmpty {
+            var at = AttributedString("@" + name + " ")
+            at.font = Font.body.weight(.semibold)
+            at.foregroundColor = line.mine ? Color.white : UniColor.link
+            if line.mentionsMe && !line.mine { at.backgroundColor = UniColor.link.opacity(0.09) }
+            text.append(at)
+        }
+        text.append(AttributedString(line.content))
+        return text
+    }
+
+    private var bubble: some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius:line.mine ? 18 : 6,
+            bottomLeadingRadius:18,bottomTrailingRadius:18,topTrailingRadius:line.mine ? 6 : 18,style:.continuous)
+        return Text(message).font(.body).lineSpacing(2)
+            .foregroundStyle(line.mine ? Color.white : UniColor.ink)
+            .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
+            .padding(.horizontal,14).padding(.vertical,10)
+            .background(line.mine ? UniColor.actionFill : UniColor.surface,in:shape)
+            .overlay(shape.strokeBorder(UniColor.ink.opacity(line.mine ? 0 : 0.035),lineWidth:0.6))
+    }
+}

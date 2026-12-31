@@ -1,0 +1,205 @@
+import SwiftUI
+import UniPOCore
+import UniPOUI
+
+struct PublishMenu: View {
+    @Environment(AuthStore.self) private var auth
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var organizer: ActivityOrganizerProfile?
+    @State private var route: Route?
+    @State private var submitted = false
+    @State private var pendingReview = false
+    @State private var receipt = false
+    @State private var more: Route?
+    private enum Route: String, Identifiable {
+        case post, help, buddy, lost, confession, story, poll, event, sale, group, drafts, cat, dish, place
+        var id: String { rawValue }
+    }
+
+    var body: some View {
+        VStack(spacing:0) {
+            header
+            ScrollView {
+                VStack(alignment:.leading,spacing:0) {
+                    writePost
+                    action("表白墙","envelope",.confession,detail:"写封来信")
+                    action("发闲置","tag",.sale)
+                    action("圈内话题","bubble.left.and.bubble.right",.group)
+                    action("发起投票","chart.bar",.poll)
+                    action("分享经验","book",.story)
+                    if organizer?.canPublish == true {
+                        action("创建活动","calendar.badge.plus",.event)
+                    }
+                    UniColor.mist.frame(height:1).padding(.vertical,9)
+                    action("校园互助","person.2",.help,detail:"求助、搭子、失物",expandable:true)
+                    if more == .help {
+                        choices {
+                            option("问同学","questionmark.bubble",.help)
+                            option("找搭子","person.2",.buddy)
+                            option("失物招领","magnifyingglass",.lost)
+                        }
+                    }
+                    action("留下校园足迹","map",.place,detail:"校猫、食堂、地图",expandable:true)
+                    if more == .place {
+                        choices {
+                            option("记录校猫","pawprint",.cat)
+                            option("推荐菜品","fork.knife",.dish)
+                            option("补充地点","mappin.and.ellipse",.place)
+                        }
+                    }
+                }
+                .padding(.horizontal,20).padding(.bottom,22)
+            }
+        }
+        .frame(maxWidth:650).frame(maxWidth:.infinity)
+        .background(UniColor.surface.ignoresSafeArea())
+        .tint(UniColor.link)
+        .buttonStyle(TactileButton())
+        .sensoryFeedback(.selection,trigger:more)
+        .task(id:auth.profile?.id) {
+            let revision = auth.authenticationRevision
+            organizer = nil
+            guard auth.isAuthenticated else { return }
+            let profile = try? await APIClient.shared.activityOrganizerProfile()
+            if !Task.isCancelled, auth.authenticationRevision == revision {
+                withAnimation(reduce ? nil : UniMotion.change) { organizer = profile }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:.marketChanged)) { _ in
+            if route == .sale { submitted = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:.unipoPostPublished)) { _ in submitted = true }
+        .onChange(of:auth.authenticationRevision) { _, _ in route = nil; dismiss() }
+        .fullScreenCover(item:$route,onDismiss:{
+            if pendingReview { pendingReview = false; receipt = true }
+            else if submitted { dismiss() }
+        }) { destination in
+            editor(destination).environment(auth)
+        }
+        .alert("已提交审核",isPresented:$receipt) {
+            Button("知道了") { dismiss() }
+        } message: { Text("可以在校园共建的「我的投稿」里查看进度。") }
+    }
+
+    @ViewBuilder private func editor(_ target: Route) -> some View {
+        switch target {
+        case .sale: CampusDestination.sell.destination
+        case .group: ChannelPostPicker { submitted = true }
+        case .post: ComposeSheet()
+        case .help: ComposeSheet(initialTags:["求助"])
+        case .buddy: ComposeSheet(initialTags:["找搭子"])
+        case .lost: ComposeSheet(initialTags:["失物招领"])
+        case .confession: ComposeSheet(initialTags:["表白墙"])
+        case .story: PublishStory { submitted = true }
+        case .poll: CampusComposer(kind:.poll,suggested:"投票") { pendingReview = true }
+        case .cat: CampusComposer(kind:.cat) { pendingReview = true }
+        case .dish: CampusComposer(kind:.dish) { pendingReview = true }
+        case .place: CampusComposer(kind:.place) { pendingReview = true }
+        case .drafts: SchoolSheet { ProfileDrafts() }
+        case .event:
+            if let organizer { CreateActivityView(profile:organizer,onPublished:{ submitted = true }) }
+            else { CampusPageUnavailable("当前身份无法发布活动") }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing:12) {
+            Text("发布").font(.title2.bold()).foregroundStyle(UniColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength:0)
+            Button { route = .drafts } label: {
+                ViewThatFits(in:.horizontal) {
+                    Label("草稿箱",systemImage:"doc.text").fixedSize()
+                    Image(systemName:"doc.text")
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(UniColor.link)
+                .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("草稿箱")
+            Button { dismiss() } label: {
+                Image(systemName:"xmark").font(.body.weight(.medium))
+                    .foregroundStyle(UniColor.inkSoft)
+                    .frame(width:44,height:44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("取消发布")
+        }
+        .padding(.leading,20).padding(.trailing,10).padding(.top,8).padding(.bottom,13)
+    }
+
+    private var writePost: some View {
+        Button { route = .post } label: {
+            HStack(spacing:14) {
+                Image(systemName:"square.and.pencil").font(.title2.weight(.medium))
+                VStack(alignment:.leading,spacing:5) {
+                    Text("发 PO").font(.title3.bold())
+                    Text("图文动态").font(.footnote).foregroundStyle(.white.opacity(0.86))
+                }
+                Spacer(minLength:0)
+                Image(systemName:"arrow.up.right").font(.body.weight(.semibold))
+            }
+            .multilineTextAlignment(.leading)
+            .foregroundStyle(.white).padding(.horizontal,18).padding(.vertical,16)
+            .frame(maxWidth:.infinity,minHeight:78,alignment:.leading)
+            .background(UniColor.selectedFill,in:RoundedRectangle(cornerRadius:17,style:.continuous))
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("发 PO").accessibilityHint("发布图文动态")
+        .padding(.bottom,13)
+    }
+
+    private func action(_ title:String,_ symbol:String,_ target:Route,detail:String? = nil,expandable:Bool = false) -> some View {
+        let expanded = more == target
+        return Button {
+            if expandable {
+                withAnimation(reduce ? nil : UniMotion.transition) { more = expanded ? nil : target }
+            } else { route = target }
+        } label: {
+            HStack(spacing:13) {
+                Image(systemName:symbol).font(.body.weight(.medium))
+                    .foregroundStyle(expanded ? UniColor.link : UniColor.inkSoft)
+                    .frame(width:26).accessibilityHidden(true)
+                Text(title).font(.body.weight(.medium)).foregroundStyle(UniColor.ink)
+                    .fixedSize(horizontal:false,vertical:true).layoutPriority(1)
+                Spacer(minLength:0)
+                if let detail, !textSize.isAccessibilitySize {
+                    Text(detail).font(.footnote).foregroundStyle(UniColor.tertiary).lineLimit(1)
+                }
+                Image(systemName:expandable ? "chevron.down" : "chevron.forward")
+                    .font(.caption.weight(.semibold)).foregroundStyle(UniColor.tertiary)
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                    .animation(reduce ? nil : UniMotion.change,value:expanded)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.vertical,8).frame(minHeight:55).contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+        .accessibilityValue(expandable ? (expanded ? "已展开" : "已收起") : "")
+        .accessibilityHint(detail ?? "")
+    }
+
+    private func choices<Content:View>(@ViewBuilder entries:() -> Content) -> some View {
+        let layout = textSize >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:0))
+                                         : AnyLayout(HStackLayout(spacing:4))
+        return layout { entries() }
+            .padding(.vertical,5).padding(.horizontal,8)
+            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .transition(reduce ? .identity : .opacity)
+    }
+
+    private func option(_ title:String,_ symbol:String,_ target:Route) -> some View {
+        let stacked = textSize >= .xxLarge
+        let layout = stacked ? AnyLayout(HStackLayout(spacing:10)) : AnyLayout(VStackLayout(spacing:6))
+        return Button { route = target } label: {
+            layout {
+                Image(systemName:symbol).font(.body.weight(.medium)).foregroundStyle(UniColor.link)
+                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(UniColor.ink)
+            }
+            .frame(maxWidth:.infinity,minHeight:stacked ? 50 : 63,alignment:stacked ? .leading : .center)
+            .padding(.horizontal,stacked ? 8 : 0).contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+    }
+}

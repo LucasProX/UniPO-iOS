@@ -1,0 +1,1271 @@
+import SwiftUI
+import UniPOCore
+import UniPOUI
+
+struct PostDetailView: View {
+    @Environment(AuthStore.self) private var auth
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// 作者编辑后就地换成新内容（F13）。
+    @State private var post: PostView
+
+    @State private var discussion = PostDiscussion()
+    @State private var showDiscussion = 0
+    @State private var reading = ReplyViewport()
+    @State private var verifiedFor: String?
+    @State private var verifying: UUID?
+    @State private var detailProblem: String?
+    @State private var retryDetail = 0
+    @State private var editor = PostReplyEditor()
+    @State private var changingRecipient: RecipientChange?
+    @State private var confirmClose = false
+    private struct RecipientChange: Identifiable {
+        let id = UUID()
+        let target: Int64?
+        let intent: String
+    }
+    @State private var landed = false
+    @State private var glow: Int64?
+    let highlight: Int64?
+    let startAtComments: Bool
+    private var commentText: String { editor.content }
+    @State private var liked: Bool
+    @State private var favorited: Bool
+    @State private var likeCount: Int
+    @State private var favoriteCount: Int
+    @State private var commentCount: Int
+    @State private var isLoading = true
+    @State private var isSending = false
+    @State private var errorMessage: String?
+    @State private var startedConversation: ConversationView?
+    @State private var conversationOwnerID: Int64?
+    @State private var commentError: String?
+    @State private var commentRequestID: UUID?
+    private var commentIntentKey: String { editor.intent }
+    @State private var commentsLoadID: UUID?
+    @State private var commentListProblem: String?
+    @State private var sentCommentID: Int64?
+    @State private var wallAction: WallChoice?
+    @State private var deciding = false
+    @Environment(\.scenePhase) private var phase
+    private var replyTarget: CommentView? { discussion.find(editor.parent)?.comment }
+    private var recipientLabel: String {
+        if isLoading { return "核对回复对象…" }
+        if commentListProblem != nil { return "暂时无法核对回复对象，请重试" }
+        return replyTarget.map { "回复 @" + $0.author.nickname } ?? "还未找到回复对象"
+    }
+    @State private var commentLikes: [Int64: (liked: Bool, count: Int)] = [:]
+    @State private var likingComment: Int64?
+    @State private var shareItem: ShareItem?
+    @State private var reportTarget: ReportTarget?
+    @State private var confirmingDelete = false
+    @State private var isDeleting = false
+    @State private var viewing: ImageViewerTarget?
+    @State private var isEditing = false
+    @State private var deletingComment: CommentView?
+    @FocusState private var commentFocused: Bool
+
+    private let commentLimit = 1_000
+    private var identityKey: String {
+        "\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0):\(auth.isSessionRecoveryPending)"
+    }
+
+    private var currentDetail: Bool { verifiedFor == identityKey && !auth.isSessionRecoveryPending }
+    private var canRecord: Bool {
+        currentDetail && post.status == "published" && auth.isAuthenticated && phase == .active
+    }
+
+    private let pushed: Bool
+
+    init(post: PostView, highlight: Int64? = nil, startAtComments: Bool = false, pushed: Bool = false) {
+        self.pushed = pushed
+        self.highlight = highlight
+        self.startAtComments = startAtComments
+        _post = State(initialValue: post)
+        _liked = State(initialValue: post.liked ?? false)
+        _favorited = State(initialValue: post.favorited ?? false)
+        _likeCount = State(initialValue: post.likeTotal)
+        _favoriteCount = State(initialValue: post.favoriteTotal)
+        _commentCount = State(initialValue: post.commentTotal)
+    }
+
+    var body: some View {
+        if pushed {
+            presentation.toolbar(.visible, for: .navigationBar)
+        } else {
+            NavigationStack { presentation }
+        }
+    }
+
+    private var presentation: some View {
+        observedDetail
+            .fullScreenCover(item: $startedConversation) { conversation in
+                MessagesView(initialConversation: conversation)
+                    .environment(auth)
+
+            }
+            .fullScreenCover(item: $viewing) { target in
+                PostImageViewer(urls: target.urls, index: target.index)
+            }
+            .fullScreenCover(isPresented: Binding(
+                get: { auth.loginRequested },
+                set: { auth.loginRequested = $0 }
+            )) {
+                LoginView()
+                    .environment(auth)
+            }
+            .alert("提示", isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("知道了") { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
+            }
+    }
+
+    private var detailPage: some View {
+        Group {
+            if currentDetail { detailScroll }
+            else if let detailProblem { UniErrorState(detailProblem) { retryDetail += 1 } }
+            else { UniLoadingState("正在读取 PO…") }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            if currentDetail && !isPending { commentComposer }
+        }
+        .navigationTitle(post.isLetter ? "校园来信" : "PO 详情")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(pushed && (editor.unsavedInput || isSending))
+        .toolbar {
+            if !pushed || editor.unsavedInput || isSending {
+                UniTopItem(placement: .topBarLeading) {
+                    Button(pushed ? "返回" : "关闭", systemImage: pushed ? "chevron.backward" : "xmark") {
+                        if editor.unsavedInput { confirmClose = true } else { dismiss() }
+                    }
+                    .labelStyle(.iconOnly).disabled(isSending)
+                }
+            }
+            UniTopItem(placement: .topBarTrailing) {
+                UniMenu {
+                    UniMenuOption("分享", systemImage: "square.and.arrow.up") {
+                        shareItem = ShareItem(text: shareText)
+                    }
+                    if isMine {
+                        UniMenuOption("编辑", systemImage: "square.and.pencil") { isEditing = true }
+                        UniMenuOption("删除这条 PO", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                    } else {
+                        UniMenuOption("举报这条 PO", systemImage: "exclamationmark.bubble") {
+                            if auth.isAuthenticated { reportTarget = .post(id: post.id) } else { auth.requireLogin() }
+                        }
+                        if StudentPlate.visibleUID(post.author.uid) {
+                            UniMenuOption("举报作者", systemImage: "person.crop.circle.badge.exclamationmark") {
+                                if auth.isAuthenticated {
+                                    reportTarget = .user(uid: post.author.uid, name: post.author.nickname)
+                                } else { auth.requireLogin() }
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("更多操作")
+                .disabled(isDeleting || !currentDetail)
+            }
+        }
+    }
+
+    private var detailDialogs: some View {
+        detailPage
+            .fullScreenCover(item: $shareItem) { item in
+                let identity = identityKey
+                let postID = post.id
+                CampusCardShare(link: .post(post.id), title: post.title, detail: item.text) {
+                    Task { await recordShare(postID, identity: identity) }
+                }
+            }
+            .fullScreenCover(item: $reportTarget) { target in
+                ReportSheet(target: target)
+            }
+            .fullScreenCover(isPresented: $isEditing) {
+                ComposeSheet(editing: post) { updated in post = updated }
+                    .environment(auth)
+            }
+            .interactiveDismissDisabled(editor.unsavedInput || isSending)
+            .confirmationDialog("本次输入尚未保存，仍然关闭？",isPresented:$confirmClose,titleVisibility:.visible) {
+                Button("放弃本次输入",role:.destructive) { dismiss() }
+                Button("继续写",role:.cancel) {}
+            }
+            .confirmationDialog("保留文字并更换回复对象？",isPresented:Binding(
+                get:{ changingRecipient != nil },set:{ if !$0 { changingRecipient = nil } }),
+                titleVisibility:.visible,presenting:changingRecipient) { change in
+                Button(change.target == nil ? "改为直接评论" : "更换回复对象") {
+                    guard change.intent == editor.intent, currentDetail, !isSending,
+                          change.target == nil || discussion.find(change.target) != nil else { return }
+                    editor.reply(to:change.target)
+                    commentFocused = true
+                }
+                Button("继续原回复",role:.cancel) {}
+            } message: { change in
+                if let id = change.target, let next = discussion.find(id)?.comment {
+                    Text("将把已写内容改为回复 @\(next.author.nickname)，确认后仍需手动发送。")
+                } else { Text("文字将保留在输入框中，确认后仍需手动发送。") }
+            }
+            .confirmationDialog("删除这条评论？", isPresented: Binding(
+                get: { deletingComment != nil }, set: { if !$0 { deletingComment = nil } }),
+                                titleVisibility: .visible, presenting: deletingComment) { comment in
+                Button("删除", role: .destructive) { Task { await deleteComment(comment) } }
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog("删除后无法恢复，评论与点赞也会一起隐藏。", isPresented: $confirmingDelete,
+                                titleVisibility: .visible) {
+                Button("删除", role: .destructive) { Task { await deletePost() } }
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog(wallAction?.label ?? "", isPresented: Binding(
+                get: { wallAction != nil }, set: { if !$0 { wallAction = nil } }),
+                                titleVisibility: .visible, presenting: wallAction) { choice in
+                Button("确定") { Task { await decide(choice) } }
+                Button("取消", role: .cancel) {}
+            } message: { choice in Text(choice.message) }
+    }
+
+    private var verifiedDetail: some View {
+        detailDialogs
+            .campusVisit(.post(post.id), loaded: canRecord)
+            .task(id: canRecord) {
+                guard canRecord else { return }
+                await APIClient.shared.acknowledgeStream(["P:\(post.id)"], opened: true, revision: auth.authenticationRevision)
+            }
+            .task(id: "\(identityKey):\(phase == .active):\(retryDetail)") {
+                guard phase == .active, !auth.isSessionRecoveryPending else { return }
+                let viewer = auth.profile.map { PrivateNotebook.Space(owner: $0.id, school: $0.schoolId ?? 0) }
+                editor.bind(post: post.id, viewer: viewer, recovering: auth.isSessionRecoveryPending)
+                await refreshWall()
+                guard !Task.isCancelled, currentDetail else { return }
+                await loadComments()
+            }
+            .onChange(of: phase) { _, next in
+                if next == .background { concealDetail() }
+            }
+            .onCampusBlock(auth) { change in
+                concealDetail()
+                if change.blocked && post.author.uid == change.uid { dismiss() }
+                else { retryDetail += 1 }
+            }
+    }
+
+    private var observedDetail: some View {
+        verifiedDetail
+            .onReceive(NotificationCenter.default.publisher(for: .channelsChanged)) { event in
+                handleChannelChange(event)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .unipoPostDeleted)) { event in
+                guard let id = event.object as? Int64, post.attachment?.target == .post(id) else { return }
+                concealDetail()
+                retryDetail += 1
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .marketChanged)) { event in
+                guard let id = event.object as? Int64, post.attachment?.target == .market(id),
+                      phase == .active, currentDetail else { return }
+                Task { await refreshWall() }
+            }
+            .applyingPostMetrics(auth) { change in
+                guard change.post == post.id else { return }
+                post = change.apply(post)
+                if change.signal == .heart { liked = change.value.on; likeCount = change.value.count }
+                else { favorited = change.value.on; favoriteCount = change.value.count }
+            }
+            .onChange(of: identityKey) { _, _ in resetDetailIdentity() }
+            .task {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-like-test") {
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    toggleLike()
+                }
+                #endif
+            }
+    }
+
+    private func resetDetailIdentity() {
+        changingRecipient = nil
+        confirmClose = false
+        if let conversationOwnerID, auth.profile?.id != conversationOwnerID, !auth.isSessionRecoveryPending {
+            startedConversation = nil
+            self.conversationOwnerID = nil
+        }
+        wallAction = nil
+        deciding = false
+        verifiedFor = nil
+        verifying = nil
+        detailProblem = nil
+        discussion.clear()
+        reading.cancel()
+        sentCommentID = nil
+        glow = nil
+        commentsLoadID = nil
+        commentListProblem = nil
+        isLoading = true
+        commentRequestID = nil
+        commentLikes = [:]
+        likingComment = nil
+        isSending = false
+        errorMessage = nil
+        commentError = nil
+    }
+
+    private func handleChannelChange(_ event: Notification) {
+        guard let card = post.attachment else { return }
+        let target = card.target
+        if let change = event.object as? ChannelStreamChange {
+            switch change {
+            case .joined(let id) where target == CampusLink.channel(id):
+                if phase == .active && currentDetail { Task { await refreshWall() } }
+                return
+            case .deleted(let topic) where topic.parentId == nil:
+                guard case let .discussion(owner, id)? = target,
+                      owner == topic.circleId, id == topic.id else { return }
+            default: return
+            }
+        } else if let circle = event.object as? Int64 {
+            switch target {
+            case .resource(let owner, _), .discussion(let owner, _), .channel(let owner):
+                guard circle == owner else { return }
+            default: return
+            }
+        } else if event.object != nil || !card.privateCircle { return }
+        concealDetail()
+        retryDetail += 1
+    }
+
+    private var detailScroll: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    bodyContent
+                    // 待审核的帖子还不能点赞、收藏、评论，只给作者看正文和审核提示。
+                    if !isPending {
+                        actions
+                        commentsSection.id("po-discussion")
+                    }
+                }
+                .padding(.horizontal, 18)
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
+            .background(UniColor.surface)
+            .replyReading(proxy, viewport: $reading) {
+                landed = true
+                sentCommentID = nil
+            }
+            .task(id: isLoading) {
+                guard !isLoading, commentListProblem == nil, !landed, !isPending else { return }
+                guard let highlight else {
+                    guard startAtComments else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, !landed else { return }
+                    landed = true
+                    if commentCount == 0 { commentFocused = true }
+                    else { proxy.scrollTo("po-discussion", anchor: .top) }
+                    return
+                }
+                if let root = discussion.anchorRoot, discussion.problem(root) != nil {
+                    proxy.scrollTo(root,anchor:.top)
+                    return
+                }
+                guard discussion.find(highlight) != nil else {
+                    if errorMessage == nil { errorMessage = "原评论已不可见"; landed = true }
+                    return
+                }
+                await Task.yield()
+                guard !Task.isCancelled, !landed else { return }
+                landed = true
+                proxy.scrollTo(highlight, anchor: .top)
+                glow = highlight
+            }
+            .onChange(of:showDiscussion) { _,_ in
+                landed = true
+                reading.cancel()
+                sentCommentID = nil
+                withAnimation(reduceMotion ? nil : UniMotion.change) {
+                    proxy.scrollTo("po-discussion",anchor:.top)
+                }
+            }
+            .task(id: isLoading ? nil : sentCommentID) {
+                guard !isLoading, let id = sentCommentID, discussion.find(id) != nil else { return }
+                await Task.yield()
+                guard !Task.isCancelled, sentCommentID == id else { return }
+                withAnimation(reduceMotion ? nil : UniMotion.change) {
+                    proxy.scrollTo(id, anchor: .top)
+                }
+                glow = id
+                sentCommentID = nil
+            }
+            .task(id: glow) {
+                guard glow != nil else { return }
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if !Task.isCancelled { glow = nil }
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 9) {
+            UserProfileLink(uid: post.author.uid, name: post.author.nickname) {
+                UniAvatar(url: post.author.avatarUrl, name: post.author.nickname, size: 42, shape: .circle)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .disabled(!StudentPlate.visibleUID(post.author.uid))
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 3) {
+                PostStudentName(post:post).studentPlates([post.author.uid])
+                Text(byline)
+                    .uniFont(12).foregroundStyle(UniColor.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if typeSize >= .xxLarge && !post.isLetter { sourceMark }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if typeSize < .xxLarge && !post.isLetter {
+                sourceMark.fixedSize(horizontal: true, vertical: false)
+            }
+            if !isMine && !isPending && StudentPlate.visibleUID(post.author.uid) {
+                Button { Task { await startChat() } } label: {
+                    Image(systemName: "paperplane")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(UniColor.link)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButton())
+                .accessibilityLabel("私信作者")
+            }
+        }
+        .padding(.top, 6).padding(.bottom, 14)
+    }
+
+    private var byline: String {
+        var parts: [String] = []
+        // MailHeading already prints the time next to its stamp.
+        if post.isLetter { parts.append("表白墙") }
+        else {
+            let published = RelativeTime.text(from: post.publishedAt)
+            parts.append(published.isEmpty ? RelativeTime.text(from: post.createdAt) : published)
+            parts.append(["school": "全校", "college": "学院", "major": "专业"][post.board] ?? "校园")
+        }
+        // Only the post's own official flag attests to the publishing role.
+        if post.official == true { parts.append("校园运营发布") }
+        if post.editedAt != nil { parts.append("已编辑") }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var sourceMark: some View { PostSourceMark(post:post) }
+
+    /// 单图按原比例完整展示；多图用与卡片相同的宫格，格子是正方形。点任意一张全屏浏览。
+    @ViewBuilder
+    private func detailImages(_ images: [String], paired: Bool = false) -> some View {
+        if images.count == 1, let url = AppConfig.absoluteURL(images[0]) {
+            Button { viewing = ImageViewerTarget(urls: images, index: 0) } label: {
+                // 按原比例展示，高度由图片决定，不能量格子；详情页宽度按 1080 像素一档取。
+                RemoteImage(url: url, sizing: .pixels(1080)) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFit()
+                    } else if case .failure = phase {
+                        Label("点按重新打开图片",systemImage:"photo")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .frame(maxWidth:.infinity,minHeight:120).background(UniColor.mist)
+                    } else {
+                        RoundedRectangle(cornerRadius: UniRadius.button).fill(UniColor.mist).frame(height: 220)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: paired ? 0 : UniRadius.tile, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("查看图片")
+        } else {
+            let layout = PostMediaGrid.layout(for: min(images.count, PostMediaGrid.maxCells))
+            PostMediaGrid(urls: images, spacing: 3, cornerRadius: 13) { index in
+                viewing = ImageViewerTarget(urls: images, index: index)
+            }
+            .aspectRatio(CGFloat(layout.columns) / CGFloat(layout.rows), contentMode: .fit)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var bodyContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            publicationStatus
+            if post.isLetter {
+                MailHeading(post: post, expanded: true)
+            } else if !post.title.isEmpty && !post.content.hasPrefix(post.title) {
+                Text(post.title).uniFont(21, weight: .bold).foregroundStyle(UniColor.ink)
+            }
+            Text(post.content)
+                .uniFont(post.isLetter ? 16 : 15)
+                .foregroundStyle(UniColor.inkSoft)
+                .lineSpacing(post.isLetter ? 8 : 5)
+                .textSelection(.enabled)
+            AuthorSignature(labels: post.authorLabels, compact: false)
+            media
+            linkedContent
+            if let wall = post.wall, !isPending { statusPanel(wall) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var publicationStatus: some View {
+        if isPending {
+            Label("审核中，通过后其他同学才能看到这条 PO", systemImage: "hourglass")
+                .uniFont(13, weight: .semibold)
+                .foregroundStyle(UniColor.gold)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(UniColor.gold.opacity(0.1), in: RoundedRectangle(cornerRadius: UniRadius.control, style: .continuous))
+        }
+        if post.expired == true {
+            Label("已过期，仅供回顾", systemImage: "clock.badge.exclamationmark")
+                .font(.subheadline.bold()).foregroundStyle(UniColor.danger)
+        } else if let verified = post.verifiedAt, !verified.isEmpty {
+            Text("编辑核实于 \(verified)").font(.footnote.bold()).foregroundStyle(UniColor.link)
+        }
+    }
+
+    // Tags, an author's nameplate and the post's prose are not rule metadata.
+    private var needsSourceNote: Bool {
+        guard !isPending, !post.isLetter, post.expired != true, post.official != true,
+              post.verifiedAt?.isEmpty != false else { return false }
+        if post.activeGuide != nil || post.task != nil || post.dontMiss == true { return true }
+        if ActivityTime.parse(post.expiresAt) != nil || ActivityTime.parse(post.deadlineAt) != nil { return true }
+        if let card = post.visibleAttachment, card.kind == "GUIDE", case .guide? = card.target { return true }
+        return false
+    }
+
+    @ViewBuilder private var media: some View {
+        let images = post.streamPhotoURLs
+        if let caption = post.campusPhotoCaption {
+            VStack(spacing: 0) {
+                detailImages(images, paired: true)
+                CampusAttachmentView(card: caption, compact: false, asCaption: true)
+            }.clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        } else if !images.isEmpty { detailImages(images) }
+    }
+
+    @ViewBuilder private var linkedContent: some View {
+        if post.hasVisibleLink { PostLinkChips(post: post) }
+        PostGuideDoor(post: post)
+        if post.campusPhotoCaption == nil, let attachment = post.visibleAttachment {
+            CampusAttachmentView(card: attachment, compact: false, onCircleReturn: {
+                guard currentDetail, phase == .active, post.visibleAttachment == attachment else { return }
+                if attachment.requiresPreviewRefresh { post.attachment = nil }
+                Task { await refreshWall() }
+            })
+        }
+        if needsSourceNote {
+            Text("同学分享 · 具体要求以原文为准")
+                .uniFont(12).foregroundStyle(UniColor.secondary)
+        }
+    }
+
+    private var actions: some View {
+        let heart = ImmediateReactions.shared.resolve(.heart, for: post, revision: auth.authenticationRevision)
+        let star = ImmediateReactions.shared.resolve(.save, for: post, revision: auth.authenticationRevision)
+        return HStack(spacing: 0) {
+            StreamMetric(symbol: "arrowshape.turn.up.right", title: "分享", count: post.shareCount ?? 0) {
+                shareItem = ShareItem(text: shareText)
+            }.disabled(isDeleting || !currentDetail)
+            StreamMetric(symbol: "bubble.right", title: "评论", count: commentCount) {
+                if commentCount == 0 { commentFocused = true }
+                else { commentFocused = false; showDiscussion &+= 1 }
+            }
+            StreamMetric(symbol: star.on ? "bookmark.fill" : "bookmark", title: star.on ? "取消收藏" : "收藏",
+                         count: star.count, tint: star.on ? UniColor.link : UniColor.tertiary) {
+                toggleFavorite()
+            }
+            StreamMetric(symbol: heart.on ? "heart.fill" : "heart", title: heart.on ? "取消点赞" : "点赞",
+                         count: heart.count, tint: heart.on ? UniColor.link : UniColor.tertiary) {
+                toggleLike()
+            }
+        }
+        .padding(.vertical, 5)
+        .overlay(alignment: .bottom) { Rectangle().fill(UniColor.mist).frame(height: 0.8) }
+    }
+
+    private var commentsSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text("评论").uniFont(17, weight: .bold).foregroundStyle(UniColor.ink)
+                Text("\(commentCount)").uniFont(14, weight: .medium, design: .rounded)
+                    .monospacedDigit().foregroundStyle(UniColor.tertiary)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("评论 \(commentCount)")
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, 16).padding(.bottom, 10)
+
+            if let commentListProblem {
+                UniErrorState(commentListProblem) { Task { await loadComments() } }
+            } else if isLoading && discussion.roots.isEmpty {
+                UniLoadingState("加载评论…")
+            } else if discussion.roots.isEmpty && !discussion.hasMore() {
+                Text("还没有评论，来说两句")
+                    .uniFont(14).foregroundStyle(UniColor.secondary)
+                    .padding(.vertical, 18)
+            } else {
+                ForEach(discussion.roots) { root in
+                    commentRow(root, isReply: false)
+                        .id(root.id).contextMenu { commentMenu(root.comment) }
+                    if root.childCount > 0 { branch(root) }
+                }
+                pageControl(root: 0, remaining: 0)
+            }
+        }
+    }
+
+    // Keep all descendants at one depth. Only the server can supply the name
+    // of a referenced comment, including when it belongs to another page.
+    @ViewBuilder private func branch(_ root: PostCommentRow) -> some View {
+        let indent: CGFloat = typeSize.isAccessibilitySize ? 8 : 22
+        let replies = discussion.rows(root.id)
+        if discussion.expanded.contains(root.id) {
+            ForEach(replies) { reply in
+                commentRow(reply, isReply: true)
+                    .replyOpening(first: reply.id == replies.first?.id, root: root.id, request: reading.pending)
+                    .id(reply.id).contextMenu { commentMenu(reply.comment) }
+                    .padding(.leading, indent)
+            }
+            pageControl(root: root.id, remaining: root.childCount - replies.count)
+                .padding(.leading, indent + 44)
+            if replies.count > 2 {
+                BranchButton(count: root.childCount, expanded: true) { toggleBranch(root.id) }
+                    .padding(.leading, indent + 44)
+            } else if replies.isEmpty && !discussion.hasMore(root.id) {
+                Text("回复已不可见").font(.footnote).foregroundStyle(UniColor.secondary)
+                    .padding(.leading, indent + 44).padding(.bottom, 10)
+            }
+        }
+    }
+
+    @ViewBuilder private func pageControl(root: Int64, remaining: Int) -> some View {
+        if discussion.loading(root) {
+            UniBusy(root == 0 ? "正在读取评论…" : "正在读取回复…").font(.footnote).frame(minHeight:44)
+        } else if let issue = discussion.problem(root) {
+            VStack(alignment:.leading,spacing:4) {
+                Text(issue).font(.footnote).foregroundStyle(.secondary)
+                Button("重试") { Task { await loadMore(root) } }.frame(minHeight:44)
+            }
+        } else if discussion.hasMore(root) {
+            let label = root == 0 ? "查看更多评论" : remaining > 0 ? "再看 \(min(20,remaining)) 条回复" : "查看更多回复"
+            Button(label) { Task { await loadMore(root) } }
+                .font(.footnote.weight(.semibold)).frame(minHeight:44).foregroundStyle(UniColor.blue)
+        }
+    }
+
+    private func toggleBranch(_ root: Int64) {
+        let closing = discussion.expanded.contains(root)
+        landed = true
+        sentCommentID = nil
+        reading.request(root:root,opening:!closing)
+        if closing {
+            withAnimation(reduceMotion ? nil : UniMotion.change) { discussion.close(root) }
+        } else {
+            let scope = identityKey
+            Task {
+                guard scope == identityKey, currentDetail else { return }
+                await discussion.open(root)
+                guard scope == identityKey,currentDetail else { return }
+                commentCount = discussion.total
+            }
+        }
+    }
+
+    private func loadMore(_ root: Int64) async {
+        guard currentDetail else { return }
+        let scope = identityKey
+        await discussion.more(root)
+        guard scope == identityKey,currentDetail,!Task.isCancelled else { return }
+        commentCount = discussion.total
+        if !landed, let highlight, discussion.find(highlight) != nil {
+            landed = true
+            sentCommentID = highlight
+        }
+    }
+
+    /// 长按评论：复制；自己的可以删除（F13），别人的可以举报。
+    @ViewBuilder
+    private func commentMenu(_ comment: CommentView) -> some View {
+        Button("复制", systemImage: "doc.on.doc") { UIPasteboard.general.string = comment.content }
+        if auth.isAuthenticated, comment.author.uid == auth.profile?.publicUid {
+            Button("删除", systemImage: "trash", role: .destructive) { deletingComment = comment }
+        }
+        if comment.author.uid != auth.profile?.publicUid {
+            Button("举报这条评论", systemImage: "exclamationmark.bubble") {
+                if auth.isAuthenticated { reportTarget = .comment(id: comment.id) } else { auth.requireLogin() }
+            }
+        }
+    }
+
+    private func commentRow(_ row: PostCommentRow, isReply: Bool) -> some View {
+        let author = row.comment.author
+        return HStack(alignment: .top, spacing: 0) {
+            UserProfileLink(uid: author.uid, name: author.nickname) {
+                UniAvatar(url: author.avatarUrl, name: author.nickname, size: isReply ? 27 : 34, shape: .circle)
+                    .frame(width: 44, height: 44, alignment: isReply ? .top : .topLeading)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!StudentPlate.visibleUID(author.uid))
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                commentByline(row)
+                Text(row.comment.content)
+                    .uniFont(isReply ? 14 : 15).foregroundStyle(UniColor.inkSoft)
+                    .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                acceptance(row, isReply: isReply)
+                commentActions(row, isReply: isReply)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, isReply ? 4 : 10)
+        .background {
+            if glow == row.id {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(UniColor.blue.opacity(0.09)).padding(.horizontal, -6)
+            }
+        }
+    }
+
+    private func commentByline(_ row: PostCommentRow) -> some View {
+        let author = row.comment.author
+        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                                          : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 7))
+        return layout {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                UserProfileLink(uid: author.uid, name: author.nickname) {
+                    Text(author.nickname)
+                        .uniFont(13, weight: .semibold).foregroundStyle(UniColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                }.disabled(!StudentPlate.visibleUID(author.uid))
+                if StudentPlate.visibleUID(author.uid) && author.uid == post.author.uid {
+                    Text("作者").uniFont(11, weight: .semibold).foregroundStyle(UniColor.link)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            if row.missingParent {
+                Text("原评论不可见").uniFont(12).foregroundStyle(UniColor.tertiary)
+            } else if let parentName = row.replyToName, !parentName.isEmpty {
+                Text("回复 @" + parentName).uniFont(12, weight: .medium)
+                    .foregroundStyle(UniColor.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            let time = RelativeTime.text(from: row.comment.createdAt)
+            if !time.isEmpty {
+                Text(time).uniFont(11).foregroundStyle(UniColor.tertiary)
+                    .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func acceptance(_ row: PostCommentRow, isReply: Bool) -> some View {
+        let comment = row.comment
+        if post.wall?.answerId == comment.id {
+            Label("提问者采纳", systemImage: "checkmark.circle.fill")
+                .font(.caption.bold()).foregroundStyle(ExchangeColor.green)
+        } else if !isReply, !row.missingParent, (comment.parentId ?? 0) == 0, isMine,
+                  post.wall?.kind == "QUESTION", let wall = post.wall, wall.active,
+                  comment.author.uid != auth.profile?.publicUid {
+            Button("采纳回答") { wallAction = WallChoice(action: "ACCEPT", version: wall.version, comment: comment.id) }
+                .font(.caption.bold()).disabled(deciding).foregroundStyle(UniColor.link)
+                .frame(minHeight: 44)
+        }
+    }
+
+    private func commentActions(_ row: PostCommentRow, isReply: Bool) -> some View {
+        let canExpand = !isReply && row.childCount > 0
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                Button {
+                    guard auth.isAuthenticated else { auth.requireLogin(); return }
+                    selectRecipient(row.comment.id)
+                } label: {
+                    Text("回复").uniFont(13, weight: .medium).foregroundStyle(UniColor.secondary)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButton()).disabled(isSending)
+                if canExpand && typeSize < .xxLarge { disclosure(row) }
+                Spacer(minLength: 0)
+                commentHeart(row.comment)
+            }
+            if canExpand && typeSize >= .xxLarge { disclosure(row) }
+        }
+    }
+
+    private func disclosure(_ root: PostCommentRow) -> some View {
+        BranchButton(count: root.childCount, expanded: discussion.expanded.contains(root.id)) {
+            toggleBranch(root.id)
+        }.id(ReplyLanding.button(root.id))
+    }
+
+    private func commentHeart(_ comment: CommentView) -> some View {
+        let state = commentLikes[comment.id] ?? (liked: comment.liked ?? false, count: comment.likeCount ?? 0)
+        return Button {
+            Task { await toggleCommentLike(comment, current: state) }
+        } label: {
+            HStack(spacing: 4) {
+                ReactionMark(symbol: state.liked ? "heart.fill" : "heart", size: 15)
+                if state.count > 0 {
+                    Text(String(state.count)).uniFont(12, weight: .medium).monospacedDigit()
+                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(state.count)))
+                }
+            }
+            .foregroundStyle(state.liked ? UniColor.link : UniColor.tertiary)
+            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TactileButton(scale: 0.92))
+        .disabled(likingComment == comment.id)
+        .accessibilityLabel(state.liked ? "取消点赞评论" : "点赞评论")
+        .accessibilityValue(String(state.count))
+    }
+
+    private var commentComposer: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            composerStatus
+            HStack(alignment: .bottom, spacing: 8) {
+                commentField
+                sendButton
+            }
+            if let commentError {
+                Text(commentError)
+                    .uniFont(12, weight: .semibold)
+                    .foregroundStyle(UniColor.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("comment.error")
+            } else if commentOverLimit {
+                Text("评论最多 \(commentLimit) 个字符，请精简后发送")
+                    .uniFont(12, weight: .semibold)
+                    .foregroundStyle(UniColor.danger)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(UniColor.surface.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(UniColor.mist).frame(height: 0.7) }
+        .animation(reduceMotion ? nil : UniMotion.change, value: composerExpanded)
+        .accessibilityIdentifier("comment.composer")
+    }
+
+    @ViewBuilder private var composerStatus: some View {
+        if let message = editor.issue { Text(message).font(.caption).foregroundStyle(UniColor.gold) }
+        if editor.parent != nil {
+            HStack(spacing: 6) {
+                Text(recipientLabel)
+                    .uniFont(13, weight: .medium)
+                    .foregroundStyle(UniColor.link)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                Spacer(minLength: 0)
+                if replyTarget == nil && !isLoading {
+                    Button("重新核对") {
+                        landed = true
+                        Task { await loadComments() }
+                    }.font(.footnote).frame(minHeight: 44)
+                }
+                Button { selectRecipient(nil) } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(UniColor.tertiary)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(isSending)
+                .accessibilityLabel("取消回复")
+            }
+        } else if composerExpanded {
+            HStack(spacing: 6) {
+                Text("参与讨论").uniFont(12, weight: .medium).foregroundStyle(UniColor.secondary)
+                Spacer()
+                Text("\(commentLength)/\(commentLimit)")
+                    .uniFont(12, weight: .medium, design: .rounded).monospacedDigit()
+                    .foregroundStyle(commentOverLimit ? UniColor.danger : UniColor.tertiary)
+                    .accessibilityLabel("评论长度 \(commentLength)，上限 \(commentLimit)")
+            }
+            .transition(.opacity)
+        }
+    }
+
+    private var commentField: some View {
+        TextField("写下你的想法…", text: Binding(get: { editor.content }, set: { editor.text($0) }), axis: .vertical)
+            .uniFont(15).foregroundStyle(UniColor.ink).tint(UniColor.blue)
+            .lineLimit(1...5)
+            .focused($commentFocused)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(UniColor.blue.opacity(commentFocused ? 0.35 : 0), lineWidth: 1)
+            }
+            .disabled(isSending)
+            .accessibilityLabel("评论内容")
+            .accessibilityHint("最多 \(commentLimit) 个字符")
+            .accessibilityIdentifier("comment.input")
+            .onChange(of: commentText) { _, _ in commentError = nil }
+    }
+
+    private var sendButton: some View {
+        Button {
+            Task { await sendComment() }
+        } label: {
+            Group {
+                if isSending { UniBusy().tint(UniColor.link) }
+                else if commentError != nil { Text("重试").uniFont(14, weight: .semibold) }
+                else if !auth.isAuthenticated { Text("登录发送").uniFont(14, weight: .semibold) }
+                else {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.system(size: 33, weight: .medium))
+                }
+            }
+            .foregroundStyle(canSendComment ? UniColor.link : UniColor.tertiary)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TactileButton(scale: 0.95))
+        .disabled(!canSendComment)
+        .accessibilityLabel(isSending ? "正在发送评论" : (auth.isAuthenticated ? "发送评论" : "登录后发送评论"))
+        .accessibilityIdentifier("comment.send")
+    }
+
+    private var trimmedComment: String {
+        commentText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // The API's Java @Size constraint counts UTF-16 code units.
+    private var commentLength: Int { trimmedComment.utf16.count }
+    private var commentOverLimit: Bool { commentLength > commentLimit }
+    private var composerExpanded: Bool { commentFocused || !commentText.isEmpty || commentError != nil }
+    private var canSendComment: Bool {
+        phase == .active && currentDetail && !isLoading && commentListProblem == nil && !isSending && !trimmedComment.isEmpty &&
+        !commentOverLimit && (editor.parent == nil || replyTarget != nil)
+    }
+
+    @ViewBuilder
+    private func statusPanel(_ wall: WallCard) -> some View {
+        if wall.kind == "BUDDY" {
+            MeetupTicket(post: post, card: wall, changed: updateStatus) { peer in
+                Task { await startChat(peer: peer) }
+            }
+        } else if wall.kind == "QUESTION" {
+            AnswerStatus(wall: wall, mine: isMine,
+                         accepted: discussion.find(wall.answerId)?.comment.author.nickname, busy: deciding) { action in
+                if action == "WRITE" {
+                    if auth.isAuthenticated { selectRecipient(nil) }
+                    else { auth.requireLogin() }
+                } else { wallAction = WallChoice(action: action, version: wall.version) }
+            }
+        } else {
+            LostItemStatus(wall: wall, mine: isMine, busy: deciding) { action in
+                if action == "CHAT" { Task { await startChat() } }
+                else { wallAction = WallChoice(action: action, version: wall.version) }
+            }
+        }
+    }
+
+    private func updateStatus(_ status: WallCard) {
+        guard post.wall != status, (post.wall?.version ?? 0) <= status.version else { return }
+        post.wall = status
+        broadcastMetrics()
+    }
+
+    private func concealDetail() {
+        changingRecipient = nil
+        confirmClose = false
+        reading.cancel()
+        verifiedFor = nil
+        verifying = nil
+        commentsLoadID = nil
+        sentCommentID = nil
+        glow = nil
+        commentListProblem = nil
+        isLoading = true
+        commentRequestID = nil
+        isSending = false
+        discussion.clear()
+        post.attachment = nil
+        deletingComment = nil
+        viewing = nil
+    }
+
+    private func refreshWall() async {
+        let scope = identityKey
+        let request = UUID()
+        let previous = post
+        verifying = request
+        detailProblem = nil
+        do {
+            var fresh = try await APIClient.shared.post(id: previous.id)
+            guard verifying == request, scope == identityKey, !Task.isCancelled else { return }
+            guard fresh.id == previous.id, fresh.status == "published" || fresh.status == "pending" else {
+                throw ToolIssue("这条 PO 已不可见")
+            }
+            // A local interaction or edit may have completed while this request was in flight.
+            if post.editedAt != previous.editedAt {
+                fresh = post
+            } else {
+                if (post.wall?.version ?? 0) > (fresh.wall?.version ?? 0) { fresh.wall = post.wall }
+                if previous.likeCount != post.likeCount || previous.liked != post.liked {
+                    fresh.likeCount = post.likeCount
+                    fresh.liked = post.liked
+                }
+                if previous.favoriteCount != post.favoriteCount || previous.favorited != post.favorited {
+                    fresh.favoriteCount = post.favoriteCount
+                    fresh.favorited = post.favorited
+                }
+                if previous.commentCount != post.commentCount { fresh.commentCount = post.commentCount }
+            }
+            post = fresh
+            liked = fresh.liked ?? false
+            likeCount = fresh.likeTotal
+            favorited = fresh.favorited ?? false
+            favoriteCount = fresh.favoriteTotal
+            commentCount = fresh.commentTotal
+            verifiedFor = scope
+            if previous != fresh { NotificationCenter.default.post(name: .unipoPostUpdated, object: fresh) }
+        } catch {
+            guard verifying == request, scope == identityKey, !Task.isCancelled else { return }
+            verifiedFor = nil
+            commentsLoadID = nil
+            discussion.clear()
+            detailProblem = error.localizedDescription
+        }
+    }
+
+    private func decide(_ choice: WallChoice) async {
+        guard isMine, !deciding else { return }
+        let scope = identityKey
+        deciding = true
+        defer { if scope == identityKey { deciding = false } }
+        do {
+            let status = try await APIClient.shared.decideWall(post.id, action: choice.action,
+                                                               version: choice.version, commentID: choice.comment)
+            guard scope == identityKey else { return }
+            updateStatus(status)
+            if choice.action == "ACCEPT" { await loadComments() }
+        } catch {
+            guard scope == identityKey else { return }
+            errorMessage = error.localizedDescription
+            await refreshWall()
+        }
+    }
+
+    private func startChat(peer: String? = nil) async {
+        guard let userID = auth.profile?.id else {
+            auth.requireLogin()
+            return
+        }
+        let revision = auth.authenticationRevision
+        let uid = peer ?? post.author.uid
+        guard StudentPlate.visibleUID(uid) else { return }
+        if uid == auth.profile?.publicUid {
+            errorMessage = "这是你自己发的帖子"
+            return
+        }
+        do {
+            let conversation = try await APIClient.shared.createConversation(peerUid: uid, source: .post(post.id))
+            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
+            conversationOwnerID = userID
+            startedConversation = conversation
+        } catch {
+            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
+            errorMessage = (error as? LocalizedError)?.errorDescription
+        }
+    }
+
+    private func loadComments() async {
+        guard !isPending, currentDetail else { return }
+        let userID = auth.profile?.id
+        let revision = auth.authenticationRevision
+        let requestID = UUID()
+        commentsLoadID = requestID
+        commentListProblem = nil
+        isLoading = true
+        defer { if commentsLoadID == requestID { isLoading = false; commentsLoadID = nil } }
+        let target = (!landed ? highlight : nil) ?? editor.parent
+        await discussion.refresh(post:post.id,anchor:target)
+        guard isCurrentIdentity(userID:userID,revision:revision), currentDetail, commentsLoadID == requestID,
+              !Task.isCancelled else { return }
+        commentListProblem = discussion.problem()
+        if commentListProblem == nil, commentCount != discussion.total {
+            commentCount = discussion.total
+            broadcastMetrics()
+        }
+    }
+
+    private func selectRecipient(_ target:Int64?) {
+        guard currentDetail, !isSending else { return }
+        if editor.confirmRedirect(to:target) {
+            changingRecipient = RecipientChange(target:target,intent:editor.intent)
+        } else {
+            editor.reply(to:target)
+            commentFocused = true
+        }
+    }
+
+    private func sendComment() async {
+        guard !isSending else { return }
+        guard let userID = auth.profile?.id else {
+            auth.requireLogin()
+            return
+        }
+        let revision = auth.authenticationRevision
+        let text = trimmedComment
+        guard canSendComment else { return }
+        reading.cancel()
+        let position = reading.generation
+        // 点了发送就收起键盘：发送中输入框会被禁用，只改 FocusState 时 UIKit 的键盘可能留着。
+        commentFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        // A retry of this draft owns the same intent across transport failures and
+        // login recovery. Authentication changes never rotate its request key.
+        let intentKey = commentIntentKey
+        let parent = editor.parent
+        let owner = PrivateNotebook.Space(owner:userID,school:auth.profile?.schoolId ?? 0)
+        isSending = true
+        let requestID = UUID()
+        commentRequestID = requestID
+        commentError = nil
+        defer {
+            if commentRequestID == requestID { isSending = false; commentRequestID = nil }
+        }
+        do {
+            let created = try await APIClient.shared.addComment(postId: post.id, content: text,
+                                                                parentId:parent,requestKey:intentKey)
+            guard isCurrentIdentity(userID:userID,revision:revision), (auth.profile?.schoolId ?? 0) == owner.school else { return }
+            guard editor.acknowledge(created,intent:intentKey,parent:parent,author:userID,viewer:owner) else {
+                if commentRequestID == requestID { commentError = "未能核对评论回执，已保留输入，请刷新后重试。" }
+                return
+            }
+            guard currentDetail, commentRequestID == requestID else { return }
+            discussion.received(created,reveal:reading.generation == position)
+            commentCount = discussion.total
+            broadcastMetrics()
+            if reading.generation == position {
+                landed = true
+                sentCommentID = created.id
+            }
+        } catch {
+            guard isCurrentIdentity(userID: userID, revision: revision), commentRequestID == requestID else { return }
+            commentError = (error as? LocalizedError)?.errorDescription ?? "评论未发送，请重试"
+        }
+    }
+
+    private func broadcastMetrics() {
+        var current = post
+        current.likeCount = likeCount
+        current.liked = liked
+        current.favoriteCount = favoriteCount
+        current.favorited = favorited
+        current.commentCount = commentCount
+        post = current
+        NotificationCenter.default.post(name: .unipoPostUpdated, object: current)
+    }
+
+    @MainActor private func toggleLike() {
+        errorMessage = nil
+        campusReaction(.heart,on:post,using:auth) { errorMessage = $0 }
+    }
+
+    @MainActor private func toggleFavorite() {
+        errorMessage = nil
+        campusReaction(.save,on:post,using:auth) { errorMessage = $0 }
+    }
+
+    private var isMine: Bool { post.author.uid == auth.profile?.publicUid }
+    private var isPending: Bool { post.status == "pending" }
+
+    private var shareText: String {
+        let summary = post.excerpt ?? String(post.content.prefix(80))
+        return summary
+    }
+
+    private func recordShare(_ postID: Int64, identity: String) async {
+        guard auth.isAuthenticated, identityKey == identity, postID == post.id else { return }
+        let revision = auth.authenticationRevision
+        guard let result = try? await APIClient.shared.sharePost(id: postID, expectedRevision: revision),
+              currentDetail, identity == identityKey, postID == post.id else { return }
+        post.shareCount = result.shareCount ?? ((post.shareCount ?? 0) + 1)
+        broadcastMetrics()
+    }
+
+    private func deletePost() async {
+        guard let userID = auth.profile?.id else { return }
+        let revision = auth.authenticationRevision
+        isDeleting = true
+        defer { isDeleting = false }
+        do {
+            try await APIClient.shared.deletePost(id: post.id)
+            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
+            NotificationCenter.default.post(name: .unipoPostDeleted, object: post.id)
+            dismiss()
+        } catch {
+            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? "删除失败，请重试"
+        }
+    }
+
+    private func deleteComment(_ comment: CommentView) async {
+        guard let userID = auth.profile?.id else { return }
+        let revision = auth.authenticationRevision
+        deletingComment = nil
+        do {
+            try await APIClient.shared.deleteComment(id: comment.id)
+            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
+            discussion.clear()
+            if reading.pending?.root == comment.id { reading.cancel() }
+            if sentCommentID == comment.id { sentCommentID = nil }
+            commentCount = max(0, commentCount - 1)
+            if post.wall?.answerId == comment.id { await refreshWall() }
+            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
+            broadcastMetrics()
+            if editor.parent == comment.id && editor.content.isEmpty { editor.reply(to: nil) }
+            await loadComments()
+        } catch {
+            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? "删除失败，请重试"
+        }
+    }
+
+    private func toggleCommentLike(_ comment: CommentView, current: (liked: Bool, count: Int)) async {
+        guard let userID = auth.profile?.id else { auth.requireLogin(); return }
+        guard likingComment == nil else { return }
+        let revision = auth.authenticationRevision
+        likingComment = comment.id
+        defer { if isCurrentIdentity(userID: userID, revision: revision) { likingComment = nil } }
+        do {
+            try await APIClient.shared.likeComment(id: comment.id, liked: current.liked)
+            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
+            commentLikes[comment.id] = (!current.liked, max(0, current.count + (current.liked ? -1 : 1)))
+        } catch {
+            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
+            errorMessage = (error as? LocalizedError)?.errorDescription
+        }
+    }
+
+    private func isCurrentIdentity(userID: Int64?, revision: UInt64) -> Bool {
+        auth.profile?.id == userID && auth.authenticationRevision == revision
+    }
+
+}
+
+extension View {
+    /// Register this on a persistent list ancestor, never on a reusable post row.
+    /// A cancelled edge swipe must not refresh the list or drop a reply draft.
+    @MainActor
+    func postPage(_ selection: Binding<PostView?>, highlight: Int64? = nil,
+                  comments: Bool = false, onReturn: (() -> Void)? = nil) -> some View {
+        navigationDestination(item: selection) { post in
+            PostDetailView(post: post, highlight: highlight, startAtComments: comments, pushed: true)
+        }
+        .onChange(of: selection.wrappedValue?.id) { before, after in
+            if before != nil && after == nil { onReturn?() }
+        }
+    }
+}

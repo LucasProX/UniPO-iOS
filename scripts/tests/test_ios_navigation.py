@@ -1,0 +1,290 @@
+"""Source-level guard for page presentation. XCUITest checks the actual navigation."""
+import ast
+import json
+from pathlib import Path
+import re
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+IOS = SCRIPTS.parent / "ios"
+FEATURES = IOS / "Packages/UniPOFeatures/Sources/UniPOFeatures"
+
+
+def capture_names():
+    # Read the checked-in tuple without importing the simulator or PNG toolchain.
+    tree = ast.parse((SCRIPTS / "ios_trial_evidence.py").read_text(encoding="utf-8-sig"))
+    values = [node.value for node in tree.body if isinstance(node, ast.Assign)
+              and any(isinstance(t, ast.Name) and t.id == "PHOTOS" for t in node.targets)]
+    if len(values) != 1:
+        raise ValueError("Expected one explicit screenshot catalogue")
+    return ast.literal_eval(values[0])
+
+
+def app_sources():
+    for folder in (IOS / "UniPO", IOS / "PersonalCampus/Features",
+                   IOS / "Packages/UniPOUI/Sources", FEATURES):
+        for path in sorted(folder.rglob("*.swift")):
+            yield path, path.read_text(encoding="utf-8-sig")
+
+
+class PagePresentationTests(unittest.TestCase):
+    def test_no_business_sheet(self):
+        # UIActivityViewController must keep its platform presentation context.
+        # ToolImaging.sheet is a photo-processing method, not a View modifier.
+        allowed = {"CampusCardShare.swift", "CampusYearView.swift"}
+        found = set()
+        for path, contents in app_sources():
+            for match in re.finditer(r"(?<!ToolImaging)\.sheet\s*\(", contents):
+                with self.subTest(file=path.name, position=match.start()):
+                    self.assertIn(path.name, allowed)
+                    self.assertRegex(contents[match.end():], r"^[^\n]*\{\s*(?:value in\s*|if let preview,[^{]*\{\s*)ShareSheet\(")
+                    self.assertNotIn(path.name, found)
+                    found.add(path.name)
+        self.assertEqual(found, allowed)
+
+    def test_no_partial_page_geometry(self):
+        checked = 0
+        for path, contents in app_sources():
+            checked += 1
+            with self.subTest(file=path.name):
+                self.assertNotRegex(contents, r"\.presentation(?:Detents|DragIndicator|CornerRadius)\s*\(")
+                self.assertNotRegex(contents, r"\.modalPresentationStyle\s*=\s*\.(?:pageSheet|formSheet)")
+        self.assertGreater(checked, 0)
+
+    def test_journey_matches_only_approved_screens(self):
+        test = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        files = re.findall(r'\bcapture\(\s*app\s*,\s*"([^"]+)"', test)
+        photos = capture_names()
+        self.assertCountEqual([name + ".png" for name in files], photos)
+        self.assertEqual(sorted(photos), list(photos))
+        self.assertEqual(len(set(photos)), len(photos))
+
+    def test_main_and_guest_navigation_use_native_tab_bar_buttons(self):
+        guest = (IOS / "UniPOUITests/GuestNavigationTests.swift").read_text(encoding="utf-8-sig")
+        main = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        tabs = ("校园", "探索", "发布", "消息", "我的")
+        for contents in (guest, main):
+            self.assertNotRegex(contents, r'app\.buttons\["(?:校园|探索|发布|消息|我的)"\]')
+            self.assertIn('app.tabBars.buttons["探索"]', contents)
+        for tab in tabs:
+            self.assertIn(f'app.tabBars.buttons["{tab}"]', main)
+        self.assertIn('for item in ["校园", "探索", "发布", "消息", "我的"]', guest)
+        self.assertIn("app.tabBars.buttons[item]", guest)
+        self.assertIn('XCTAssertEqual(button.isSelected, item == "探索", item)', guest)
+
+    def test_native_dock_owns_appearance_and_restores_the_actual_route(self):
+        dock = (FEATURES / "DockBar.swift").read_text(encoding="utf-8-sig")
+        root = (FEATURES / "RootView.swift").read_text(encoding="utf-8-sig")
+        self.assertRegex(dock, r"struct\s+DockBar\s*:\s*UIViewRepresentable\b")
+        self.assertRegex(dock, r"let\s+bar\s*=\s*UITabBar\(\)")
+        self.assertIn("UITabBarItem(", dock)
+        self.assertIn("UITabBarDelegate", dock)
+        self.assertEqual(re.findall(r'\bitem\("([^"]+)"', dock), ["校园", "探索", "发布", "消息", "我的"])
+        self.assertNotRegex(dock, r"\b(?:HStack|Canvas|Button|UITabBarAppearance|UIBlurEffect)\s*[\({]")
+        self.assertNotRegex(dock, r"\.(?:glassEffect|matchedGeometryEffect|backgroundImage|selectionIndicatorImage)\b")
+        for item in ("item.accessibilityIdentifier", "item.accessibilityLabel", "badgeValue", "accessibilityValue",
+                     "bar.selectedItem", "campusRepeatTab"):
+            self.assertIn(item, dock)
+        for method in ("onCompose", "onRequestAuth"):
+            self.assertRegex(dock, rf"syncSelection\(in:\s*tabBar\)\s+owner\.{method}\(")
+        self.assertRegex(root, r"TabView\(selection:\s*\$tab\)")
+        for name in ("home", "explore", "messages", "profile"):
+            self.assertRegex(root, rf"\.tag\(AppTab\.{name}\)\s*\.toolbar\(\.hidden,\s*for:\s*\.tabBar\)")
+        self.assertRegex(root, r"if dockVisible\s*\{\s*DockBar\(")
+        self.assertRegex(root, r"dockVisible:\s*Bool\s*\{\s*!\(tab\s*==\s*\.messages\s*&&\s*threadOpen\)")
+        self.assertIn("NavigationStack", root)
+        self.assertIn(".safeAreaInset(edge:.bottom", root.replace(" ", ""))
+
+    def test_native_switches_and_custom_filters_have_distinct_roles(self):
+        # Real switch semantics are required for VoiceOver and the motion test.
+        # A system switch is intentionally different from a choice between views.
+        expected = {"MarketBrowser.swift": "只看免费赠送", "QuickCourseSheet.swift": "启动时打开课表",
+                    "CampusRoomInfo.swift": "消息免打扰", "ChannelEditor.swift": "仅管理人员可上传文件"}
+        for path, source in app_sources():
+            with self.subTest(file=path.name):
+                if path.name in expected:
+                    self.assertRegex(source, rf'Toggle\(\s*"{expected.pop(path.name)}"\s*,\s*isOn:')
+                self.assertNotRegex(source, r"\b(?:ToggleStyle|ButtonToggleStyle|SegmentedPickerStyle)\b")
+                self.assertNotRegex(source, r"\.toggleStyle\(\s*(?!\.switch\s*\))[^\s)]")
+                self.assertNotRegex(source, r"\.pickerStyle\(\s*\.segmented\b|\.buttonStyle\(\s*\.bordered")
+                self.assertNotRegex(source, r"(?m)^\s*Form\s*\{")
+                # The keyboard accessory belongs to the system text input.
+                if path.name != "Interaction.swift":
+                    for placement in re.findall(r"\bToolbarItem(?:Group)?\(\s*placement:\s*\.(\w+)", source):
+                        self.assertEqual(placement, "keyboard")
+        self.assertEqual(expected, {})
+        ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
+        interaction = (ui / "Interaction.swift").read_text(encoding="utf-8-sig")
+        for control in ("UniTopItem", "UniTopGroup", "UniAction", "UniChoiceBar", "UniEditor"):
+            self.assertIn(f"struct {control}", interaction)
+        self.assertIn(".sharedBackgroundVisibility(.hidden)", interaction)
+        bar = interaction.split("struct UniChoiceBar", 1)[1].split("struct UniEditor", 1)[0]
+        self.assertIn("isAccessibilitySize", bar)
+        self.assertIn("ScrollView(.horizontal", bar)
+        self.assertIn("matchedGeometryEffect", bar)
+        self.assertIn(".isSelected", bar)
+        self.assertIn(".accessibilityLabel(title)", bar)
+        for filename in ("MarketBrowser", "ChannelSpace", "ChannelLibrary", "ChannelComposer"):
+            self.assertIn("UniChoiceBar(", (FEATURES / (filename + ".swift")).read_text(encoding="utf-8-sig"))
+
+    def test_content_controls_keep_accessible_custom_surfaces(self):
+        ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
+        for path, source in app_sources():
+            with self.subTest(file=path.name):
+                active = re.sub(r"(?m)^\s*//.*$", "", source)
+                self.assertNotRegex(active, r"\b(?:Picker|DatePicker|Stepper|Slider|ProgressView|ContentUnavailableView)\s*[\.\(\{]")
+                self.assertNotRegex(active, r"\.searchable\s*\(|\.textFieldStyle\(\s*\.roundedBorder")
+                self.assertNotRegex(active, r"\.listStyle\(\s*\.insetGrouped|\.background\(\s*\.bar\s*\)")
+                if path.parent == FEATURES:
+                    # Reusable plain lists keep their own swipe/refresh implementation.
+                    self.assertLessEqual(len(re.findall(r"\bList\s*[\{\(]", active)),
+                                         len(re.findall(r"\.listStyle\(\s*\.plain\s*\)", active)))
+        feedback = (ui / "UniFeedback.swift").read_text(encoding="utf-8-sig")
+        for part in ("accessibilityReduceMotion", "paused: reduced", "scene != .active",
+                     "accessibilityValue", "total > 0", "value.isFinite", ".accessibilityLabel("):
+            self.assertIn(part, feedback)
+        self.assertNotIn("repeatForever", feedback)
+        slider = (ui / "UniRangeControl.swift").read_text(encoding="utf-8-sig")
+        self.assertIn("accessibilityAdjustableAction", slider)
+        self.assertIn(".accessibilityValue(Text(spokenValue))", slider)
+        self.assertNotIn("(fraction * 100)", slider)
+        for item in ("ToolsPDF", "ToolsPhotos"):
+            self.assertIn("(quality * 100).rounded()", (FEATURES / f"{item}.swift").read_text(encoding="utf-8-sig"))
+        product = (FEATURES / "MarketProduct.swift").read_text(encoding="utf-8-sig")
+        for part in ("if inlineActions", "if !inlineActions", "typeSize >= .xxLarge", "heightClass == .compact"):
+            self.assertIn(part, product)
+
+    def test_explore_uses_original_service_art_with_matching_catalogues(self):
+        explore = (FEATURES / "ExploreView.swift").read_text(encoding="utf-8-sig")
+        icons = re.findall(r'Shortcut\("[^"]+", "(service_[a-z]+)"', explore)
+        self.assertEqual(icons, ["service_market", "service_circle", "service_events",
+                                 "service_notices", "service_growth", "service_tools"])
+        tiles = explore.split("private func shortcutGrid", 1)[1].split("private var letters", 1)[0]
+        self.assertIn("Image(door.asset).renderingMode(.original)", tiles)
+        self.assertNotIn("ServiceGlyph(", tiles)
+        self.assertIn('Image("publish_letter").renderingMode(.original)', explore)
+        self.assertNotIn("letter_dusk", explore)
+        self.assertFalse((IOS / "UniPO/Resources/Assets.xcassets/letter_dusk.imageset/letter_dusk.png").exists())
+        for name in [*icons, "publish_letter"]:
+            folder = IOS / "UniPO/Resources/Assets.xcassets" / (name + ".imageset")
+            info = json.loads((folder / "Contents.json").read_text(encoding="utf-8-sig"))
+            self.assertIn(name + ".png", [i.get("filename") for i in info["images"]])
+            self.assertEqual((folder / (name + ".png")).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+
+    def test_marks_are_bound_to_visible_people_in_both_home_sources_and_chat(self):
+        for name, needle in (("HomeView", "feed.items.map(\\.authorUID)"),
+                             ("StudentMarks", "direct:card,level:true"),
+                             ("ChannelTopicRow", "StudentMarks(uid:person.uid,level:true)"),
+                             ("RoomTranscript", "StudentMarks(uid:author.uid,direct:card,level:true)"),
+                             ("RoomPeople", "StudentMarks(uid:member.uid,direct:card,level:true)"),
+                             ("UserProfileLink", "ifStudentPlate.visibleUID(uid)")):
+            code = (FEATURES / f"{name}.swift").read_text(encoding="utf-8-sig")
+            self.assertIn(needle, re.sub(r"\s+", "", code), name)
+        topic = (FEATURES / "ChannelTopicRow.swift").read_text(encoding="utf-8-sig")
+        self.assertRegex(topic, r"if streamName != nil,\s*visible\s*\{\s*StudentMarks")
+        self.assertNotRegex(topic, r"APIClient\.shared\.studentPlates")
+        self.assertIn("ViewThatFits(in: .horizontal)", topic)
+
+    def test_quick_menus_are_anchored_and_cancel_on_identity_changes(self):
+        controls = (IOS / "Packages/UniPOUI/Sources/UniPOUI/UniMenu.swift").read_text(encoding="utf-8-sig")
+        for expected in ("attachmentAnchor: .rect(.bounds)", ".presentationCompactAdaptation(.popover)",
+                         "ScrollView", "idealHeight: desired", ".onDisappear(perform: finish)",
+                         ".onChange(of: viewer)", "openedFor == viewer", "phase == .active",
+                         ".onDisappear(perform: cancel)", "minHeight: 46"):
+            self.assertIn(expected, controls)
+        for path, source in app_sources():
+            with self.subTest(file=path.name):
+                self.assertNotRegex(source, r"\bMenu\s*[\(\{]")
+        for page in ("ActivityViews", "InboxSearchView", "ConversationLookup"):
+            source = (FEATURES / f"{page}.swift").read_text(encoding="utf-8-sig")
+            for row, selected in re.findall(r'UniMenuOption\([^\n]*?\?(?:\s*)"checkmark"([^\n]*)\n([^\n]*)', source):
+                self.assertIn(".isSelected", selected)
+        for file in ("MarketEditor", "ToolsPhotos", "ChannelComposer"):
+            source = (FEATURES / f"{file}.swift").read_text(encoding="utf-8-sig")
+            self.assertIn("PhotoListEdit", source)
+            self.assertNotRegex(source, r"(?:draft\.images|photos)\.(?:remove|swapAt)\((?:at:\s*)?index")
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        self.assertIn('app.buttons["post.options.111"]', journey)
+        self.assertIn('app.buttons["查看全文"]', journey)
+        self.assertIn('app.buttons["inbox.category.会话"]', journey)
+        self.assertIn('app.buttons["查看全部会话"]', journey)
+
+    def test_personal_recovery_and_long_text_do_not_hide_the_action(self):
+        root = (FEATURES / "RootView.swift").read_text(encoding="utf-8-sig")
+        picker = (IOS / "PersonalCampus/Features/TrialPicker.swift").read_text(encoding="utf-8-sig")
+        self.assertIn("auth.trialReadFailed, auth.session == nil, TrialEnvironment.shared.offline", root)
+        self.assertIn("if roster.isEmpty", picker)
+        self.assertIn('accessibilityIdentifier("trial.retryLocal")', picker)
+        self.assertIn("try auth.switchTrialIdentity(nil)", picker)
+        join = (FEATURES / "ChannelThread.swift").read_text(encoding="utf-8-sig")
+        join = join.split("private func joinPreview", 1)[1].split("private func join()", 1)[0]
+        self.assertLess(join.index("ScrollView"), join.index("Text(entry.description)"))
+        self.assertLess(join.index("safeAreaInset(edge: .bottom"), join.index('"加入并查看"'))
+        self.assertIn("preserveBusyLabel: joining", join)
+        growth = (FEATURES / "GrowthBackgroundForm.swift").read_text(encoding="utf-8-sig")
+        self.assertIn("UniSearchField(", growth)
+        self.assertIn("request.viewer == TeamViewer(auth)", growth)
+
+    def test_motion_palette_is_ordered_and_respects_reduced_motion(self):
+        ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
+        theme = (ui / "Theme.swift").read_text(encoding="utf-8-sig")
+        times = dict(re.findall(r"static let (feedback|change|transition)\s*=\s*Animation\.linear\(\s*duration:\s*([0-9.]+)", theme))
+        self.assertEqual(times.keys(), {"feedback", "change", "transition"})
+        self.assertTrue(0 < float(times["feedback"]) < float(times["change"]) < float(times["transition"]))
+        interaction = (ui / "Interaction.swift").read_text(encoding="utf-8-sig")
+        for name in ("TactileButton", "UniTopAction", "UniAction", "UniChoiceBar"):
+            segment = interaction.split(f"struct {name}", 1)[1].split("struct ", 1)[0]
+            with self.subTest(control=name):
+                self.assertIn("accessibilityReduceMotion", segment)
+                self.assertRegex(segment, r"reduc\w*\s*\?\s*nil\s*:")
+                self.assertIn("UniMotion.", segment)
+        for filename in ("HomeBoardPicker", "ChannelDirectory", "LetterDeskView", "PublishMenu", "ChatMoment"):
+            source = (FEATURES / (filename + ".swift")).read_text(encoding="utf-8-sig")
+            with self.subTest(file=filename):
+                self.assertIn("accessibilityReduceMotion", source)
+                self.assertIn("UniMotion.", source)
+                self.assertNotRegex(source, r"\.(?:spring|snappy|bouncy|easeInOut|easeOut)\s*\(")
+        zoom = (FEATURES / "CommunityFeedback.swift").read_text(encoding="utf-8-sig")
+        for effect in ("matchedTransitionSource", "navigationTransition"):
+            self.assertRegex(zoom, rf"if #available\(iOS 18\.0,\s*\*\),\s*!reduce\s*\{{\s*{effect}\(")
+
+    def test_extra_scenes_follow_original_journey_and_verify_the_content(self):
+        contents = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        original, extra = contents.split('capture(app,"trial-24-letters-dark"', 1)
+        for call in ["checkDarkRoom(app)", "checkMoments(app,school:school)", "checkPublish(app)"]:
+            self.assertNotIn(call, original)
+            self.assertIn(call, extra)
+        self.assertLess(extra.index("checkDarkRoom(app)"), extra.index('"light"'))
+        self.assertLess(extra.index('choose(app,id:11,'), extra.index("checkMoments(app,school:school)"))
+        self.assertLess(extra.index('"light"'), extra.index("checkMoments(app,school:school)"))
+        catalogue = capture_names()
+        self.assertEqual(len(catalogue), 28)
+        self.assertEqual(catalogue[24:], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png", "trial-28-options.png"))
+        for expected in ['"campus.post.119"', '"campus.post.119.photo.0"', '"campus.post.119.photo.1"',
+                         '"campus.post.119.comments"', "第二张是不是旧图书馆背后", "下午三点去，树影会刚好落在窗上",
+                         'comments.value as? String,"2"', 'app.buttons["取消发布"]', 'app.buttons["发 PO"]',
+                         'app.buttons["inbox.room.861"]', "周六摄影路线", "那我带三脚架"]:
+            self.assertIn(expected, contents)
+        dismissed = contents.split("tap(cancel)", 1)[1]
+        self.assertIn("explore.isSelected", dismissed)
+        self.assertIn("XCTAssertFalse(publish.isSelected)", dismissed)
+
+    def test_attachment_name_parser_handles_every_scene(self):
+        # Fail before starting a paid simulator if an Xcode attachment suffix
+        # or a hyphen in a scene name would truncate an allowed screenshot.
+        tree = ast.parse((SCRIPTS / "ios_trial_evidence.py").read_text(encoding="utf-8-sig"))
+        matches = [node.value for node in tree.body if isinstance(node, ast.Assign)
+                   and any(isinstance(t, ast.Name) and t.id == "CAPTURE_NAME" for t in node.targets)]
+        self.assertEqual(len(matches), 1)
+        self.assertIsInstance(matches[0], ast.Call)
+        parser = re.compile(ast.literal_eval(matches[0].args[0]))
+        for name in capture_names():
+            stem = name.removesuffix(".png")
+            with self.subTest(stem=stem):
+                self.assertEqual(parser.findall(stem + "_0.png"), [stem])
+                self.assertEqual(parser.findall("Screenshot_" + stem + "_0.png"), [stem])
+        self.assertNotIn("trial-03-identities", parser.findall("trial-03-identities-unknown"))
+
+
+if __name__ == "__main__":
+    unittest.main()
