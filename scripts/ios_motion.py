@@ -18,6 +18,12 @@ else:
     from ios_personal import ROOT, require, stage
 
 
+# Recording a complete campus journey also includes installing and launching
+# the test runner. Busy macOS hosts can spend minutes on this portion alone.
+TEST_TIMEOUT = 480
+MAX_MOVIE = 320_000_000
+
+
 def check_result(log: str) -> None:
     # Do not publish a film made by a skipped or failed run.
     case = r"Test Case .[^\n]*TrialMotionTests[ .]testCampusMotion[^\n]* passed \("
@@ -25,6 +31,29 @@ def check_result(log: str) -> None:
     passed = {"** TEST SUCCEEDED **", "** TEST EXECUTE SUCCEEDED **"}
     require(bool(re.search(case, log)) and any(line.strip() in passed for line in log.splitlines()),
             "Unconfirmed motion journey")
+
+
+def print_actions(log: str | bytes | None) -> None:
+    # TimeoutExpired carries raw bytes even when run() is in text mode.
+    # Limit diagnostics to the synthetic UI trace. Avoid dumping build settings.
+    if isinstance(log, bytes):
+        log = log.decode("utf-8", "replace")
+    actions = [line[:300] for line in (log or "").splitlines()
+               if re.search(r"^\s*t =|^Test Case|error:|\*\* TEST|XCTAssert", line)]
+    print("\n".join(actions[-110:]), flush=True)
+
+
+def run_journey(project: Path, args: list[str]) -> None:
+    try:
+        test = subprocess.run(["xcodebuild", "test-without-building", *args], cwd=project,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              timeout=TEST_TIMEOUT, encoding="utf-8", errors="replace")
+    except subprocess.TimeoutExpired as exc:
+        print_actions(exc.stdout)
+        raise TimeoutError(f"Simulator interaction exceeded {TEST_TIMEOUT} seconds") from exc
+    print_actions(test.stdout)
+    test.check_returncode()
+    check_result(test.stdout)
 
 
 @contextmanager
@@ -77,15 +106,8 @@ def run(output: Path) -> None:
                     "-disableAutomaticPackageResolution", "-skipPackageUpdates"]
             subprocess.run(["xcodebuild", "-quiet", "build-for-testing", *args], cwd=project, check=True)
             with record(created, movie):
-                test = subprocess.run(["xcodebuild", "test-without-building", *args], cwd=project,
-                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                      timeout=240, encoding="utf-8", errors="replace")
-            lines = [line[:300] for line in test.stdout.splitlines()
-                     if re.search(r"^\s*t =|^Test Case|error:|\*\* TEST|XCTAssert", line)]
-            print("\n".join(lines[-95:]), flush=True)
-            test.check_returncode()
-            check_result(test.stdout)
-        require(movie.is_file() and not movie.is_symlink() and 100_000 < movie.stat().st_size < 170_000_000,
+                run_journey(project, args)
+        require(movie.is_file() and not movie.is_symlink() and 100_000 < movie.stat().st_size < MAX_MOVIE,
                 "Missing or oversized simulator movie")
         with movie.open("rb") as f:
             require(f.read(12)[4:8] == b"ftyp", "Invalid simulator movie")

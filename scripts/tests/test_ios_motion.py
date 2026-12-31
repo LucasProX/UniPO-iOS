@@ -6,6 +6,8 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from contextlib import redirect_stdout
+from io import StringIO
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -13,6 +15,24 @@ import ios_motion as motion  # noqa: E402
 
 
 class MovieTests(unittest.TestCase):
+    @patch.object(motion.subprocess, "run")
+    def test_timeout_reports_last_simulator_action_and_cannot_pass(self, command):
+        partial = "Build settings\n  t = 114.50s Tap 搜索群消息\n".encode("utf-8")
+        command.side_effect = subprocess.TimeoutExpired("xcodebuild", motion.TEST_TIMEOUT, output=partial)
+        capture = StringIO()
+        with redirect_stdout(capture), self.assertRaises(TimeoutError):
+            motion.run_journey(Path("test"), ["-scheme", "UniPO"])
+        self.assertIn("Tap 搜索群消息", capture.getvalue())
+        self.assertNotIn("Build settings", capture.getvalue())
+        self.assertEqual(command.call_args.kwargs["timeout"], motion.TEST_TIMEOUT)
+
+    @patch.object(motion.subprocess, "run")
+    def test_even_a_success_marker_does_not_override_exit_code(self, command):
+        result = "Test Case '-[UniPOUITests.TrialMotionTests testCampusMotion]' passed (1 second).\n"
+        command.return_value = subprocess.CompletedProcess(["xcodebuild"], 65, result + "** TEST SUCCEEDED **")
+        with redirect_stdout(StringIO()), self.assertRaises(subprocess.CalledProcessError):
+            motion.run_journey(Path("test"), [])
+
     def test_accept_only_a_finished_motion_test(self):
         test = "Test Case '-[UniPOUITests.TrialMotionTests testCampusMotion]' passed (21.312 seconds)."
         marker = "\n** TEST SUCCEEDED **\n"
