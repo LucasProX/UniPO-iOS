@@ -470,7 +470,7 @@ struct CourseBoard: View {
                         Label("查看当天日程",systemImage:"calendar").frame(minHeight:44)
                     }
                 }
-                if !library.guest { CampusDiarySection(day:date) }
+                if !library.guest { CampusDiarySection(day:date,fromTimetable:true) }
             }
             if library.guest { guestNote }
         }

@@ -8,6 +8,7 @@ struct ComposeSheet: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .subheadline) private var tagLineHeight: CGFloat = 22
     /// 从活动（签到后）或主线任务进入时带上的关联；用户可以去掉。
     var initialLink: PostLink? = nil
     var initialTitle: String = ""
@@ -454,7 +455,8 @@ struct ComposeSheet: View {
 
     private var postBody: some View {
         VStack(alignment: .leading, spacing: 9) {
-            TextField("加一个标题（选填）", text: $title, axis: .vertical)
+            TextField("PO 标题", text: $title,
+                      prompt: Text("加一个标题（选填）").foregroundColor(UniColor.tertiary), axis: .vertical)
                 .uniFont(20, weight: .bold).lineLimit(1...3)
                 .frame(minHeight: 44)
                 .accessibilityLabel("PO 标题（选填）")
@@ -646,11 +648,17 @@ struct ComposeSheet: View {
 
     private var tagEditor: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 9) {
-                Image(systemName: "number").font(.subheadline).foregroundStyle(.secondary)
-                TextField("加标签，用空格分开（选填）", text: $tagDraft, axis: .vertical)
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: "number").font(.subheadline).foregroundStyle(UniColor.tertiary)
+                    .frame(height: tagLineHeight)
+                    .accessibilityHidden(true)
+                TextField("标签（选填）", text: $tagDraft,
+                          prompt: Text("加标签，用空格分开（选填）").foregroundColor(UniColor.tertiary), axis: .vertical)
                     .lineLimit(1...5).font(.subheadline).autocorrectionDisabled()
+                    .frame(minHeight: tagLineHeight, alignment: .leading)
+                    .accessibilityHint("用空格分开多个标签")
             }
+            .frame(minHeight: 44, alignment: .leading)
             if let warning = CampusLabels.issue(labels) {
                 Text(warning).font(.caption).foregroundStyle(UniColor.danger)
             }

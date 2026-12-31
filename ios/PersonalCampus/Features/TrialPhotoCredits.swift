@@ -60,7 +60,7 @@ struct TrialPhotoCredits: View {
         Photo("library", "图书馆", "Unsplash", "https://images.unsplash.com/photo-1521587760476-6c12a4b040da"),
         Photo("campus", "校园生活", "Unsplash", "https://images.unsplash.com/photo-1498243691581-b145c3f54a5a"),
         Photo("books", "书架", "Unsplash", "https://images.unsplash.com/photo-1497633762265-9d179a990aa6"),
-        Photo("book", "书本", "Unsplash", "https://images.unsplash.com/photo-1543002588-bfa74002ed7e"),
+        Photo("book", "高数复习笔记", "Minh Đức", "https://unsplash.com/photos/desk-with-calculator-pens-and-study-papers-xY83U6AHXP4"),
         Photo("camera", "相机", "Unsplash", "https://images.unsplash.com/photo-1516035069371-29a1b244cc32"),
         Photo("camera2", "相机与镜头", "Unsplash", "https://images.unsplash.com/photo-1510127034890-ba27508e9f1c"),
         Photo("camera4", "相机特写", "Unsplash", "https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f"),

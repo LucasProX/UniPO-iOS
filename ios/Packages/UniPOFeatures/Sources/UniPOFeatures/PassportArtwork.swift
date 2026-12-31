@@ -110,6 +110,7 @@ struct PinMedallion: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var tilt=0.0
     @State private var appeared=false
+    @Environment(\.dynamicTypeSize) private var type
     private var wearing: Bool { book.currentPin == pin }
     var body: some View {
         ScrollView {
@@ -131,7 +132,7 @@ struct PinMedallion: View {
                     }.onEnded { _ in withAnimation(reduce ? nil : UniMotion.transition) { tilt=0 } })
                     .accessibilityLabel(pin.title+"徽章")
                 Text(pin.title).font(.title.bold()).accessibilityIdentifier("passport.pin.name")
-                Text(pin.earned ? pin.rule+" · 已获得" : pin.rule+"，还差 \(pin.remaining(total:book.totalDays,streak:book.streak)) 天")
+                Text(pin.earned ? pin.rule + (wearing ? " · 正在佩戴" : " · 已获得") : pin.rule+"，还差 \(pin.remaining(total:book.totalDays,streak:book.streak)) 天")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 if !pin.earned && pin.required>0 {
                     let count=pin.required-pin.remaining(total:book.totalDays,streak:book.streak)
@@ -144,7 +145,14 @@ struct PinMedallion: View {
                     select(pin.earned ? (wearing ? "NONE" : pin.code) : nil)
                 } label: {
                     Text(!pin.earned ? "知道了" : wearing ? "取下徽章" : "佩戴到名片").frame(maxWidth:.infinity)
-                }.buttonStyle(UniAction(primary:true)).buttonBorderShape(.capsule).controlSize(.large).padding(.top,10)
+                }
+                .buttonStyle(UniAction(primary: pin.earned && !wearing))
+                .padding(.top, 8)
+                UniInsetRule().padding(.vertical, 8)
+                attendance
+                if pin.earned && !book.nearestPins.isEmpty {
+                    upcoming
+                }
             }.padding(22)
         }
         .navigationTitle("签到徽章")
@@ -155,6 +163,58 @@ struct PinMedallion: View {
                     .accessibilityIdentifier("passport.badge.close")
             }
         }
+    }
+
+    private var attendance: some View {
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                     : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            days("累计签到", book.totalDays)
+            days("当前连续", book.streak)
+            days("最长连续", book.bestStreak)
+        }
+        .accessibilityIdentifier("passport.badge.attendance")
+    }
+
+    private func days(_ title: String, _ count: Int) -> some View {
+        let layout = type >= .xxLarge ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 5))
+        return layout {
+            Text(title).font(.subheadline).foregroundStyle(UniColor.secondary)
+            if type >= .xxLarge { Spacer(minLength: 0) }
+            Text("\(count) 天").font(.title3.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(UniColor.ink)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var upcoming: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("即将获得").font(.headline).accessibilityAddTraits(.isHeader)
+            ForEach(book.nearestPins) { next in
+                let current = next.metric == "STREAK" ? book.streak : book.totalDays
+                HStack(spacing: 12) {
+                    Image(next.art).resizable().scaledToFit().frame(width: 42, height: 42)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 8) {
+                        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                     : AnyLayout(HStackLayout(spacing: 6))
+                        layout {
+                            Text(next.title).font(.subheadline.weight(.medium))
+                            if type < .xxLarge { Spacer(minLength: 0) }
+                            Text((next.metric == "STREAK" ? "连续" : "累计") + " \(current) / \(next.required) 天")
+                                .font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                        }
+                        UniMeter(value: Double(current), total: Double(next.required)).tint(UniColor.link)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(16)
+        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.top, 12)
     }
 }
 

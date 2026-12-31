@@ -827,6 +827,12 @@ final class TrialJourneyTests: XCTestCase {
         let notices = app.buttons["explore.service_notices"]
         tap(notices)
         requirePage(app, "本校通知")
+        let shuttle = app.descendants(matching: .any).matching(identifier:
+            "bulletin.open.10000000-0000-4000-8000-000000000006").firstMatch
+        require(shuttle)
+        // The shuttle closes in six hours and can cross midnight in the school's timezone.
+        XCTAssertTrue(shuttle.label.contains("今天截止") || shuttle.label.contains("明天截止"),
+                      "返校班车需同时显示相对截止日和时间：\(shuttle.label)")
         let exam = app.descendants(matching: .any).matching(identifier:
             "bulletin.open.10000000-0000-4000-8000-000000000004").firstMatch
         require(exam)

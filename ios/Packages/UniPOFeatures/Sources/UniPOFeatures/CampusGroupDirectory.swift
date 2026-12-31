@@ -110,6 +110,7 @@ struct ConversationSummary: View {
     let preview: String
     let unread: Int
     var notice = ""
+    var roomAlert = ""
     var favorite = false
     var quiet = false
     var mentioned = false
@@ -120,6 +121,7 @@ struct ConversationSummary: View {
             HStack(spacing:5) {
                 Text(name).uniFont(17, weight:.semibold)
                     .lineLimit(size.isAccessibilitySize ? 2 : 1).foregroundStyle(.primary)
+                if !roomAlert.isEmpty, size < .xxLarge { roomStatus }
                 if favorite {
                     Image(systemName:"pin.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("已置顶")
                 }
@@ -129,6 +131,7 @@ struct ConversationSummary: View {
                 Spacer(minLength:3)
                 if !size.isAccessibilitySize { time }
             }
+            if !roomAlert.isEmpty, size >= .xxLarge { roomStatus }
             if size.isAccessibilitySize {
                 HStack(spacing:6) {
                     time
@@ -152,6 +155,16 @@ struct ConversationSummary: View {
         .multilineTextAlignment(.leading)
         .frame(maxWidth:.infinity,minHeight:46,alignment:.leading)
         .contentShape(Rectangle())
+    }
+
+    // The room can have a pending announcement or request while the last
+    // message is unrelated. Keep that state with the room, not its preview.
+    private var roomStatus: some View {
+        Text(roomAlert).uniFont(11, weight: .medium)
+            .foregroundStyle(UniColor.link)
+            .padding(.horizontal, 5).padding(.vertical, 2)
+            .background(UniColor.link.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+            .fixedSize(horizontal: !size.isAccessibilitySize, vertical: true)
     }
 
     private var excerpt: some View {
@@ -189,7 +202,7 @@ struct RoomCell: View {
                 }
             ConversationSummary(name:room.title, stamp:directory ? room.role.label : RelativeTime.text(from:room.updatedAt),
                                 preview:summary, unread:room.unread,
-                                notice:directory && room.hasPendingApplications && !room.mentioned ? "" : room.alertTitle,
+                                roomAlert:directory && room.hasPendingApplications && !room.mentioned ? "" : room.alertTitle,
                                 favorite:room.favorite, quiet:room.quiet, mentioned:room.mentioned)
         }.padding(.vertical,4).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
     }

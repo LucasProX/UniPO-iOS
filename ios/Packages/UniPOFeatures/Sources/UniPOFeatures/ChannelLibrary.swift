@@ -6,21 +6,38 @@ import UniPOUI
 
 struct ChannelReading: View {
     let text: String
+    let title: String
     let formatted: Bool
     @State private var pages: [ChannelTextPage] = []
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment:.leading,spacing:0) {
-                ForEach(pages) { page in
-                    Group {
-                        if formatted { formattedText(page.reading) }
-                        else { Text(verbatim:page.raw) }
-                    }.lineSpacing(5).fixedSize(horizontal:false,vertical:true)
-                        .frame(maxWidth:.infinity,alignment:.leading)
-                }
-            }.padding(16).textSelection(.enabled)
+
+    // Preserve the file's own heading, including its literal markup in source mode.
+    private var startsWithTitle: Bool {
+        guard let line = pages.first?.reading.first else { return false }
+        switch line {
+        case .heading(_, let heading), .text(let heading):
+            return heading.channelText == title.channelText
+        default: return false
         }
-        .overlay { if pages.isEmpty { UniBusy() } }
+    }
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            if pages.isEmpty {
+                UniBusy().frame(maxWidth: .infinity, minHeight: 60)
+            } else if !startsWithTitle {
+                Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    .fixedSize(horizontal: false, vertical: true).padding(.bottom, 15)
+            }
+            ForEach(pages) { page in
+                Group {
+                    if formatted { formattedText(page.reading) }
+                    else { Text(verbatim:page.raw) }
+                }.lineSpacing(6).fixedSize(horizontal:false,vertical:true)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }
+        .foregroundStyle(UniColor.ink)
+        .textSelection(.enabled)
         .task {
             let source = text
             let result = await Task.detached(priority:.userInitiated) { ChannelTextPage.pages(source) }.value
@@ -92,13 +109,14 @@ private struct FileContactRequest: Identifiable {
 
 struct ResourceInquiryButton: View {
     let file: ChannelFile
+    var inline = false
     @Environment(AuthStore.self) private var auth
     @Environment(\.scenePhase) private var phase
     @State private var request: FileContactRequest?
 
     var body: some View {
         if let action = auth.contactForFile(file) {
-            Button {
+            let inquiry = Button {
                 guard request == nil, phase == .active else { return }
                 request = FileContactRequest(scope:auth.circleAccessScope,target:action)
             } label: {
@@ -106,9 +124,13 @@ struct ResourceInquiryButton: View {
                     if request != nil { UniBusy().controlSize(.small) }
                     Label(request == nil ? action.label : "正在核对文件…",systemImage:action.inbox == nil ? "bubble.left" : "bubble.left.and.bubble.right")
                         .font(.subheadline.weight(.medium))
-                }.frame(maxWidth:.infinity,minHeight:44)
+                }.frame(maxWidth: inline ? nil : .infinity, minHeight: 44).contentShape(Rectangle())
             }
-            .buttonStyle(UniAction()).tint(UniColor.link)
+            Group {
+                if inline { inquiry.buttonStyle(TactileButton()).foregroundStyle(UniColor.link) }
+                else { inquiry.buttonStyle(UniAction()) }
+            }
+            .tint(UniColor.link)
             .accessibilityHint(action.inbox == nil ? "打开带有这份文件来源的私信草稿，确认后才发送" : "只看与这份文件有关的私信")
             .disabled(request != nil || phase != .active)
             .modifier(FileContactPresenter(file:file,request:$request))
@@ -238,9 +260,57 @@ struct ChannelFileIcon: View {
     }
 }
 
+private extension ChannelFile {
+    var titleMatchesFileName: Bool {
+        title.channelText == fileName || title.channelText == (fileName as NSString).deletingPathExtension
+    }
+}
+
+struct ChannelFileByline: View {
+    let file: ChannelFile
+    let byteCount: Int
+    let caption: String
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        let layout = type >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 10))
+        VStack(alignment: .leading, spacing: 8) {
+            layout {
+                HStack(spacing: 10) {
+                    if !type.isAccessibilitySize {
+                        UniAvatar(url: file.author.avatarUrl, name: file.author.nickname, size: 38, shape: .circle)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(file.author.nickname).font(.subheadline.weight(.semibold))
+                            .foregroundStyle(UniColor.ink)
+                        Text(metadata).font(.caption).foregroundStyle(UniColor.secondary)
+                            .accessibilityLabel(file.titleMatchesFileName ? file.fileName + "，" + metadata : metadata)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                ResourceInquiryButton(file: file, inline: true).layoutPriority(1)
+            }
+            if !file.titleMatchesFileName {
+                Text(file.fileName).font(.footnote).foregroundStyle(UniColor.secondary)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+        }
+    }
+
+    private var metadata: String {
+        [file.fileExtension.uppercased(), RoomDocumentCard.size(byteCount), caption, RelativeTime.text(from: file.createdAt)]
+            .filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+}
+
 struct ChannelFileLink: View {
     let file: ChannelFile
     var small = false
+    var showPreviewLabel = false
     @Environment(AuthStore.self) private var auth
     @Environment(\.scenePhase) private var scene
     @Environment(\.dynamicTypeSize) private var type
@@ -258,7 +328,7 @@ struct ChannelFileLink: View {
                     Text(file.title).font(small ? .subheadline.weight(.semibold) : .headline)
                         .lineLimit(type.isAccessibilitySize ? nil : 2)
                     let bytes = RoomDocumentCard.size(file.sizeBytes)
-                    if (file.fileName as NSString).deletingPathExtension == file.title {
+                    if file.titleMatchesFileName {
                         Text(file.fileExtension.uppercased() + "  ·  " + bytes)
                             .font(.caption).foregroundStyle(UniColor.tertiary)
                             .accessibilityLabel(file.fileName + "，" + bytes)
@@ -273,6 +343,13 @@ struct ChannelFileLink: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if fetching { UniBusy().controlSize(.small) }
+                else if showPreviewLabel && type < .xxLarge {
+                    HStack(spacing: 4) {
+                        Text("预览").font(.subheadline.weight(.medium))
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                    }
+                    .fixedSize().foregroundStyle(UniColor.link).accessibilityHidden(true)
+                }
                 else if !type.isAccessibilitySize {
                     Image(systemName:small ? "chevron.right" : "doc.text.magnifyingglass")
                         .foregroundStyle(small ? UniColor.secondary : UniColor.link).font(.subheadline)
@@ -285,9 +362,7 @@ struct ChannelFileLink: View {
         .accessibilityHint("打开文件预览，可收藏或保存副本")
         .fullScreenCover(item: $output) { result in
             ToolResult(output:result,heading:"共享文件",channel:file)
-                .safeAreaInset(edge:.bottom,spacing:0) {
-                    ResourceInquiryButton(file:file).padding(.horizontal,16)
-                }.environment(auth)
+                .environment(auth)
         }
         .onChange(of: auth.circleAccessScope) { _, _ in conceal() }
         .onChange(of: scene) { _, phase in if phase == .background { conceal() } }
@@ -318,12 +393,12 @@ struct ChannelFileLink: View {
             let item = file
             let next = try await Task.detached(priority: .userInitiated) {
                 var text: String?
-                var caption = item.author.nickname
+                var caption = ""
                 if item.fileExtension == "pdf" {
                     guard let pdf = PDFDocument(data: data), !pdf.isLocked, pdf.pageCount > 0 else {
                         throw ToolIssue("文件已加密或不完整，暂时无法预览")
                     }
-                    caption += " · \(pdf.pageCount) 页"
+                    caption = "\(pdf.pageCount) 页"
                 } else {
                     guard let full = String(data: data, encoding: .utf8) else { throw ToolIssue("文件编码错误") }
                     text = full
@@ -355,7 +430,7 @@ struct ChannelFileCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            ChannelFileLink(file: file)
+            ChannelFileLink(file: file, showPreviewLabel: true)
             if let text = file.description, !text.channelText.isEmpty {
                 Text(text).font(.subheadline).foregroundStyle(UniColor.secondary).lineSpacing(4)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

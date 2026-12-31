@@ -171,6 +171,7 @@ extension View {
 struct ToolResult: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var type
     let output: ToolOutput
     var heading = "导出预览"
     var channel: ChannelFile? = nil
@@ -183,28 +184,7 @@ struct ToolResult: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { proxy in
-                if proxy.size.width >= 560 && proxy.size.width > proxy.size.height {
-                    HStack(spacing: 16) {
-                        preview
-                        ScrollView {
-                            details
-                        }
-                        .frame(width: min(340, proxy.size.width * 0.46))
-                    }
-                } else {
-                    VStack(spacing: 12) {
-                        preview
-                        ViewThatFits(in: .vertical) {
-                            details.fixedSize(horizontal: false, vertical: true)
-                            ScrollView { details }
-                        }
-                        .frame(maxHeight: proxy.size.height * 0.55)
-                    }
-                }
-            }
-            .padding(16)
-            .background(UniColor.paper)
+            content
             .navigationTitle(heading).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let channel {
@@ -239,35 +219,85 @@ struct ToolResult: View {
         }
     }
 
+    @ViewBuilder private var content: some View {
+        if let channel, let text = output.previewText {
+            // Keep export and contact within reach even for a multi-megabyte note.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    details
+                    Divider()
+                    ChannelReading(text: text, title: channel.title, formatted: channel.fileExtension == "md" && !raw)
+                }
+                .frame(maxWidth: 680, alignment: .leading)
+                .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 32)
+                .frame(maxWidth: .infinity)
+            }
+            .background(UniColor.surface)
+        } else {
+            GeometryReader { proxy in
+                if proxy.size.width >= 560 && proxy.size.width > proxy.size.height {
+                    HStack(spacing: 16) {
+                        preview
+                        ScrollView {
+                            details
+                        }
+                        .frame(width: min(340, proxy.size.width * 0.46))
+                    }
+                } else {
+                    VStack(spacing: 12) {
+                        preview
+                        ViewThatFits(in: .vertical) {
+                            details.fixedSize(horizontal: false, vertical: true)
+                            ScrollView { details }
+                        }
+                        .frame(maxHeight: proxy.size.height * 0.55)
+                    }
+                }
+            }
+            .padding(16)
+            .background(UniColor.paper)
+        }
+    }
+
     private var details: some View {
         VStack(alignment: .leading, spacing: 11) {
-            if let channel, channel.title != output.name {
-                Text(channel.title).font(.headline).fixedSize(horizontal:false,vertical:true)
+            if let channel {
+                if output.previewText == nil {
+                    Text(channel.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(UniColor.ink).textSelection(.enabled)
+                }
+                ChannelFileByline(file: channel, byteCount: output.data.count, caption: output.caption)
+            } else {
+                Text(output.name).uniFont(18, weight: .bold).textSelection(.enabled)
+                    .foregroundStyle(UniColor.ink)
+                Text(output.data.toolSize + (output.caption.isEmpty ? "" : " · \(output.caption)"))
+                    .uniFont(14).foregroundStyle(UniColor.secondary)
             }
-            Text(output.name).uniFont(18, weight: .bold).textSelection(.enabled)
-                .foregroundStyle(UniColor.ink)
-            Text(output.data.toolSize + (output.caption.isEmpty ? "" : " · \(output.caption)"))
-                .uniFont(14).foregroundStyle(UniColor.secondary)
             if case .saved(let name) = receipt {
                 Label(name.isEmpty ? "已保存副本" : "已保存副本「\(name)」", systemImage: "checkmark.circle.fill")
-                    .uniFont(14, weight: .medium).foregroundStyle(UniColor.jade).textSelection(.enabled)
+                    .uniFont(14, weight: .medium).foregroundStyle(UniColor.link).textSelection(.enabled)
                     .fixedSize(horizontal:false,vertical:true)
             } else if receipt == .failed {
                 Label("未能保存。预览仍在，可以更换目标位置后重试。",systemImage:"exclamationmark.circle")
                     .uniFont(14).foregroundStyle(UniColor.danger)
             }
-            Button {
-                receipt = .idle
-                exporting = true
-            } label: {
-                Label(receipt == .failed ? "重新保存" : "保存到文件", systemImage: "folder")
-            }.buttonStyle(ToolPrimaryStyle()).disabled(exporting)
-            if let path {
-                ShareLink(item: path) { Label("分享副本", systemImage: "square.and.arrow.up") }
-                    .buttonStyle(UniGhostButtonStyle())
-            } else if shareFailure {
-                Button { shareAttempt = UUID() } label: { Label("重新准备分享副本",systemImage:"arrow.clockwise") }
-                    .buttonStyle(UniGhostButtonStyle())
+            let actions = channel != nil && type < .xxLarge && !shareFailure
+                ? AnyLayout(HStackLayout(spacing: 10))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 11))
+            actions {
+                Button {
+                    receipt = .idle
+                    exporting = true
+                } label: {
+                    Label(receipt == .failed ? "重新保存" : "保存到文件", systemImage: "folder")
+                }.buttonStyle(ToolPrimaryStyle()).disabled(exporting)
+                if let path {
+                    ShareLink(item: path) { Label("分享副本", systemImage: "square.and.arrow.up") }
+                        .buttonStyle(UniGhostButtonStyle())
+                } else if shareFailure {
+                    Button { shareAttempt = UUID() } label: { Label("重新准备分享副本",systemImage:"arrow.clockwise") }
+                        .buttonStyle(UniGhostButtonStyle())
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -279,8 +309,6 @@ struct ToolResult: View {
                 ToolPDFPreview(data: output.data)
             } else if output.type.conforms(to: .image) || output.previewImage != nil {
                 ToolImagePreview(data: output.previewImage ?? output.data, firstPage: output.previewImage != nil)
-            } else if let channel, let text = output.previewText {
-                ChannelReading(text:text,formatted:channel.fileExtension == "md" && !raw)
             } else if let value = output.previewText ?? (output.type.conforms(to: .plainText) ? String(data: output.data, encoding: .utf8) : nil) {
                 ScrollView {
                     Text(value).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(13)

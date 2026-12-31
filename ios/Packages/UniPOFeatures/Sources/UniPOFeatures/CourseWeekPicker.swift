@@ -60,19 +60,7 @@ struct CourseWeekPicker: View {
                 VStack(spacing:0) {
                     if pinned { heading(range) }
                     if calendar { columns }
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            VStack(spacing:0) {
-                                if !pinned { heading(range) }
-                                ForEach(weeks) { entry in
-                                    choice(entry,calendar:calendar).id(entry.id)
-                                }
-                            }
-                            .padding(.bottom,18)
-                        }
-                        .accessibilityIdentifier("course.week.list")
-                        .onAppear { proxy.scrollTo(week,anchor:.center) }
-                    }
+                    weekList(weeks,range:range,calendar:calendar,pinned:pinned)
                 }
                 .frame(maxWidth:720).frame(maxWidth:.infinity)
             }
@@ -85,6 +73,34 @@ struct CourseWeekPicker: View {
                 }
             }
         }.tint(UniColor.link)
+    }
+
+    private func weekList(_ weeks:[Week], range:CourseWeekRange, calendar:Bool, pinned:Bool) -> some View {
+        GeometryReader { viewport in
+            // Use whole rows below the fixed column headings. Centering the
+            // selection alone clips the first row when the last week is near.
+            let minimum: CGFloat = size == .xLarge ? 58 : 54
+            let aligned = pinned && calendar && viewport.size.height >= minimum
+            let visible = max(1,Int(viewport.size.height / minimum))
+            let rowHeight = aligned ? viewport.size.height / CGFloat(visible) : 54
+            let first = max(1,min(week - visible / 2,weeks.count - visible + 1))
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing:0) {
+                        if !pinned { heading(range) }
+                        ForEach(weeks) { entry in
+                            choice(entry,calendar:calendar,minHeight:rowHeight).id(entry.id)
+                        }
+                    }
+                    .padding(.bottom,aligned ? 0 : 18)
+                }
+                .accessibilityIdentifier("course.week.list")
+                .onAppear {
+                    if aligned { proxy.scrollTo(first,anchor:.top) }
+                    else { proxy.scrollTo(week,anchor:.center) }
+                }
+            }
+        }
     }
 
     private func heading(_ range: CourseWeekRange) -> some View {
@@ -147,7 +163,7 @@ struct CourseWeekPicker: View {
         .accessibilityHidden(true)
     }
 
-    private func choice(_ entry: Week, calendar: Bool) -> some View {
+    private func choice(_ entry: Week, calendar: Bool, minHeight: CGFloat) -> some View {
         let selected = entry.choice.selected
         let shape = RoundedRectangle(cornerRadius:12,style:.continuous)
         return Button { select(entry.id) } label: {
@@ -156,7 +172,7 @@ struct CourseWeekPicker: View {
                 else { rangeRow(entry) }
             }
             .padding(.horizontal,6)
-            .frame(maxWidth:.infinity,minHeight:54)
+            .frame(maxWidth:.infinity,minHeight:minHeight)
             .background(selected ? UniColor.link.opacity(0.10) : Color.clear,in:shape)
             .contentShape(Rectangle())
         }

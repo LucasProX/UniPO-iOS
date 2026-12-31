@@ -33,14 +33,15 @@ struct CampusDiarySection: View {
     @State private var refresh = 0
     @State private var localIssue: String?
     let day: Date?
+    var fromTimetable = false
 
     private var local: [StudyBlock] {
         let base = day ?? Date()
         return library.practiceObligations(from: base, days: day == nil ? 22 : 1)
     }
     var body: some View {
+        let rows = diary.agenda.shown(on: day)
         Section {
-            let rows = diary.agenda.shown(on: day)
             let offline = local
             if diary.loading && rows.isEmpty { UniBusy("正在核对校园安排") }
             if rows.isEmpty && !diary.loading && diary.warning == nil {
@@ -72,7 +73,19 @@ struct CampusDiarySection: View {
                 }.accessibilityLabel("刷新校园安排").disabled(diary.loading)
             }
         } footer: {
-            Text("北京时间。自动汇总已确认的活动、邀约、面交、练习、成长计划和任务，以及你关注的通知截止时间。邀约与面交预留 30 分钟。")
+            if fromTimetable {
+                VStack(alignment:.leading,spacing:4) {
+                    Text("按北京时间显示，含已关注通知的截止时间。")
+                    if rows.contains(where: { $0.source == .meetup || $0.source == .market }) {
+                        Text("邀约与面交各预留 30 分钟。")
+                    }
+                }
+                .font(.footnote).foregroundStyle(UniColor.secondary)
+                .fixedSize(horizontal:false,vertical:true)
+                .padding(.bottom,12)
+            } else {
+                Text("北京时间。自动汇总已确认的活动、邀约、面交、练习、成长计划和任务，以及你关注的通知截止时间。邀约与面交预留 30 分钟。")
+            }
         }
         .task(id: "\(auth.authenticationRevision):\(auth.profile?.schoolId ?? 0):\(phase == .active):\(refresh)") {
             if phase == .active {

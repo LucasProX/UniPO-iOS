@@ -322,36 +322,36 @@ private struct BulletinDueStamp: View {
     let item: SchoolBulletin
     let now: Date
     let date: Date
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         let stamp = BulletinDraft.compactDeadline(date)
-        ViewThatFits(in:.horizontal) {
-            HStack(spacing:9) {
-                clock(stamp.time).fixedSize()
-                Text(stamp.day).font(.caption).foregroundStyle(.secondary).fixedSize()
-            }
-            VStack(alignment:.leading,spacing:5) {
-                clock(stamp.time)
-                Text(stamp.day).font(.caption).foregroundStyle(.secondary)
-            }
-        }.accessibilityElement(children:.combine)
+        let layout = size >= .xLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:5))
+                                     : AnyLayout(HStackLayout(spacing:9))
+        return layout {
+            clock(stamp.time)
+            Text(stamp.day).font(.caption).foregroundStyle(UniColor.secondary)
+        }
+        .fixedSize(horizontal:false,vertical:true)
+        .accessibilityElement(children:.combine)
     }
 
     private func clock(_ time:String) -> some View {
         let tint = date.timeIntervalSince(now) <= 3600 ? UniColor.danger : UniColor.link
-        return ViewThatFits(in:.horizontal) {
-            HStack(spacing:7) {
-                Label(item.timeLabel(at:now),systemImage:"clock").font(.footnote.bold())
-                Text(time).font(.headline.monospacedDigit())
-            }.fixedSize()
-            VStack(alignment:.leading,spacing:3) {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:3))
+                                              : AnyLayout(HStackLayout(spacing:7))
+        return layout {
+            // Keep the relative deadline visible even inside a link's label style.
+            HStack(spacing:5) {
+                Image(systemName:"clock").font(.footnote.bold()).accessibilityHidden(true)
                 Text(item.timeLabel(at:now)).font(.footnote.bold())
-                Text(time).font(.headline.monospacedDigit())
             }
+            Text(time).font(.headline.monospacedDigit())
         }
         .foregroundStyle(tint)
         .padding(.horizontal,10).padding(.vertical,5)
         .background(tint.opacity(0.09),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .layoutPriority(1)
     }
 }
 

@@ -4,7 +4,36 @@ import UniPOUI
 
 private struct RoomEnd: PreferenceKey {
     static var defaultValue: RoomViewport { RoomViewport(end: .infinity, height: 0) }
-    static func reduce(value: inout RoomViewport, nextValue: () -> RoomViewport) { value = nextValue() }
+    static func reduce(value: inout RoomViewport, nextValue: () -> RoomViewport) {
+        let next = nextValue()
+        if next.height > 0, next.end.isFinite { value = next }
+    }
+}
+
+/// On iOS 18+ the actual end marker determines visibility. The scroll
+/// geometry is only a tolerance for showing the jump button, never a receipt.
+private struct RoomScrollTracking: ViewModifier {
+    @Binding var atEnd: Bool
+    @Binding var nearby: Bool
+    @Binding var moving: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    let visible = geometry.visibleRect
+                    let height = geometry.contentSize.height
+                    guard visible.height > 0, height > visible.height else { return true }
+                    return RoomViewport(end: height - visible.minY, height: visible.height).following
+                } action: { _, close in nearby = close }
+                .onScrollPhaseChange { _, phase in moving = phase != .idle }
+        } else {
+            content.onPreferenceChange(RoomEnd.self) { viewport in
+                atEnd = viewport.atEnd
+                nearby = viewport.height <= 0 || viewport.following
+            }
+        }
+    }
 }
 
 /// Group chat separates runs at seven minutes or a campus day boundary.
@@ -35,8 +64,8 @@ struct RoomTranscript: View {
     let handle: (RoomIntent) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var atEnd = false
-    @State private var following = true
-    @State private var newest: Int64?
+    @State private var nearby = true
+    @State private var moving = false
     @State private var fetchingHistory = false
     @State private var unseen = false
     @State private var firstUnread: Int64?
@@ -44,8 +73,29 @@ struct RoomTranscript: View {
     @State private var mention = false
     @State private var ignored: Int64?
     @Namespace private var space
+    private var readingTail: Bool { foreground && atEnd && !moving && !fetchingHistory }
     private var receipt: String {
-        "\(foreground && atEnd):\(timeline.rows.first?.id ?? 0):\(timeline.detail?.room.unread ?? 0)"
+        "\(timeline.id):\(timeline.seatEpoch):\(readingTail):\(timeline.rows.first?.id ?? 0):\(timeline.detail?.room.unread ?? 0)"
+    }
+
+    @ViewBuilder private var tail: some View {
+        let marker = Color.clear.frame(height: 3)
+        if #available(iOS 18.0, *) {
+            marker.onScrollVisibilityChange(threshold: 0.6) { visible in atEnd = visible }
+        } else {
+            marker
+        }
+    }
+
+    @ViewBuilder private func legacyBounds(_ height: CGFloat) -> some View {
+        if #available(iOS 18.0, *) {
+            EmptyView()
+        } else {
+            GeometryReader { area in
+                Color.clear.preference(key: RoomEnd.self, value: RoomViewport(
+                    end: area.frame(in: .named(space)).maxY, height: height))
+            }
+        }
     }
 
     var body: some View {
@@ -57,11 +107,14 @@ struct RoomTranscript: View {
                         if timeline.cursor != nil {
                             Button("更早的消息") {
                                 let anchor = ordered.first?.id
+                                let seat = timeline.seatEpoch
                                 fetchingHistory = true
                                 Task {
+                                    defer { fetchingHistory = false }
                                     await timeline.load(more:true)
-                                    if let anchor { reader.scrollTo(anchor,anchor:.top) }
-                                    fetchingHistory = false
+                                    guard !Task.isCancelled, seat == timeline.seatEpoch,
+                                          let anchor, timeline.rows.contains(where: { $0.id == anchor }) else { return }
+                                    reader.scrollTo(anchor,anchor:.top)
                                 }
                             }.disabled(timeline.loading).font(.footnote).frame(minHeight:44)
                         } else if !timeline.loading {
@@ -76,30 +129,23 @@ struct RoomTranscript: View {
                         ForEach(Array(ordered.enumerated()),id:\.element.id) { index,line in
                             row(line,previous:index > 0 ? ordered[index-1] : nil).id(line.id)
                         }
-                        Color.clear.frame(height:3).id("room-end")
+                        tail.id("room-end")
                     }
                     .padding(.horizontal,13).padding(.top,9)
-                    .background(GeometryReader { area in
-                        Color.clear.preference(key:RoomEnd.self,value:RoomViewport(
-                            end:area.frame(in:.named(space)).maxY,height:bounds.size.height))
-                    })
+                    .background { legacyBounds(bounds.size.height) }
                 }
                 .coordinateSpace(name:space)
                 .defaultScrollAnchor(.bottom)
                 .scrollDismissesKeyboard(.interactively)
                 .refreshable { await timeline.load() }
-                .onPreferenceChange(RoomEnd.self) { viewport in
-                    atEnd = viewport.atEnd
-                    if atEnd { unseen = false }
-                    if !fetchingHistory { following = viewport.following }
-                }
+                .modifier(RoomScrollTracking(atEnd: $atEnd, nearby: $nearby, moving: $moving))
+                .onChange(of: readingTail) { _, visible in if visible { unseen = false } }
                 .onChange(of:timeline.rows.first?.id) { old,current in
-                    guard let current else { newest = nil; return }
-                    defer { newest = current }
-                    guard !fetchingHistory else { return }
-                    if old == nil || newest == nil || (foreground && following) {
-                        jump(reader,animate:old != nil)
-                    } else if let old, current > old { unseen = true }
+                    // The first page uses the default bottom anchor. An already
+                    // populated transcript may receive its first event mid-scroll.
+                    guard let old, let current, current > old else { return }
+                    if readingTail { jump(reader) }
+                    else { unseen = true }
                 }
                 .onChange(of:timeline.detail?.unreadStart,initial:true) { _,next in
                     guard let next, let detail = timeline.detail else { return }
@@ -126,7 +172,7 @@ struct RoomTranscript: View {
                 }
                 .onChange(of:goToTail) { _,_ in jump(reader) }
                 .overlay(alignment:.bottomTrailing) {
-                    if !atEnd && (!following || unseen) && !ordered.isEmpty {
+                    if !atEnd && (!nearby || unseen) && !ordered.isEmpty {
                         Button { jump(reader) } label: {
                             HStack(spacing:6) {
                                 Image(systemName:"arrow.down")
@@ -137,11 +183,11 @@ struct RoomTranscript: View {
                     }
                 }
                 .task(id:receipt) {
-                    guard foreground, atEnd, let id = timeline.rows.first?.id else { return }
+                    guard readingTail, let id = timeline.rows.first?.id else { return }
                     let seat = timeline.seatEpoch
                     for delay in [420, 1600, 5200, 15000] {
                         do { try await Task.sleep(for:.milliseconds(delay)) } catch { return }
-                        guard !Task.isCancelled, foreground, atEnd, seat == timeline.seatEpoch,
+                        guard !Task.isCancelled, readingTail, seat == timeline.seatEpoch,
                               timeline.awaitingRead(id) else { return }
                         if await timeline.read(visible:id,foreground:foreground) {
                             campusRoomChanged()
@@ -173,9 +219,8 @@ struct RoomTranscript: View {
         }.padding(.top,run.showAuthor ? 6 : 0)
     }
 
-    private func jump(_ reader: ScrollViewProxy, animate: Bool = true) {
-        following = true
-        withAnimation(reduced || !animate ? nil : UniMotion.change) {
+    private func jump(_ reader: ScrollViewProxy) {
+        withAnimation(reduced ? nil : UniMotion.change) {
             reader.scrollTo("room-end",anchor:.bottom)
         }
     }

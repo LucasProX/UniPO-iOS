@@ -84,11 +84,13 @@ struct MarketEditor: View {
                         .frame(minHeight: 44)
                 }.font(.footnote)
             }
-            TextField("想转给同学什么？", text: $draft.title, axis: .vertical)
+            TextField("物品名称", text: $draft.title,
+                      prompt: Text("想转给同学什么？").foregroundColor(UniColor.tertiary), axis: .vertical)
                 .font(.title3.weight(.semibold)).lineLimit(1...3)
                 .frame(minHeight: 36)
                 .accessibilityIdentifier("market.editor.title")
-            TextField("说说用了多久、成色和配件，有瑕疵也写清楚", text: $draft.detail, axis: .vertical)
+            TextField("物品描述", text: $draft.detail,
+                      prompt: Text("说说用了多久、成色和配件，有瑕疵也写清楚").foregroundColor(UniColor.tertiary), axis: .vertical)
                 .font(.body).lineLimit(3...10).frame(minHeight: 70, alignment: .topLeading)
                 .accessibilityLabel("物品描述")
             if draft.images.isEmpty {
@@ -144,7 +146,8 @@ struct MarketEditor: View {
             UniChoiceBar("交接", selection: $draft.handover, values: MarketItem.handovers) { $0 }
             HStack(spacing: 9) {
                 Image(systemName: "mappin.and.ellipse").foregroundStyle(UniColor.secondary).accessibilityHidden(true)
-                TextField("交接地点，如图书馆一楼大厅", text: $draft.location, axis: .vertical)
+                TextField("交接地点", text: $draft.location,
+                          prompt: Text("交接地点，如图书馆一楼大厅").foregroundColor(UniColor.tertiary), axis: .vertical)
                     .font(.subheadline).lineLimit(1...3).accessibilityLabel("交接地点")
             }
             .padding(.horizontal, 12).frame(minHeight: 44)
@@ -258,7 +261,8 @@ struct MarketEditor: View {
                 .layoutPriority(1)
             Spacer(minLength: 6)
             HStack(spacing: 4) {
-                TextField(placeholder, text: text).multilineTextAlignment(.trailing)
+                TextField(title, text: text, prompt: Text(placeholder).foregroundColor(UniColor.tertiary))
+                    .multilineTextAlignment(.trailing)
                     .keyboardType(.decimalPad).font(.body.monospacedDigit().weight(.medium))
                     .accessibilityLabel(title)
                     .fixedSize(horizontal: false, vertical: true)

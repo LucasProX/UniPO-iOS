@@ -11,6 +11,14 @@ public enum TrialMedia {
     private static func valid(_ key:String) -> Bool {
         !key.isEmpty && key.utf8.count < 50 && key.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) }
     }
+    // These IDs refer only to bundled fiction. Market item 802 keeps its
+    // stable reference in messages; the book club uses a separate photograph.
+    static func demoName(_ id: Int64) -> String? {
+        let names = ["laptop", "book", "guitar", "basket", "sunset", "orange", "grey", "kitten", "food", "books"]
+        guard (501...510).contains(id) else { return nil }
+        return names[Int(id - 501)]
+    }
+
     static func scene(_ key:String) throws -> (Data,String) {
         guard valid(key) else { throw URLError(.badURL) }
         let name = key == "bud" ? "paint" : key
@@ -93,8 +101,8 @@ extension TrialCampus {
         guard school > 0, person(owner).localID("schoolId") == school, !blocked(owner) else {
             throw deny("兴趣圈暂不可见")
         }
-        if (501...509).contains(target.media) {
-            let scene = try TrialMedia.scene(String(trPhoto(target.media).dropFirst(7)))
+        if let name = TrialMedia.demoName(target.media) {
+            let scene = try TrialMedia.scene(name)
             return (try TrialMedia.coverJPEG(scene.0,pixels:pixels),"image/jpeg")
         }
         guard let item = rows("photos").first(where:{ $0.localID() == target.media }),
@@ -104,7 +112,7 @@ extension TrialCampus {
     }
 
     func photo(_ id:Int64, authenticated:Bool) throws -> (Data,String) {
-        if (501...509).contains(id) { return try TrialMedia.scene(String(trPhoto(id).dropFirst(7))) }
+        if let name = TrialMedia.demoName(id) { return try TrialMedia.scene(name) }
         guard let item = rows("photos").first(where:{$0.localID() == id}) else { throw URLError(.fileDoesNotExist) }
         let purpose = item.localText("purpose")
         guard purpose != "circle_cover" else { throw URLError(.fileDoesNotExist) }

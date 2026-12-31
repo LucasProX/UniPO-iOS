@@ -116,13 +116,15 @@ struct LetterPaper: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
+        let columns = size.isAccessibilitySize ? 1 : (size >= .xxLarge ? 2 : 4)
         VStack(alignment:.leading,spacing:14) {
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:size.isAccessibilitySize ? 130 : 67),spacing:6)],spacing:6) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
                 ForEach(LetterStamp.allCases) { value in stampButton(value) }
             }
             .sensoryFeedback(.selection,trigger:stamp)
             VStack(alignment:.leading,spacing:12) {
-                TextField("写给谁（选填）",text:$title,axis:.vertical)
+                TextField("收信人", text: $title,
+                          prompt: Text("写给谁（选填）").foregroundColor(UniColor.tertiary), axis: .vertical)
                     .font(.system(.title3,design:.serif,weight:.semibold))
                     .lineLimit(1...3)
                 UniColor.mist.frame(height:1)

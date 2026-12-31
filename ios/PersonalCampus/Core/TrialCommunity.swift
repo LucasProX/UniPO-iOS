@@ -69,8 +69,8 @@ extension TrialCampus {
         }
     }
     func trPhoto(_ id: Int64) -> String {
-        let names = ["laptop", "book", "guitar", "basket", "sunset", "orange", "grey", "kitten", "food"]
-        return (501...509).contains(id) ? "sample:" + names[Int(id - 501)] : "/api/media/\(id)/content"
+        if let name = TrialMedia.demoName(id) { return "sample:" + name }
+        return "/api/media/\(id)/content"
     }
     func seedCommunity() {
         func item(_ id: Int64, _ seller: Int64, _ title: String, _ description: String,
@@ -162,7 +162,7 @@ extension TrialCampus {
             circle(812, "路过的光 · 校园摄影", "摄影", "用手机也能记录身边的好风景。", "本周主题是蓝调时刻，每人带一张照片来。", 505, 2, [2, 1, 7, 8, 10, 11]),
             circle(813, "青岚猫猫观察站", "校园猫咪", "记录猫咪出没和健康状况，不追逐、不随意投喂。", "观察时尽量保持距离。", 506, 8, [8, 2, 5, 7]),
             circle(814, "东场约球", "篮球", "三人场和全场都有，第一次上场也欢迎。", "雨天改到体育馆。", 504, 3, [3, 6, 9]),
-            circle(815, "翻完这一页", "共读", "交换旧书，每月选一本薄薄的书。", "下次见面带上想读的一段。", 502, 1, [1, 5, 7]),
+            circle(815, "翻完这一页", "共读", "交换旧书，每月选一本薄薄的书。", "下次见面带上想读的一段。", 510, 1, [1, 5, 7]),
             circle(816, "六弦和风", "音乐", "从第一个和弦开始，一起练到能上台。", "周五练琴房开放体验。", 503, 7, [7, 5])
         ]
         state["trialSections"] = [
@@ -189,7 +189,7 @@ extension TrialCampus {
         state["trialTopics"] = [
             topic(827, 1, 811, "", "最后一题的空数组用例真救命，终于知道越界在哪了。", ["parentId": 821]),
             topic(826, 7, 816, "谁想试着当一次主唱？", "下周草地排练，曲目大家一起挑。", ["imageIds": [503]]),
-            topic(825, 1, 815, "你愿意重读哪本书？", "这周在图书馆的漂流架留了一本散文集。", ["imageIds": [502]]),
+            topic(825, 1, 815, "你愿意重读哪本书？", "这周在图书馆的漂流架留了一本散文集。", ["imageIds": [510]]),
             topic(824, 3, 814, "周四晚上缺一个后卫", "体育馆东门见，带深浅两件衣服。", ["imageIds": [504]]),
             topic(823, 8, 813, "今天值班的是小灰", "它最近总在图书馆窗台打瞌睡。", ["imageIds": [507], "likes": [2, 5]]),
             topic(822, 2, 812, "刚收好三脚架，天红了", "最后还是手机拍的……群里有人问怎么拍才不会白成一片，我把步骤写下面了", ["sectionId": 818, "fileId": 832, "imageIds": [505], "labels": ["傍晚散步"], "likes": [7, 8]]),

@@ -23,6 +23,15 @@ enum ConversationKind: String, CaseIterable, Identifiable {
         case .room: return "person.2"
         }
     }
+    var filterTitle: String {
+        switch self {
+        case .market: return "仅此商品"
+        case .post: return "仅此 PO"
+        case .group: return "仅此话题"
+        case .resource: return "仅此文件"
+        case .room: return "仅此群聊"
+        }
+    }
     var tint: Color { UniColor.link }
 }
 
@@ -486,7 +495,7 @@ struct ChatFinder: View {
                     .accessibilityAddTraits(scope == item.rawValue ? .isSelected : [])
             }
         } label: {
-            Label(caption,systemImage:"line.3.horizontal.decrease.circle")
+            Label(caption,systemImage:kind?.icon ?? "line.3.horizontal.decrease.circle")
                 .font(.subheadline.weight(.medium)).foregroundStyle(kind?.tint ?? UniColor.link)
                 .frame(minHeight:44)
         }.accessibilityLabel("按私信来源筛选").accessibilityValue(caption)
@@ -568,8 +577,18 @@ struct ChatFinder: View {
                 }
                 if origin == nil, let source = message.source, source.intent.searchable {
                     Button { scope = source.type; origin = source.snapshot } label: {
-                        Image(systemName:"line.3.horizontal.decrease.circle").font(.title3)
-                            .foregroundStyle(source.tint).frame(width:44,height:44).contentShape(Rectangle())
+                        Group {
+                            if size < .xxLarge, let kind = ConversationKind(rawValue: source.type) {
+                                Text(kind.filterTitle).font(.caption.weight(.medium))
+                                    .padding(.horizontal, 8).padding(.vertical, 6)
+                                    .background(UniColor.link.opacity(0.075), in: RoundedRectangle(cornerRadius: 8))
+                                    .fixedSize()
+                            } else {
+                                Image(systemName: "line.3.horizontal.decrease.circle").font(.title3)
+                            }
+                        }
+                        .foregroundStyle(UniColor.link).frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                     }.buttonStyle(TactileButton()).accessibilityLabel("只查这条引用")
                         .accessibilityIdentifier("direct.history.filter")
                         .accessibilityHint("保留关键词和内容类型，只查找\(source.title)")
