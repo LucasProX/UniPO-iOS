@@ -5,7 +5,7 @@ import UniPOUI
 /// Installed only in the personal build. A real campus never offers role selection.
 struct TrialEntryButton: View {
     var body: some View {
-        NavigationLink { TrialPicker() } label: {
+        NavigationLink { TrialPicker().toolbar(.hidden, for: .tabBar) } label: {
             HStack(spacing:6) {
                 ServiceGlyph(.switchUser, size: 19)
                 Text("体验校园").font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)

@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 import UniPOUI
 
-/// A real system bar lives on each stack's root. UIKit owns the material,
+/// Fallback for iOS before 26. Newer builds use the TabView-managed bar
+/// directly. On earlier systems UIKit still owns the material,
 /// selection, touch handling, large-content viewer and accessibility traits.
 /// The middle item is an action and never becomes an AppTab.
 struct DockBar: UIViewRepresentable {

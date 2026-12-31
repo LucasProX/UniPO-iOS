@@ -13,6 +13,7 @@ struct PublishMenu: View {
     @State private var pendingReview = false
     @State private var receipt = false
     @State private var more: Route?
+    @State private var ready = false
     private enum Route: String, Identifiable {
         case post, help, buddy, lost, confession, story, poll, event, sale, group, drafts, cat, dish, place
         var id: String { rawValue }
@@ -23,16 +24,12 @@ struct PublishMenu: View {
             header
             ScrollView {
                 VStack(alignment:.leading,spacing:0) {
-                    writePost
-                    action("表白墙","envelope",.confession,detail:"写封来信")
-                    action("发闲置","tag",.sale)
-                    action("圈内话题","bubble.left.and.bubble.right",.group)
-                    action("发起投票","chart.bar",.poll)
-                    action("分享经验","book",.story)
+                    primaryActions
+                    quickActions
+                    UniInsetRule().padding(.vertical, 10)
                     if organizer?.canPublish == true {
                         action("创建活动","calendar.badge.plus",.event)
                     }
-                    UniColor.mist.frame(height:1).padding(.vertical,9)
                     action("校园互助","person.2",.help,detail:"求助、搭子、失物",expandable:true)
                     if more == .help {
                         choices {
@@ -58,6 +55,7 @@ struct PublishMenu: View {
         .tint(UniColor.link)
         .buttonStyle(TactileButton())
         .sensoryFeedback(.selection,trigger:more)
+        .onAppear { ready = true }
         .task(id:auth.profile?.id) {
             let revision = auth.authenticationRevision
             organizer = nil
@@ -106,7 +104,7 @@ struct PublishMenu: View {
 
     private var header: some View {
         HStack(spacing:12) {
-            Text("发布").font(.title2.bold()).foregroundStyle(UniColor.ink)
+            Text("发布").uniFont(24, weight: .bold).foregroundStyle(UniColor.ink)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength:0)
             Button { route = .drafts } label: {
@@ -120,8 +118,9 @@ struct PublishMenu: View {
             }
             .accessibilityLabel("草稿箱")
             Button { dismiss() } label: {
-                Image(systemName:"xmark").font(.body.weight(.medium))
+                Image(systemName:"xmark").uniFont(15, weight:.semibold)
                     .foregroundStyle(UniColor.inkSoft)
+                    .frame(width: 32, height: 32).background(UniColor.paper, in: Circle())
                     .frame(width:44,height:44).contentShape(Rectangle())
             }
             .accessibilityLabel("取消发布")
@@ -129,25 +128,47 @@ struct PublishMenu: View {
         .padding(.leading,20).padding(.trailing,10).padding(.top,8).padding(.bottom,13)
     }
 
-    private var writePost: some View {
-        Button { route = .post } label: {
-            HStack(spacing:14) {
-                Image(systemName:"square.and.pencil").font(.title2.weight(.medium))
-                VStack(alignment:.leading,spacing:5) {
-                    Text("发 PO").font(.title3.bold())
-                    Text("图文动态").font(.footnote).foregroundStyle(.white.opacity(0.86))
-                }
-                Spacer(minLength:0)
-                Image(systemName:"arrow.up.right").font(.body.weight(.semibold))
+    private var primaryActions: some View {
+        let tiles = textSize >= .xxLarge
+            ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return tiles {
+            PublishTile(letter: false, ready: ready) { route = .post }
+            PublishTile(letter: true, ready: ready) { route = .confession }
+        }
+        .padding(.top, 4)
+    }
+
+    private var quickActions: some View {
+        let columns = textSize.isAccessibilitySize ? 1 : (textSize >= .xLarge ? 2 : 4)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns),
+                         spacing: 12) {
+            quick("发闲置", "service_market", .sale, order: 0)
+            quick("圈内话题", "service_circle", .group, order: 1)
+            quick("发起投票", "service_poll", .poll, order: 2)
+            quick("分享经验", "service_growth", .story, order: 3)
+        }
+        .padding(.top, 22).padding(.bottom, 12)
+    }
+
+    private func quick(_ name: String, _ asset: String, _ target: Route, order: Int) -> some View {
+        let wide = textSize.isAccessibilitySize
+        let layout = wide ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 7))
+        return Button { route = target } label: {
+            layout {
+                Image(asset).renderingMode(.original).resizable().scaledToFit()
+                    .frame(width: 50, height: 50)
+                    .offset(y: ready || reduce ? 0 : 9)
+                    .opacity(ready || reduce ? 1 : 0.1)
+                    .animation(reduce ? nil : UniMotion.change.delay(0.03 * Double(order)), value: ready)
+                    .accessibilityHidden(true)
+                Text(name).uniFont(14, weight: .medium)
+                    .foregroundStyle(UniColor.ink).fixedSize(horizontal: false, vertical: true)
             }
-            .multilineTextAlignment(.leading)
-            .foregroundStyle(.white).padding(.horizontal,18).padding(.vertical,16)
-            .frame(maxWidth:.infinity,minHeight:78,alignment:.leading)
-            .background(UniColor.selectedFill,in:RoundedRectangle(cornerRadius:17,style:.continuous))
+            .frame(maxWidth: .infinity, minHeight: 54, alignment: wide ? .leading : .center)
             .contentShape(Rectangle())
         }
-        .accessibilityLabel("发 PO").accessibilityHint("发布图文动态")
-        .padding(.bottom,13)
+        .accessibilityLabel(name)
     }
 
     private func action(_ title:String,_ symbol:String,_ target:Route,detail:String? = nil,expandable:Bool = false) -> some View {
@@ -159,13 +180,13 @@ struct PublishMenu: View {
         } label: {
             HStack(spacing:13) {
                 Image(systemName:symbol).font(.body.weight(.medium))
-                    .foregroundStyle(expanded ? UniColor.link : UniColor.inkSoft)
+                    .foregroundStyle(UniColor.link)
                     .frame(width:26).accessibilityHidden(true)
                 Text(title).font(.body.weight(.medium)).foregroundStyle(UniColor.ink)
                     .fixedSize(horizontal:false,vertical:true).layoutPriority(1)
                 Spacer(minLength:0)
-                if let detail, !textSize.isAccessibilitySize {
-                    Text(detail).font(.footnote).foregroundStyle(UniColor.tertiary).lineLimit(1)
+                if let detail, textSize < .xLarge {
+                    Text(detail).uniFont(12).foregroundStyle(UniColor.tertiary).lineLimit(1).minimumScaleFactor(0.85)
                 }
                 Image(systemName:expandable ? "chevron.down" : "chevron.forward")
                     .font(.caption.weight(.semibold)).foregroundStyle(UniColor.tertiary)
@@ -201,5 +222,60 @@ struct PublishMenu: View {
             .padding(.horizontal,stacked ? 8 : 0).contentShape(Rectangle())
         }
         .accessibilityLabel(title)
+    }
+}
+
+/// Keep the two original entry illustrations local to the publish surface.
+/// Text is measured first, including when the two tiles stack for larger type.
+private struct PublishTile: View {
+    let letter: Bool
+    let ready: Bool
+    let tap: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var accent: Color { Color(hex: letter ? 0xF98CA4 : 0x68AAFF) }
+    private var text: Color {
+        if scheme == .dark { return Color(hex: letter ? 0xFFC6D1 : 0xBCDFFF) }
+        return Color(hex: letter ? 0x902747 : 0x104B92)
+    }
+    private var base: Color {
+        if scheme == .dark { return Color(hex: letter ? 0x3B202F : 0x182F4D) }
+        return Color(hex: letter ? 0xFFF0F3 : 0xEAF4FF)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        let size: CGFloat = textSize.isAccessibilitySize ? 62 : 82
+        return Button(action: tap) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(letter ? "表白墙" : "发 PO").uniFont(20, weight: .bold)
+                Text(letter ? "写封来信" : "图文动态").uniFont(13, weight: .medium)
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "arrow.up.right").font(.footnote.bold())
+                    .frame(width: 27, height: 27).background(text.opacity(0.10), in: Circle())
+                    .padding(.top, 18).accessibilityHidden(true)
+            }
+            .foregroundStyle(text).multilineTextAlignment(.leading)
+            .padding(16).frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
+            .background(alignment: .bottomTrailing) {
+                Image(letter ? "publish_letter" : "publish_po").renderingMode(.original)
+                    .resizable().scaledToFit().frame(width: size, height: size)
+                    .rotationEffect(.degrees(ready || reduce ? 0 : (letter ? 10 : -12)))
+                    .offset(x: 0, y: ready || reduce ? 2 : 21)
+                    .animation(reduce ? nil : UniMotion.transition.delay(letter ? 0.04 : 0), value: ready)
+                    .accessibilityHidden(true)
+            }
+            .background(RadialGradient(colors: [accent.opacity(0.31), Color.clear],
+                                       center: .bottomTrailing, startRadius: 0, endRadius: 154))
+            .background(base).clipShape(shape)
+            .overlay(shape.strokeBorder(contrast == .increased ? text : accent.opacity(0.19), lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(TactileButton(scale: 0.967))
+        .accessibilityLabel(letter ? "表白墙" : "发 PO")
+        .accessibilityHint(letter ? "写封来信" : "发布图文动态")
     }
 }

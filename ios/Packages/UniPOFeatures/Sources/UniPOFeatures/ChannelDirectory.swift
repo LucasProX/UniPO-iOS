@@ -268,6 +268,8 @@ private struct CircleDirectoryRow: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var still
     private var stacked: Bool { size >= .xxLarge }
+    private var portrait: CGFloat { size.isAccessibilitySize ? 0 : 70 }
+    private var inset: CGFloat { portrait == 0 ? 0 : portrait + 13 }
 
     private var role: String {
         if group.mine { return "圈主" }
@@ -283,7 +285,7 @@ private struct CircleDirectoryRow: View {
 
     var body: some View {
         let layout = stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:5))
-                             : AnyLayout(HStackLayout(alignment:.top,spacing:9))
+                             : AnyLayout(HStackLayout(alignment:.center,spacing:9))
         return VStack(spacing:0) {
             layout {
                 NavigationLink {
@@ -297,17 +299,17 @@ private struct CircleDirectoryRow: View {
                 .accessibilityLabel(spoken)
                 .accessibilityHint(group.joined ? "进入圈子" : "查看圈子介绍")
                 if !group.joined {
-                    joinButton.padding(.leading,stacked && !size.isAccessibilitySize ? 71 : 0)
+                    joinButton.padding(.leading, stacked ? inset : 0)
                 }
             }
             .padding(.vertical,14)
-            UniColor.mist.frame(height:0.5).padding(.leading,size.isAccessibilitySize ? 0 : 71)
+            UniColor.mist.frame(height: 0.5).padding(.leading, inset)
         }
     }
 
     private var content: some View {
-        HStack(alignment:.top,spacing:13) {
-            if !size.isAccessibilitySize { DirectoryPortrait(group:group,size:58) }
+        HStack(alignment: .center, spacing: 13) {
+            if portrait > 0 { DirectoryPortrait(group: group, size: portrait) }
             VStack(alignment:.leading,spacing:5) {
                 HStack(alignment:.firstTextBaseline,spacing:6) {
                     Text(group.name).font(.headline).foregroundStyle(UniColor.ink)
@@ -319,8 +321,8 @@ private struct CircleDirectoryRow: View {
                 }
                 if group.joined && stacked { membership }
                 if !group.description.channelText.isEmpty {
-                    Text(group.description).font(.subheadline).foregroundStyle(UniColor.secondary)
-                        .lineLimit(stacked ? nil : 2).fixedSize(horizontal:false,vertical:true)
+                    Text(group.description).uniFont(14).foregroundStyle(UniColor.secondary)
+                        .lineLimit(stacked ? nil : 1).fixedSize(horizontal: false, vertical: true)
                 }
                 metrics.padding(.top,2)
             }
@@ -366,12 +368,30 @@ private struct CircleDirectoryRow: View {
     }
 
     private var metrics: some View {
-        ViewThatFits(in:.horizontal) {
-            Text("\(group.memberCount) 人  ·  \(group.topicCount) 个话题  ·  \(group.resourceCount) 份文件")
-                .fixedSize()
-            Text(summary).fixedSize(horizontal:false,vertical:true)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                if !group.category.channelText.isEmpty {
+                    Text(group.category).foregroundStyle(UniColor.secondary)
+                }
+                tally(group.memberCount, icon: "person.2")
+                if group.topicCount > 0 { tally(group.topicCount, icon: "bubble.left") }
+                if group.resourceCount > 0 { tally(group.resourceCount, icon: "folder") }
+            }.fixedSize()
+            HStack(spacing: 12) {
+                tally(group.memberCount, icon: "person.2")
+                tally(group.topicCount, icon: "bubble.left")
+                tally(group.resourceCount, icon: "folder")
+            }.fixedSize()
+            Text(summary).fixedSize(horizontal: false, vertical: true)
         }
         .font(.caption).monospacedDigit().foregroundStyle(UniColor.tertiary)
+    }
+
+    private func tally(_ count: Int, icon: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+            Text(count, format: .number)
+        }
     }
 }
 

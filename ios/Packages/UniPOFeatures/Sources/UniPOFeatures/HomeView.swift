@@ -140,6 +140,7 @@ struct HomeView: View {
             }
             .environment(auth)
             .toolbar(.visible, for: .navigationBar)
+            .toolbar(.hidden, for: .tabBar)
         }
         .onChange(of: channelPage) { before, after in
             if before != nil && after == nil { returnedFromDetail() }
@@ -231,10 +232,10 @@ struct HomeView: View {
             if let post = note.object as? PostView { feeds.forEach { $0.replace(post) } }
         }
         .navigationDestination(isPresented: $searching) {
-            SearchView(pushed: true).environment(auth)
+            SearchView(pushed: true).environment(auth).toolbar(.hidden, for: .tabBar)
         }
         .navigationDestination(isPresented: $lookingForStudent) {
-            SearchView(initialScope: .users, pushed: true).environment(auth)
+            SearchView(initialScope: .users, pushed: true).environment(auth).toolbar(.hidden, for: .tabBar)
         }
         .onChange(of: searching || lookingForStudent) { before, after in
             if before && !after { returnedFromDetail() }

@@ -94,6 +94,7 @@ struct PostDetailView: View {
     var body: some View {
         if pushed {
             presentation.toolbar(.visible, for: .navigationBar)
+            .toolbar(.hidden, for: .tabBar)
         } else {
             NavigationStack { presentation }
         }

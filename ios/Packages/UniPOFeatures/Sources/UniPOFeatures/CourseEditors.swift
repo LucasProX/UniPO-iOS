@@ -13,8 +13,7 @@ struct CourseInfo: View {
     @Environment(\.colorScheme) private var scheme
 
     private var item: CampusCourse { lesson.course }
-    private var tint: Color { look.tones[item.color].ink }
-    private var labelInk: Color { look.tones[item.color].edge(scheme) }
+    private var courseEdge: Color { look.tones[item.color].edge(scheme) }
     private var when: String {
         let calendar = StudyClock.calendar
         let month = calendar.component(.month,from:lesson.start)
@@ -29,139 +28,140 @@ struct CourseInfo: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:20) {
-                    ticket
+                    heading
+                    details
+                    if !item.notes.isEmpty { notes }
                     actions
                 }
-                .padding(.horizontal,18).padding(.top,12).padding(.bottom,25)
+                .padding(.horizontal,18).padding(.top,14).padding(.bottom,30)
                 .frame(maxWidth:660).frame(maxWidth:.infinity)
             }
-            .background(UniColor.paper.ignoresSafeArea())
+            .background(UniColor.surface.ignoresSafeArea())
             .navigationTitle("课程详情").navigationBarTitleDisplayMode(.inline)
             .toolbar { UniTopItem(placement:.cancellationAction) { Button("关闭") { dismiss() } } }
-        }.tint(labelInk)
-    }
-
-    private var ticket: some View {
-        VStack(alignment:.leading,spacing:0) {
-            heading
-            VStack(alignment:.leading,spacing:18) {
-                if !item.place.isEmpty || !item.teacher.isEmpty {
-                    fieldLayout {
-                        if !item.place.isEmpty { field("上课地点",value:item.place,symbol:"mappin.and.ellipse") }
-                        if !item.teacher.isEmpty { field("授课老师",value:item.teacher,symbol:"person") }
-                    }
-                }
-                fieldLayout {
-                    field("上课周次",value:item.weekLabel,symbol:"calendar")
-                    field("课前提醒",value:AgendaTiming.label(item.lead),symbol:item.lead < 0 ? "bell.slash" : "bell")
-                }
-            }
-            .padding(.horizontal,20).padding(.top,20).padding(.bottom,item.notes.isEmpty ? 22 : 12)
-            if !item.notes.isEmpty {
-                perforation
-                VStack(alignment:.leading,spacing:8) {
-                    Label("备注",systemImage:"pencil.line")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(labelInk)
-                    Text(verbatim:item.notes).font(.body).lineSpacing(5).foregroundStyle(UniColor.inkSoft)
-                        .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
-                }
-                .padding(.horizontal,20).padding(.top,9).padding(.bottom,22)
-            }
-        }
-        .frame(maxWidth:.infinity,alignment:.leading)
-        .background(UniColor.surface)
-        .clipShape(RoundedRectangle(cornerRadius:UniRadius.card,style:.continuous))
+        }.tint(UniColor.link)
     }
 
     private var heading: some View {
-        VStack(alignment:.leading,spacing:15) {
+        VStack(alignment:.leading,spacing:11) {
             ViewThatFits(in:.horizontal) {
-                HStack(spacing:12) { dateLabels }.fixedSize(horizontal:true,vertical:true)
+                HStack(spacing:10) { dateLabels }.fixedSize(horizontal:true,vertical:true)
                 VStack(alignment:.leading,spacing:6) { dateLabels }
             }
             Text(verbatim:item.name)
-                .font(.title.bold()).lineSpacing(4).fixedSize(horizontal:false,vertical:true)
-                .textSelection(.enabled).accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("course.info.name")
+                .font(.title.bold()).lineSpacing(4).foregroundStyle(UniColor.ink)
+                .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("course.info.name")
             ViewThatFits(in:.horizontal) {
-                HStack(alignment:.firstTextBaseline,spacing:13) { times }.fixedSize(horizontal:true,vertical:true)
-                VStack(alignment:.leading,spacing:5) { times }
+                HStack(alignment:.firstTextBaseline,spacing:12) { times }.fixedSize(horizontal:true,vertical:true)
+                VStack(alignment:.leading,spacing:6) { times }
             }
         }
-        .foregroundStyle(.white)
-        .padding(.horizontal,20).padding(.vertical,21)
         .frame(maxWidth:.infinity,alignment:.leading)
-        .background(alignment:.bottomTrailing) {
-            if !size.isAccessibilitySize {
-                CourseTicketDrawing().frame(width:107,height:108)
-                    .offset(x:9,y:9).opacity(0.18)
-            }
-        }
-        .clipped()
-        .background(tint)
+        .padding(.horizontal,2)
     }
 
     @ViewBuilder private var dateLabels: some View {
-        Text("第 \(lesson.week) 周").font(.subheadline.bold()).monospacedDigit()
-            .padding(.horizontal,9).padding(.vertical,4)
-            .background(.white.opacity(0.14),in:RoundedRectangle(cornerRadius:7,style:.continuous))
-        Text(when).font(.subheadline.weight(.medium)).fixedSize(horizontal:false,vertical:true)
+        HStack(spacing:6) {
+            Circle().fill(courseEdge).frame(width:9,height:9).accessibilityHidden(true)
+            Text("第 \(lesson.week) 周").font(.subheadline.weight(.semibold))
+                .monospacedDigit().foregroundStyle(UniColor.inkSoft)
+        }
+        Text(when).font(.subheadline).foregroundStyle(UniColor.secondary)
+            .fixedSize(horizontal:false,vertical:true)
     }
 
     @ViewBuilder private var times: some View {
-        Text(lesson.clock).font(.system(.title2,design:.rounded,weight:.semibold)).monospacedDigit()
-        Text(periods).font(.subheadline.weight(.medium))
+        Text(lesson.clock).font(.system(.title2,design:.rounded,weight:.semibold))
+            .monospacedDigit().foregroundStyle(UniColor.link)
+        Text(periods).font(.subheadline.weight(.medium)).foregroundStyle(UniColor.secondary)
     }
 
-    private var fieldLayout: AnyLayout {
-        size >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:17))
-                         : AnyLayout(HStackLayout(alignment:.top,spacing:17))
+    private var details: some View {
+        VStack(alignment:.leading,spacing:0) {
+            if !item.place.isEmpty {
+                field("上课地点",value:item.place,symbol:"mappin.and.ellipse")
+                rule
+            }
+            if !item.teacher.isEmpty {
+                field("授课老师",value:item.teacher,symbol:"person")
+                rule
+            }
+            field("上课周次",value:item.weekLabel,symbol:"calendar")
+            rule
+            field("课前提醒",value:AgendaTiming.label(item.lead),symbol:item.lead < 0 ? "bell.slash" : "bell")
+        }
+        .padding(.horizontal,15).padding(.vertical,3)
+        .background(UniColor.paper, in:RoundedRectangle(cornerRadius:UniRadius.tile,style:.continuous))
+    }
+
+    private var rule: some View {
+        Rectangle().fill(UniColor.mist).frame(height:0.7)
+            .padding(.leading,size.isAccessibilitySize ? 0 : 30).accessibilityHidden(true)
     }
 
     private func field(_ label: String, value: String, symbol: String) -> some View {
-        VStack(alignment:.leading,spacing:6) {
-            Label(label,systemImage:symbol).font(.footnote.weight(.medium)).foregroundStyle(UniColor.secondary)
-            Text(verbatim:value).font(.body.weight(.semibold)).foregroundStyle(UniColor.ink)
-                .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+        let title = Label {
+            Text(label).font(.subheadline)
+        } icon: {
+            Image(systemName:symbol).font(.body).frame(width:20)
+        }.foregroundStyle(UniColor.secondary)
+        let content = Text(verbatim:value).font(.body.weight(.medium)).foregroundStyle(UniColor.ink)
+            .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+        return ViewThatFits(in:.horizontal) {
+            HStack(alignment:.firstTextBaseline,spacing:10) {
+                title.fixedSize()
+                Spacer(minLength:0)
+                content.fixedSize(horizontal:true,vertical:true)
+            }
+            VStack(alignment:.leading,spacing:6) {
+                title
+                content.padding(.leading,size.isAccessibilitySize ? 0 : 30)
+            }
         }
-        .frame(maxWidth:.infinity,alignment:.leading)
+        .frame(maxWidth:.infinity,minHeight:48,alignment:.leading)
+        .padding(.vertical,size >= .xxLarge || value.count > 12 ? 8 : 1)
     }
 
-    private var perforation: some View {
-        Canvas { context, bounds in
-            let middle = bounds.height/2
-            var seam = Path()
-            seam.move(to:CGPoint(x:17,y:middle))
-            seam.addLine(to:CGPoint(x:bounds.width-17,y:middle))
-            context.stroke(seam,with:.color(UniColor.tertiary.opacity(0.35)),
-                           style:StrokeStyle(lineWidth:0.85,dash:[4,4]))
-            for x in [CGFloat.zero,bounds.width] {
-                context.fill(Path(ellipseIn:CGRect(x:x-8,y:middle-8,width:16,height:16)),with:.color(UniColor.paper))
-            }
-        }.frame(height:18).accessibilityHidden(true)
+    private var notes: some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("备注").font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.secondary)
+                .accessibilityAddTraits(.isHeader)
+            Text(verbatim:item.notes).font(.body).lineSpacing(5).foregroundStyle(UniColor.inkSoft)
+                .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+        }
+        .padding(.horizontal,2)
     }
 
     private var actions: some View {
-        VStack(alignment:.leading,spacing:12) {
+        VStack(alignment:.leading,spacing:0) {
             adjustment(single:true)
-            Divider()
+            rule
             adjustment(single:false)
-        }.padding(.horizontal,5)
+        }
+        .padding(.horizontal,15).padding(.vertical,4)
+        .background(UniColor.paper,in:RoundedRectangle(cornerRadius:UniRadius.tile,style:.continuous))
     }
 
     private func adjustment(single: Bool) -> some View {
         let name = single ? "调到其他时间或教室" : "编辑课程与周次"
-        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4))
-                                     : AnyLayout(HStackLayout(spacing:14))
+        let stacked = size >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:1))
+                             : AnyLayout(HStackLayout(spacing:10))
         return layout {
             Button { select(single ? .move : .modify) } label: {
-                VStack(alignment:.leading,spacing:7) {
-                    Text(single ? "仅这一次" : "整门课").font(.footnote).foregroundStyle(UniColor.secondary)
-                    HStack(spacing:8) {
+                HStack(alignment:.center,spacing:10) {
+                    if !size.isAccessibilitySize {
                         Image(systemName:single ? "arrow.triangle.2.circlepath" : "square.and.pencil")
-                        Text(name).fixedSize(horizontal:false,vertical:true)
-                    }.font(.body.weight(.semibold)).foregroundStyle(labelInk)
+                            .font(.body).foregroundStyle(UniColor.link).frame(width:20)
+                    }
+                    VStack(alignment:.leading,spacing:5) {
+                        Text(single ? "仅这一次" : "整门课").font(.caption).foregroundStyle(UniColor.secondary)
+                        Text(name).font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.link)
+                            .fixedSize(horizontal:false,vertical:true)
+                    }
                 }
+                .multilineTextAlignment(.leading)
                 .frame(maxWidth:.infinity,minHeight:54,alignment:.leading).contentShape(Rectangle())
             }
             .buttonStyle(TactileButton(scale:0.98))
@@ -169,39 +169,14 @@ struct CourseInfo: View {
             .accessibilityIdentifier(single ? "course.info.move" : "course.info.edit")
             Button(role:.destructive) { select(single ? .drop : .remove) } label: {
                 Text(single ? "停课一次" : "全部删除")
-                    .font(.subheadline.weight(.medium)).foregroundStyle(UniColor.danger)
+                    .font(.footnote.weight(.medium)).foregroundStyle(UniColor.danger)
                     .padding(.horizontal,4).frame(minHeight:44).contentShape(Rectangle())
             }
             .buttonStyle(TactileButton())
-            .fixedSize(horizontal:!size.isAccessibilitySize,vertical:true)
+            .fixedSize(horizontal:!stacked,vertical:true)
+            .accessibilityIdentifier(single ? "course.info.drop" : "course.info.remove")
         }
-    }
-}
-
-/// A faint line drawing of a stack of books on the edge of the course ticket.
-private struct CourseTicketDrawing: View {
-    var body: some View {
-        Canvas { context, bounds in
-            context.scaleBy(x:bounds.width/110,y:bounds.height/110)
-            let pen = StrokeStyle(lineWidth:1.8,lineCap:.round,lineJoin:.round)
-            func line(_ points: [CGPoint]) {
-                var path = Path()
-                path.addLines(points)
-                context.stroke(path,with:.color(.white),style:pen)
-            }
-            line([.init(x:10,y:48),.init(x:52,y:34),.init(x:95,y:48),.init(x:53,y:64),.init(x:10,y:48)])
-            line([.init(x:12,y:48),.init(x:12,y:61),.init(x:53,y:78),.init(x:95,y:62),.init(x:95,y:48)])
-            line([.init(x:53,y:64),.init(x:53,y:78)])
-            line([.init(x:61,y:68),.init(x:88,y:58)])
-            line([.init(x:28,y:68),.init(x:9,y:75),.init(x:53,y:93),.init(x:102,y:74),.init(x:80,y:68)])
-            line([.init(x:9,y:75),.init(x:9,y:87),.init(x:53,y:105),.init(x:102,y:86),.init(x:102,y:74)])
-            line([.init(x:73,y:83),.init(x:73,y:99),.init(x:78,y:94),.init(x:83,y:95),.init(x:83,y:81)])
-            line([.init(x:37,y:47),.init(x:52,y:42),.init(x:69,y:48),.init(x:53,y:54),.init(x:37,y:47)])
-            line([.init(x:26,y:16),.init(x:27,y:28)])
-            line([.init(x:19,y:23),.init(x:34,y:21)])
-            line([.init(x:73,y:11),.init(x:75,y:24)])
-            line([.init(x:66,y:19),.init(x:82,y:16)])
-        }.accessibilityHidden(true)
+        .padding(.vertical,8)
     }
 }
 
@@ -271,17 +246,45 @@ struct CourseEditor: View {
         })
     }
 
+    private var courseFields: some View {
+        Section {
+            HStack(alignment:.firstTextBaseline,spacing:10) {
+                Circle().fill(look.tones[value.color].edge(scheme)).frame(width:10,height:10)
+                    .accessibilityHidden(true)
+                TextField("课程名",text:$value.name,axis:.vertical).lineLimit(1...4)
+                    .font(.title3.weight(.semibold)).foregroundStyle(UniColor.ink)
+                    .accessibilityIdentifier("course.editor.name")
+            }
+            courseField("地点") {
+                TextField("教室或地点",text:$value.place,axis:.vertical).lineLimit(1...3)
+                    .accessibilityIdentifier("course.editor.place")
+            }
+            courseField("教师") {
+                TextField("老师（选填）",text:$value.teacher)
+                    .accessibilityIdentifier("course.editor.teacher")
+            }
+            courseField("备注") {
+                TextField("备注（选填）",text:$value.notes,axis:.vertical).lineLimit(2...6)
+                    .accessibilityIdentifier("course.editor.notes")
+            }
+        }
+    }
+
+    private func courseField<Content: View>(_ title:String, @ViewBuilder content: () -> Content) -> some View {
+        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:6))
+                                         : AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:18))
+        return layout {
+            Text(title).font(.subheadline).foregroundStyle(UniColor.secondary)
+                .fixedSize(horizontal:true,vertical:true).accessibilityHidden(true)
+            content().foregroundStyle(UniColor.ink)
+        }
+    }
+
     var body: some View {
         let validation = issue
         NavigationStack {
             UniEditor {
-                Section {
-                    TextField("课程名",text:$value.name,axis:.vertical).lineLimit(1...4)
-                        .accessibilityIdentifier("course.editor.name")
-                    TextField("教室或地点",text:$value.place,axis:.vertical).lineLimit(1...3)
-                    TextField("老师（选填）",text:$value.teacher)
-                    TextField("备注（选填）",text:$value.notes,axis:.vertical).lineLimit(2...6)
-                }
+                courseFields
                 Section {
                     UniSelectionField("星期", selection: $value.day, weekdayOptions)
                     UniSelectionField("开始", selection: periodSelection, startOptions)
@@ -290,6 +293,8 @@ struct CourseEditor: View {
                     UniSelectionField("课前提醒", selection: $value.lead,
                                       AgendaAlertPicker.choices(at: last, selected: value.lead), inline: true,
                                       isEnabled: { $0 == -1 || AgendaTiming.valid(at: last, lead: $0) })
+                } header: {
+                    Text("上课时间")
                 } footer: {
                     if value.lead >= 0 {
                         Text("提醒按当前学期排入本机通知，优先最近 48 次。打开应用时更新。")
@@ -403,7 +408,7 @@ struct CourseEditor: View {
                         } label: {
                             Text(item).font(.footnote.weight(.medium))
                                 .frame(maxWidth:.infinity,minHeight:44)
-                                .background(UniColor.link.opacity(0.09),in:shape)
+                                .background(UniColor.paper,in:shape)
                                 .contentShape(shape)
                         }.buttonStyle(TactileButton(scale:0.96)).foregroundStyle(UniColor.link)
                     }
@@ -420,11 +425,14 @@ struct CourseEditor: View {
                         Text("\(n)").monospacedDigit().lineLimit(1).fontWeight(selected ? .semibold : .regular)
                             .padding(.vertical,9)
                             .frame(maxWidth:.infinity,minHeight:44)
-                            .foregroundStyle(selected ? Color.white : .primary)
-                            .background(selected ? UniColor.actionFill : Color(uiColor:.secondarySystemFill), in:shape)
+                            .foregroundStyle(selected ? UniColor.link : UniColor.secondary)
+                            .background(selected ? UniColor.link.opacity(0.095) : UniColor.paper, in:shape)
+                            .overlay {
+                                if selected { shape.strokeBorder(UniColor.link.opacity(0.32),lineWidth:1) }
+                            }
                             .overlay(alignment:.bottom) {
                                 if n == current {
-                                    Capsule().fill(selected ? Color.white : UniColor.link)
+                                    Capsule().fill(UniColor.link)
                                         .frame(width:13,height:3).padding(.bottom,4)
                                         .accessibilityHidden(true)
                                 }
@@ -494,7 +502,9 @@ struct CourseList: View {
                                 Button { editing = .init(course:row,original:row.id,week:nil) } label: {
                                     CourseRow(course:row, caption:"\(row.first)-\(row.last) 节  " + row.weekLabel, look:look)
                                 }
-                                .buttonStyle(.plain).swipeActions(allowsFullSwipe:false) {
+                                .buttonStyle(TactileButton(scale:0.985))
+                                .accessibilityIdentifier("course.catalog.item.\(row.id)")
+                                .swipeActions(allowsFullSwipe:false) {
                                     Button("删除",role:.destructive) { removing = row }
                                 }
                             }

@@ -40,7 +40,9 @@ struct ChannelTopicRow: View {
                 }
             }
             if compact {
-                Button(action: open) { wording.contentShape(Rectangle()) }.buttonStyle(.plain)
+                Button(action: open) { wording.contentShape(Rectangle()) }
+                    .buttonStyle(TactileButton(scale: 0.991))
+                    .accessibilityIdentifier("circle.topic.\(topic.id)")
             } else { wording.textSelection(.enabled) }
             AuthorSignature(labels: topic.labels ?? [], compact: compact)
             if !pictures.isEmpty { grid }
@@ -85,7 +87,8 @@ struct ChannelTopicRow: View {
             }.buttonStyle(TactileButton()).accessibilityLabel("兴趣圈 " + streamName)
                 .accessibilityHint("查看圈子和共享文件")
         } else if isRoot, let name = topic.sectionName {
-            Label("频道 · " + name,systemImage:"bubble.left.and.bubble.right").font(.caption).foregroundStyle(accent)
+            Label(name, systemImage: "number").font(.caption.weight(.medium)).foregroundStyle(accent)
+                .accessibilityLabel("频道 · " + name)
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
         }
     }
@@ -112,6 +115,8 @@ struct ChannelTopicRow: View {
                     // outside the profile button so its label cannot hide the marks.
                     if streamName != nil, visible {
                         StudentMarks(uid: person.uid, level: true).layoutPriority(1)
+                    } else if isRoot, visible, group?.joined == true {
+                        StudentMarks(uid: person.uid, level: true, inlineRole: true)
                     }
                 }
                 if isRoot {
@@ -214,7 +219,7 @@ struct ChannelTopicRow: View {
                                 Text("+\(count - shown)").foregroundStyle(.white).font(.headline)
                             }
                         }.clipShape(RoundedRectangle(cornerRadius: 11))
-                }.buttonStyle(.plain).accessibilityLabel("图片 \(n + 1)，共 \(count) 张")
+                }.buttonStyle(TactileButton(scale: 0.988)).accessibilityLabel("图片 \(n + 1)，共 \(count) 张")
             }
         }
     }
@@ -290,6 +295,7 @@ struct ChannelTopicRow: View {
                         .foregroundStyle(star.on ? UniColor.link : UniColor.secondary)
                         .frame(width:44,height:44)
                 }.accessibilityLabel(star.on ? "取消收藏话题" : "收藏话题")
+                    .accessibilityIdentifier("circle.topic.save.\(topic.id)")
             }
             Spacer(minLength: 1)
             if canWrite {
@@ -300,7 +306,7 @@ struct ChannelTopicRow: View {
                     }.frame(minWidth: 44, minHeight: 44)
                 }.disabled(busy).accessibilityLabel("私信作者")
             }
-        }.buttonStyle(.plain).font(.footnote).foregroundStyle(UniColor.secondary).lineLimit(1)
+        }.buttonStyle(TactileButton()).font(.footnote).foregroundStyle(UniColor.secondary).lineLimit(1)
         .animation(still ? nil : UniMotion.feedback,value:heart.on)
         .animation(still ? nil : UniMotion.feedback,value:star.on)
     }

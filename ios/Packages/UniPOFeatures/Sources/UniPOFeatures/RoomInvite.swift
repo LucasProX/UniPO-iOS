@@ -110,12 +110,23 @@ struct RoomAnnouncement: View {
                 UniDirectory(.management) {
                     if let notice = info.notice {
                         Section {
-                            VStack(alignment:.leading,spacing:18) {
-                                Label(notice.author + " · " + MessageTimeline.label(notice.publishedAt),systemImage:"megaphone")
-                                    .font(.footnote.weight(.medium)).foregroundStyle(UniColor.link)
-                                Text(verbatim:notice.content).lineSpacing(5).textSelection(.enabled)
+                            VStack(alignment:.leading,spacing:20) {
+                                HStack(spacing:12) {
+                                    RoomIcon(theme:info.room.theme,size:46,avatarURL:info.room.avatarUrl)
+                                    VStack(alignment:.leading,spacing:5) {
+                                        Text(verbatim:info.room.title).font(.headline).foregroundStyle(UniColor.ink)
+                                        Text(notice.author + " 发布 · " + MessageTimeline.label(notice.publishedAt))
+                                            .font(.footnote).foregroundStyle(UniColor.secondary)
+                                    }
+                                }.accessibilityElement(children:.combine)
+                                Text(verbatim:notice.content).font(.body).foregroundStyle(UniColor.inkSoft)
+                                    .lineSpacing(7).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+                                    .frame(maxWidth:.infinity,alignment:.leading)
+                                    .accessibilityIdentifier("group.notice.content")
+                                Divider()
                                 if notice.acknowledged {
-                                    Label("我已确认",systemImage:"checkmark.circle.fill").font(.subheadline).foregroundStyle(.secondary)
+                                    Label("我已确认",systemImage:"checkmark.circle.fill")
+                                        .font(.subheadline.weight(.medium)).foregroundStyle(UniColor.link)
                                 } else {
                                     Button("我知道了") {
                                         action.run(auth) {
@@ -123,8 +134,9 @@ struct RoomAnnouncement: View {
                                             await timeline.load()
                                         }
                                     }.buttonStyle(UniPrimaryButtonStyle())
+                                        .accessibilityIdentifier("group.notice.acknowledge")
                                 }
-                            }.padding(.vertical,8)
+                            }.padding(.vertical,10)
                         } footer: { Text("手动确认后，群主和管理员可在回执名单中看到你的确认状态。") }
                         if info.canManage {
                             Section("确认情况") {

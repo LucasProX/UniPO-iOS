@@ -109,7 +109,7 @@ public struct RootView: View {
     // Older profiles can omit the onboarding field. AuthStore requires onboarding only for false.
     private var profileReady: Bool { auth.isAuthenticated && auth.profile?.onboardingCompleted != false }
 
-    // Keep the system bar inside the navigation root. Pushes and cancelled
+    // Legacy runtimes keep a bar inside the navigation root. Pushes and cancelled
     // edge pops then carry the same UITabBar as the rest of that root. No
     // bottom padding, glass overlay or gesture competes with the system bar.
     private func withDock<Content: View>(@ViewBuilder content: () -> Content) -> some View {
@@ -329,30 +329,116 @@ public struct RootView: View {
             }
     }
 
+    @ViewBuilder private var rootTabs: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            systemTabs
+        } else {
+            legacyTabs
+        }
+        #else
+        legacyTabs
+        #endif
+    }
+
+    #if compiler(>=6.2)
+    // Keep one visible system tab bar for the whole session. The system draws
+    // the glass, moves the selection, tracks swipes and adapts to accessibility.
+    // Publishing is an action. Its value is never persisted as a reading tab.
+    @available(iOS 26.0, *)
+    private var systemTabs: some View {
+        TabView(selection: systemSelection) {
+            Tab("校园", systemImage: "house", value: AppTab.home.rawValue) {
+                systemPage { HomeView(systemUnread: systemUnread) }
+                    .environment(\.campusFeedVisible, contentVisible && tab == .home)
+                    .environment(\.campusContentVisible, contentVisible && tab == .home)
+            }
+            Tab("探索", systemImage: "safari", value: AppTab.explore.rawValue) {
+                systemPage { ExploreView() }
+                    .environment(\.campusContentVisible, contentVisible && tab == .explore)
+            }
+            Tab("发布", systemImage: "plus.circle", value: Self.composeAction) {
+                Color.clear.accessibilityHidden(true)
+            }
+            Tab("消息", systemImage: "bubble.left.and.bubble.right", value: AppTab.messages.rawValue) {
+                inbox(conversationLaunch)
+                    .id("\(inboxKey):\(conversationLaunch)")
+                    .environment(\.campusContentVisible, contentVisible && tab == .messages)
+                    .toolbar(threadOpen ? .hidden : .automatic, for: .tabBar)
+            }
+            .badge(messageBadge)
+            Tab("我的", systemImage: "person", value: AppTab.profile.rawValue) {
+                systemPage { ProfileView() }.id(identityKey)
+                    .environment(\.campusContentVisible, contentVisible && tab == .profile)
+            }
+        }
+        .tabViewStyle(.tabBarOnly)
+        .tabBarMinimizeBehavior(.never)
+        .tint(UniColor.link)
+    }
+
+    private static let composeAction = -1
+    private var messageBadge: Text? {
+        guard profileReady, unreadCount > 0 else { return nil }
+        return Text(verbatim: unreadCount > 99 ? "99+" : String(unreadCount))
+    }
+
+    private var systemSelection: Binding<Int> {
+        Binding(get: { tab.rawValue }, set: { value in
+            if value == Self.composeAction {
+                requestDockAction(nil)
+                return
+            }
+            guard let target = AppTab(rawValue: value) else { return }
+            if !profileReady && (target == .profile || target == .messages) {
+                requestDockAction(target)
+                return
+            }
+            claimExplicitNavigation()
+            if tab == target {
+                NotificationCenter.default.post(name: .campusRepeatTab, object: target.rawValue)
+            } else {
+                tab = target
+            }
+        })
+    }
+
+    private func systemPage<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        NavigationStack {
+            content()
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.hidden, for: .navigationBar)
+        }
+    }
+    #endif
+
+    // iOS 17 and 18 keep the UIKit fallback so authenticated tabs and the
+    // middle action can also be intercepted on the older toolchain.
+    private var legacyTabs: some View {
+        TabView(selection:$tab) {
+            tabRoot { HomeView(systemUnread:systemUnread) }
+                .environment(\.campusFeedVisible, contentVisible && tab == .home)
+                .environment(\.campusContentVisible, contentVisible && tab == .home)
+                .tag(AppTab.home).toolbar(.hidden,for:.tabBar)
+            tabRoot { ExploreView() }
+                .environment(\.campusContentVisible, contentVisible && tab == .explore)
+                .tag(AppTab.explore).toolbar(.hidden,for:.tabBar)
+            withDock { inbox(conversationLaunch) }
+                .id("\(inboxKey):\(conversationLaunch)")
+                .environment(\.campusContentVisible, contentVisible && tab == .messages)
+                .tag(AppTab.messages).toolbar(.hidden,for:.tabBar)
+            tabRoot { ProfileView() }.id(identityKey)
+                .environment(\.campusContentVisible, contentVisible && tab == .profile)
+                .tag(AppTab.profile).toolbar(.hidden,for:.tabBar)
+        }
+    }
+
     private var campusPages: some View {
         VStack(spacing:0) {
             if (showRecoveryProgress && auth.isRestoring) || auth.recoveryError != nil {
                 sessionRecoveryNotice.transition(still ? .identity : .opacity)
             }
-            // TabView owns four independent page histories. Its implicit bar
-            // stays hidden because the root UITabBar has a fifth action and
-            // must veto gated tabs before mounting any private page.
-            TabView(selection:$tab) {
-                tabRoot { HomeView(systemUnread:systemUnread) }
-                    .environment(\.campusFeedVisible, contentVisible && tab == .home)
-                    .environment(\.campusContentVisible, contentVisible && tab == .home)
-                    .tag(AppTab.home).toolbar(.hidden,for:.tabBar)
-                tabRoot { ExploreView() }
-                    .environment(\.campusContentVisible, contentVisible && tab == .explore)
-                    .tag(AppTab.explore).toolbar(.hidden,for:.tabBar)
-                withDock { inbox(conversationLaunch) }
-                    .id("\(inboxKey):\(conversationLaunch)")
-                    .environment(\.campusContentVisible, contentVisible && tab == .messages)
-                    .tag(AppTab.messages).toolbar(.hidden,for:.tabBar)
-                tabRoot { ProfileView() }.id(identityKey)
-                    .environment(\.campusContentVisible, contentVisible && tab == .profile)
-                    .tag(AppTab.profile).toolbar(.hidden,for:.tabBar)
-            }
+            rootTabs
             .id(accountGeneration)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
         }

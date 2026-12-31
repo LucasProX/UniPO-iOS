@@ -172,7 +172,9 @@ struct CampusGroupChat: View {
                     }
                     UniTopGroup(placement: .primaryAction) {
                         Button("搜索群消息", systemImage: "magnifyingglass") { finding = true }
+                            .accessibilityIdentifier("group.search.open")
                         Button("群资料", systemImage: "ellipsis") { details = true }
+                            .accessibilityIdentifier("group.info.open")
                     }
                 }
             }

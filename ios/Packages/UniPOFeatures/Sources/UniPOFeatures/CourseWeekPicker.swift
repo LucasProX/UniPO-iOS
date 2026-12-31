@@ -84,36 +84,48 @@ struct CourseWeekPicker: View {
                     UniTopItem(placement:.confirmationAction) { Button("本周") { select(current.id) } }
                 }
             }
-        }.tint(UniColor.jade)
+        }.tint(UniColor.link)
     }
 
     private func heading(_ range: CourseWeekRange) -> some View {
-        VStack(alignment:.leading,spacing:7) {
-            Text(term.name).font(.title3.bold()).foregroundStyle(UniColor.ink).accessibilityAddTraits(.isHeader)
-            Text("第 \(week) 周 · \(range.spoken)").font(.subheadline).foregroundStyle(UniColor.secondary)
-            semesterProgress.padding(.top,7)
+        VStack(alignment:.leading,spacing:8) {
+            Text(term.name).font(.headline).foregroundStyle(UniColor.ink).accessibilityAddTraits(.isHeader)
+            ViewThatFits(in:.horizontal) {
+                HStack(alignment:.firstTextBaseline,spacing:9) {
+                    selectedDates(range)
+                }.fixedSize(horizontal:true,vertical:true)
+                VStack(alignment:.leading,spacing:5) { selectedDates(range) }
+            }
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel("第 \(week) 周 · \(range.spoken)")
+            semesterProgress.padding(.top,3)
         }
         .fixedSize(horizontal:false,vertical:true)
         .frame(maxWidth:.infinity,alignment:.leading)
-        .padding(.horizontal,20).padding(.top,12).padding(.bottom,18)
+        .padding(.horizontal,18).padding(.top,12).padding(.bottom,15)
+    }
+
+    @ViewBuilder private func selectedDates(_ range: CourseWeekRange) -> some View {
+        Text("第 \(week) 周").font(.title3.weight(.bold)).foregroundStyle(UniColor.link)
+        Text(range.first + " – " + range.last).font(.subheadline)
+            .foregroundStyle(UniColor.secondary).monospacedDigit()
     }
 
     private var semesterProgress: some View {
         let current = term.week(now)
+        let progress = CGFloat(max(0,min(current,term.length))) / CGFloat(max(1,term.length))
         let label = term.outsideTermLabel(now) ?? "本周 \(current) / \(term.length)"
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8))
                                              : AnyLayout(HStackLayout(spacing:12))
         return layout {
-            HStack(spacing:3) {
-                ForEach(0..<max(0,term.length),id:\.self) { index in
-                    let number = index+1
-                    Capsule()
-                        .fill(number == current ? UniColor.jade : number < current ? UniColor.jade.opacity(0.48) : UniColor.mist)
-                        .frame(maxWidth:.infinity).frame(height:number == current ? 9 : 5)
-                }
-            }.accessibilityHidden(true)
-            Text(label).font(.footnote.weight(.semibold)).monospacedDigit()
-                .foregroundStyle(UniColor.jade).fixedSize(horizontal:false,vertical:true)
+            GeometryReader { proxy in
+                Capsule().fill(UniColor.mist)
+                    .overlay(alignment:.leading) {
+                        Capsule().fill(UniColor.link.opacity(0.75)).frame(width:proxy.size.width * progress)
+                    }
+            }.frame(height:4).accessibilityHidden(true)
+            Text(label).font(.caption.weight(.medium)).monospacedDigit()
+                .foregroundStyle(UniColor.secondary).fixedSize(horizontal:false,vertical:true)
                 .layoutPriority(1)
         }
         .accessibilityElement(children:.ignore)
@@ -129,9 +141,9 @@ struct CourseWeekPicker: View {
             }
             Text("课次").frame(width:44)
         }
-        .font(.footnote.weight(.medium)).foregroundStyle(UniColor.secondary)
-        .padding(.horizontal,12).padding(.vertical,9)
-        .background(UniColor.paper.opacity(0.76))
+        .font(.caption.weight(.medium)).foregroundStyle(UniColor.secondary)
+        .padding(.horizontal,14).padding(.vertical,10)
+        .background(UniColor.paper)
         .accessibilityHidden(true)
     }
 
@@ -143,21 +155,17 @@ struct CourseWeekPicker: View {
                 if calendar { dates(entry) }
                 else { rangeRow(entry) }
             }
-            .padding(.horizontal,5)
-            .frame(maxWidth:.infinity,minHeight:52)
-            .background(selected ? UniColor.jade.opacity(0.11) : Color.clear,in:shape)
-            .overlay(alignment:.leading) {
-                if selected {
-                    Capsule().fill(UniColor.jade).frame(width:3,height:24).padding(.leading,2)
-                }
-            }
+            .padding(.horizontal,6)
+            .frame(maxWidth:.infinity,minHeight:54)
+            .background(selected ? UniColor.link.opacity(0.10) : Color.clear,in:shape)
             .contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale:0.985))
-        .padding(.horizontal,7)
+        .padding(.horizontal,8)
         .overlay(alignment:.bottom) {
             if !selected {
-                Rectangle().fill(UniColor.mist.opacity(0.7)).frame(height:0.5).padding(.horizontal,20)
+                Rectangle().fill(UniColor.mist.opacity(0.7)).frame(height:0.5)
+                    .padding(.leading,calendar ? 66 : 20).padding(.trailing,18)
                     .allowsHitTesting(false)
             }
         }
@@ -171,29 +179,35 @@ struct CourseWeekPicker: View {
         let selected = entry.choice.selected
         return HStack(spacing:0) {
             VStack(spacing:2) {
-                Text(String(entry.id)).font(.system(.headline,design:.rounded,weight:.bold))
-                    .foregroundStyle(selected ? UniColor.jade : UniColor.ink)
-                Text(entry.choice.start).font(.caption2.weight(.medium)).foregroundStyle(UniColor.secondary)
+                HStack(spacing:2) {
+                    if selected {
+                        Image(systemName:"checkmark").font(.caption2.bold()).accessibilityHidden(true)
+                    }
+                    Text(String(entry.id)).font(.system(.subheadline,design:.rounded,weight:.bold))
+                }
+                .foregroundStyle(selected ? UniColor.link : UniColor.ink)
+                Text(entry.choice.start).font(.caption2).lineLimit(1).minimumScaleFactor(0.82)
+                    .foregroundStyle(UniColor.tertiary)
             }
             .frame(width:51)
             ForEach(entry.days) { day in calendarDay(day) }
             Text(entry.count == 0 ? "无课" : String(entry.count))
                 .font(entry.count == 0 ? .caption : .subheadline.weight(.semibold))
-                .foregroundStyle(entry.count == 0 ? UniColor.tertiary : selected ? UniColor.jade : UniColor.secondary)
-                .frame(width:44)
+                .foregroundStyle(entry.count == 0 ? UniColor.tertiary : selected ? UniColor.link : UniColor.secondary)
+                .lineLimit(1).minimumScaleFactor(0.75).frame(width:44)
         }
         .monospacedDigit().padding(.vertical,7)
     }
 
     private func calendarDay(_ day: Day) -> some View {
-        let startsMonth = day.number == 1 && day.id != 1 && !day.today
+        let startsMonth = day.number == 1 && day.id != 1
         let date = startsMonth ? "\(day.month)/1" : String(day.number)
         return Text(date)
-            .font(startsMonth ? .caption.weight(.medium) : .subheadline.weight(day.scheduled || day.today ? .semibold : .regular))
+            .font(startsMonth ? .caption2.weight(.semibold) : .subheadline.weight(day.scheduled || day.today ? .medium : .regular))
             .foregroundStyle(day.today ? Color.white : day.scheduled ? UniColor.ink : UniColor.tertiary)
             .lineLimit(1).minimumScaleFactor(0.88)
             .frame(minWidth:28,minHeight:28)
-            .background(day.today ? UniColor.jadeFill : Color.clear,in:Circle())
+            .background(day.today ? UniColor.actionFill : Color.clear,in:Capsule())
             .frame(maxWidth:.infinity)
     }
 
@@ -224,10 +238,10 @@ struct CourseWeekPicker: View {
         HStack(spacing:8) {
             Text("第 \(entry.id) 周").font(.headline)
             if entry.choice.current {
-                Text("本周").font(.footnote.weight(.semibold)).foregroundStyle(UniColor.jade)
+                Text("本周").font(.footnote.weight(.semibold)).foregroundStyle(UniColor.link)
             }
             if entry.choice.selected {
-                Image(systemName:"checkmark").font(.footnote.bold()).foregroundStyle(UniColor.jade)
+                Image(systemName:"checkmark").font(.footnote.bold()).foregroundStyle(UniColor.link)
             }
         }
     }

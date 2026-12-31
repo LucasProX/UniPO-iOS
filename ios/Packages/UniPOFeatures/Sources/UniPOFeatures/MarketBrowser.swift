@@ -40,7 +40,7 @@ struct MarketBrowser: View {
     private var maySave: Bool { available && terms.valid && settled == key && page.error == nil }
     private var board: MarketWatchBoard? { watches.board(for:auth.authenticationRevision) }
     private var existing: MarketWatch? { board?.items.first { terms.sameWatch(as:$0.criteria) } }
-    private var wide: Bool { page.rows.count == 1 && page.cursor == nil }
+    private var wide: Bool { (page.rows.count == 1 && page.cursor == nil) || size >= .xxLarge }
     private func reset() {
         text = ""; category = "全部"; cap = ""; sort = "new"; condition = ""
     }
@@ -62,16 +62,16 @@ struct MarketBrowser: View {
                 CommunitySearchField(query: $text, placeholder: "搜索教材、耳机、自行车")
                 Button { showFilters = true } label: {
                     Image(systemName: filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
-                        .font(.title3).foregroundStyle(filtered ? ExchangeColor.coral : UniColor.ink)
-                        .frame(width: 37, height: 44)
-                }.accessibilityLabel("筛选与排序")
+                        .font(.title3).foregroundStyle(filtered ? UniColor.link : UniColor.ink)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.buttonStyle(TactileButton()).accessibilityLabel("筛选与排序")
             }.padding(.horizontal, 14)
-            StripPicker(labels: ["全部"] + MarketItem.categories, selected: category, tint: ExchangeColor.coral) { category = $0 }
+            StripPicker(labels: ["全部"] + MarketItem.categories, selected: category, tint: UniColor.link, textOnly: true) { category = $0 }
             if filtered || maySave && !page.rows.isEmpty { summary }
             ScrollView {
                 LazyVStack(spacing: 0) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                              count: wide || size.isAccessibilitySize ? 1 : 2),
+                                              count: wide ? 1 : 2),
                               alignment: .leading, spacing: 21) {
                         ForEach(page.rows) { item in
                             ZStack(alignment: .topTrailing) {
@@ -80,7 +80,8 @@ struct MarketBrowser: View {
                                     Button { selectedFavorite = item.id } label: {
                                         ProductTile(item:item,wide:wide)
                                             .listingSource(id:item.id, space:flight, reduce:reduced)
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(TactileButton(scale: 0.987))
+                                    .accessibilityIdentifier("market.saved.\(item.id)")
                                 } else {
                                     NavigationLink {
                                         MarketProduct(id: item.id, initial: item)
@@ -88,7 +89,7 @@ struct MarketBrowser: View {
                                     } label: {
                                         ProductTile(item:item,wide:wide)
                                             .listingSource(id:item.id, space:flight, reduce:reduced)
-                                    }.buttonStyle(.plain)
+                                    }.buttonStyle(TactileButton(scale: 0.987))
                                     .accessibilityIdentifier("market.listing.\(item.id)")
                                 }
                                 if !item.mine && (item.active || item.favorite) {
@@ -96,7 +97,7 @@ struct MarketBrowser: View {
                                 }
                             }
                         }
-                    }.padding(.horizontal, 14).padding(.top, 8)
+                    }.padding(.horizontal, 15).padding(.top, 10)
                     if maySave && page.fetched && !page.loading && page.rows.isEmpty {
                         noMatches
                     } else {
@@ -128,9 +129,9 @@ struct MarketBrowser: View {
                     }.accessibilityLabel("找物提醒").accessibilityValue((board?.changes ?? 0) > 0 ? "有更新" : "")
                     NavigationLink { ExchangeHub() } label: {
                         Image(systemName: "shippingbox").foregroundStyle(UniColor.ink)
-                    }.accessibilityLabel("我的闲置")
+                    }.accessibilityLabel("我的闲置").accessibilityIdentifier("market.mine")
                     Button { compose = true } label: {
-                        Text("发布").font(.subheadline.bold()).foregroundStyle(ExchangeColor.coral)
+                        Text("发布").font(.subheadline.bold()).foregroundStyle(UniColor.link)
                     }
                 }
             }
@@ -217,56 +218,134 @@ struct MarketBrowser: View {
     }
 }
 
+/// A price is read as one value, even when the currency sign sits on its own baseline.
+struct ListingPrice: View {
+    let item: MarketItem
+    var detail = false
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .lastTextBaseline, spacing: detail ? 10 : 6) {
+                current
+                original
+            }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 3) {
+                current.minimumScaleFactor(0.65)
+                original
+            }
+        }
+    }
+
+    private var current: some View {
+        HStack(alignment: .lastTextBaseline, spacing: 1) {
+            if item.priceCents > 0 {
+                Text("¥").uniFont(detail ? 20 : 14, weight: .semibold)
+                Text(CampusMoney.amount(item.priceCents))
+                    .uniFont(detail ? 35 : 21, weight: .bold).monospacedDigit()
+            } else {
+                Text("免费送").uniFont(detail ? 28 : 18, weight: .semibold)
+            }
+        }
+        .foregroundStyle(UniColor.ink).lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(CampusMoney.price(item.priceCents))
+    }
+
+    @ViewBuilder private var original: some View {
+        if let value = item.discountedFrom {
+            HStack(alignment: .lastTextBaseline, spacing: 3) {
+                if detail { Text("原价") }
+                Text("¥" + CampusMoney.amount(value)).strikethrough()
+            }
+            .font(detail ? .subheadline : .caption).foregroundStyle(UniColor.tertiary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("原价 ¥" + CampusMoney.amount(value))
+        }
+    }
+}
+
 struct ProductTile: View {
     let item: MarketItem
     var wide = false
     var reason: String? = nil
     var unread = false
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            UniColor.paper
-                .aspectRatio(wide ? 1.42 : 0.94, contentMode: .fit)
-                .overlay {
-                    if let photo = item.photos.first { CampusPhotoView(id: photo.id) }
-                    else { Image(systemName: "bag").font(.title).foregroundStyle(.tertiary) }
+        VStack(alignment: .leading, spacing: 8) {
+            cover
+            VStack(alignment: .leading, spacing: 5) {
+                ListingPrice(item: item)
+                Text(item.title).uniFont(wide ? 18 : 15, weight: .medium)
+                    .foregroundStyle(UniColor.ink)
+                    .lineLimit(wide ? 4 : 2, reservesSpace: !wide)
+                    .fixedSize(horizontal: false, vertical: true)
+                if wide {
+                    Text(item.description).font(.subheadline).foregroundStyle(UniColor.secondary)
+                        .lineLimit(3)
                 }
-                .overlay(alignment: .topLeading) {
-                    if item.status != "LISTED" {
-                        Text(item.stateName).font(.caption.bold())
-                            .padding(.horizontal, 9).padding(.vertical, 5).foregroundStyle(.white)
-                            .background(.black.opacity(0.58), in: Capsule()).padding(8)
-                    }
-                }
-                .overlay(alignment:.bottomLeading) {
-                    if let reason {
-                        Text(reason).font(.caption.bold()).foregroundStyle(.white)
-                            .padding(.horizontal,9).padding(.vertical,5)
-                            .background(unread ? UniColor.actionFill : Color.black.opacity(0.62),in:Capsule()).padding(8)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Text(item.title).uniFont(wide ? 19 : 15, weight: .semibold).lineLimit(2).multilineTextAlignment(.leading)
-            HStack(alignment: .lastTextBaseline, spacing: 7) {
-                Text(CampusMoney.price(item.priceCents))
-                    .font(.system(.headline, design: .rounded).bold()).foregroundStyle(ExchangeColor.coral)
-                if let value = item.discountedFrom {
-                    Text("¥" + CampusMoney.amount(value)).font(.caption).strikethrough().foregroundStyle(UniColor.tertiary)
-                        .accessibilityLabel("原价" + CampusMoney.amount(value) + "元")
-                }
-            }.lineLimit(1).minimumScaleFactor(0.82)
-            if wide {
-                Text(item.description).font(.subheadline).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading).lineLimit(3)
-            }
-            HStack(spacing: 5) {
-                Text(item.condition)
-                Text("·")
-                Text(item.location).lineLimit(1)
-            }.font(.caption).foregroundStyle(UniColor.secondary)
+                byline.padding(.top, 2)
+            }.padding(.horizontal, 2)
         }
+        .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
+    }
+
+    private var cover: some View {
+        UniColor.paper
+            .aspectRatio(wide ? 1.44 : 1, contentMode: .fit)
+            .overlay {
+                if let photo = item.photos.first { CampusPhotoView(id: photo.id) }
+                else { Image(systemName: "bag").font(.title).foregroundStyle(UniColor.tertiary) }
+            }
+            .overlay(alignment: .topLeading) {
+                if item.status != "LISTED" {
+                    Text(item.stateName).font(.caption.bold()).foregroundStyle(.white)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(Color.black.opacity(solid ? 1 : 0.72), in: Capsule()).padding(8)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let reason {
+                    Text(reason).font(.caption.bold()).foregroundStyle(.white)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(unread ? UniColor.actionFill : Color.black.opacity(solid ? 1 : 0.72), in: Capsule())
+                        .padding(8)
+                } else if !type.isAccessibilitySize && !item.photos.isEmpty {
+                    HStack(spacing: 5) {
+                        Text(item.condition)
+                        Spacer(minLength: 0)
+                        if item.photos.count > 1 {
+                            Label(String(item.photos.count), systemImage: "photo.on.rectangle")
+                                .accessibilityLabel("共 \(item.photos.count) 张图")
+                        }
+                    }
+                    .font(.caption.weight(.medium)).foregroundStyle(.white)
+                    .padding(.horizontal, 11).padding(.bottom, 9).padding(.top, solid ? 8 : 22)
+                    .background(LinearGradient(colors: [solid ? .black : .clear, .black.opacity(solid ? 1 : 0.77)],
+                                               startPoint: .top, endPoint: .bottom))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+    }
+
+    private var byline: some View {
+        let stacked = type.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 5))
+        return layout {
+            HStack(spacing: 5) {
+                UniAvatar(url: item.seller.avatarUrl, name: item.seller.nickname, size: wide ? 24 : 19, shape: .circle)
+                    .accessibilityHidden(true)
+                Text(item.seller.nickname).lineLimit(stacked ? nil : 1)
+            }
+            if !stacked { Spacer(minLength: 0) }
+            let includeCondition = reason != nil || item.photos.isEmpty || stacked
+            Text((includeCondition ? item.condition + " · " : "") + item.location)
+                .lineLimit(stacked ? nil : 1).foregroundStyle(UniColor.tertiary)
+        }
+        .font(wide ? .footnote : .caption).foregroundStyle(UniColor.secondary)
     }
 }
 

@@ -8,6 +8,7 @@ struct DutyEntry: View {
     let open: () -> Void
     let jump: (DeskLoads.Route) -> Void
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private struct Summary {
         let mark: ServiceMark
@@ -68,7 +69,7 @@ struct DutyEntry: View {
         return layout {
             Button(action: open) {
                 HStack(alignment: .top, spacing: 12) {
-                    ServiceGlyph(info.mark, size: 23)
+                    ServiceGlyph(info.mark, size: 22).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 5) {
                             Text(access.workTitle).uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
@@ -77,7 +78,7 @@ struct DutyEntry: View {
                         }
                         Text(info.state).uniFont(13, weight: .medium)
                             .foregroundStyle(UniColor.secondary).monospacedDigit()
-                            .contentTransition(.numericText())
+                            .contentTransition(still ? .identity : .numericText())
                         if let detail = info.detail, !detail.isEmpty {
                             Text(detail).uniFont(13).foregroundStyle(UniColor.secondary)
                                 .lineLimit(large ? nil : 2)
@@ -92,13 +93,16 @@ struct DutyEntry: View {
             .buttonStyle(TactileButton(scale: 0.985))
             if let route = workload.primary, let action = info.action {
                 Button { jump(route) } label: {
-                    Text(action).uniFont(15, weight: .semibold)
+                    Text(action).font(.subheadline.weight(.semibold))
                         .foregroundStyle(UniColor.link)
-                        .frame(minWidth: 56, minHeight: 44, alignment: .trailing)
+                        .padding(.horizontal,12).padding(.vertical,8)
+                        .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:11,style:.continuous))
+                        .frame(minWidth: 56, minHeight: 44)
                         .contentShape(Rectangle())
                 }
                 .fixedSize(horizontal: !large, vertical: true)
                 .accessibilityLabel(action)
+                .accessibilityIdentifier("duty.primary.action")
                 .buttonStyle(TactileButton(scale: 0.96))
             }
         }
@@ -169,24 +173,28 @@ private struct DutyEventTarget: View {
 struct OrganizerRow: View {
     let task: OrganizerLoad.Event
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        VStack(alignment:.leading,spacing:15) {
-            HStack(spacing:13) {
-                if !typeSize.isAccessibilitySize, let date = ActivityTime.parse(task.startsAt) {
+        VStack(alignment:.leading,spacing:12) {
+            HStack(alignment:.top,spacing:13) {
+                if typeSize < .xxLarge, let date = ActivityTime.parse(task.startsAt) {
                     dateTile(date)
                 }
-                VStack(alignment:.leading,spacing:6) {
+                VStack(alignment:.leading,spacing:7) {
                     Text(task.title).font(.headline).foregroundStyle(UniColor.ink)
                         .fixedSize(horizontal:false,vertical:true)
-                    if typeSize.isAccessibilitySize || ActivityTime.parse(task.startsAt) == nil {
-                        Text(ActivityTime.day(task.startsAt)).font(.subheadline).foregroundStyle(UniColor.secondary)
+                    if typeSize >= .xxLarge || ActivityTime.parse(task.startsAt) == nil {
+                        Text(ActivityTime.day(task.startsAt)).font(.footnote).foregroundStyle(UniColor.secondary)
                     }
-                    Text(ActivityTime.hours(task.startsAt,task.endsAt)).font(.subheadline)
-                        .monospacedDigit().foregroundStyle(UniColor.secondary)
+                    HStack(spacing:5) {
+                        Image(systemName:"clock").font(.caption).accessibilityHidden(true)
+                        Text(ActivityTime.hours(task.startsAt,task.endsAt))
+                            .monospacedDigit().fixedSize(horizontal:false,vertical:true)
+                    }.font(.footnote).foregroundStyle(UniColor.secondary)
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
-            Rectangle().fill(UniColor.ink.opacity(0.08)).frame(height:0.5)
+            Rectangle().fill(UniColor.mist).frame(height:0.7).accessibilityHidden(true)
             ViewThatFits(in:.horizontal) {
                 HStack(spacing:10) {
                     status.fixedSize(horizontal:true,vertical:false)
@@ -197,19 +205,20 @@ struct OrganizerRow: View {
             }
         }
         .multilineTextAlignment(.leading)
-        .padding(.vertical,16).contentShape(Rectangle())
+        .padding(.top,16).padding(.bottom,13).contentShape(Rectangle())
     }
 
     private func dateTile(_ date:Date) -> some View {
         let calendar = ActivityTime.calendar
         let month = calendar.component(.month,from:date)
         let day = calendar.component(.day,from:date)
-        return VStack(spacing:1) {
+        return VStack(spacing:0) {
             Text("\(month)月").font(.caption.weight(.semibold))
-            Text("\(day)").font(.title2.bold()).monospacedDigit()
+            Text("\(day)").font(.system(.title3,design:.rounded,weight:.bold)).monospacedDigit()
         }
-        .padding(.horizontal,8).padding(.vertical,6).frame(minWidth:53)
+        .padding(.horizontal,6).padding(.vertical,6).frame(minWidth:49)
         .foregroundStyle(UniColor.link)
+        .background(UniColor.link.opacity(0.085),in:RoundedRectangle(cornerRadius:12,style:.continuous))
         .accessibilityElement(children:.ignore).accessibilityLabel(ActivityTime.day(task.startsAt))
     }
 
@@ -221,17 +230,24 @@ struct OrganizerRow: View {
                 Text("签到中").fontWeight(.semibold).foregroundStyle(UniColor.link)
             }
             if task.pending > 0 {
-                Text("\(task.pending) 人待审").fontWeight(.semibold).foregroundStyle(UniColor.ink)
+                Text("\(task.pending) 人待审").fontWeight(.semibold).foregroundStyle(UniColor.link)
             }
             Text("报名 \(task.registered)")
             if task.waiting > 0 { Text("候补 \(task.waiting)") }
         }
         .font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
-        .contentTransition(.numericText())
+        .contentTransition(still ? .identity : .numericText())
     }
 
     private var action: some View {
-        Text(task.callToAction).font(.subheadline.weight(.semibold))
-            .foregroundStyle(UniColor.link).padding(.vertical,5)
+        let actionable = task.pending > 0 || task.checkinOpen
+        return HStack(spacing:5) {
+            Text(task.callToAction).font(.subheadline.weight(.semibold))
+            Image(systemName:"chevron.right").font(.caption2.bold()).accessibilityHidden(true)
+        }
+        .foregroundStyle(actionable ? Color.white : UniColor.link)
+        .padding(.horizontal,13).padding(.vertical,8)
+        .background(actionable ? UniColor.actionFill : UniColor.paper,
+                    in:RoundedRectangle(cornerRadius:11,style:.continuous))
     }
 }

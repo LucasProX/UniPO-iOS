@@ -9,6 +9,7 @@ struct ChannelSpace: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var membershipRequest = UUID()
     @State private var joinedFeedback = 0
@@ -134,7 +135,7 @@ struct ChannelSpace: View {
 
     private func content(_ group: CampusCircle) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: size.isAccessibilitySize || heightClass == .compact ? [] : [.sectionHeaders]) {
                 banner(group)
                 if group.joined {
                     Section {
@@ -146,6 +147,7 @@ struct ChannelSpace: View {
                 }
             }
         }
+        .studentPlates(group.joined && tab == 0 && filter == lastFilter ? topics.rows.map(\.author.uid) : [])
         .safeAreaInset(edge:.bottom,spacing:0) {
             if !group.joined {
                 Button { Task { await join() } } label: {
@@ -227,53 +229,61 @@ struct ChannelSpace: View {
         } label: { Label("圈子选项", systemImage: "ellipsis") }
     }
 
-    private func banner(_ group:CampusCircle) -> some View {
-        VStack(alignment:.leading,spacing:0) {
-            if let cover = group.coverPhoto {
-                ChannelCoverArt(target:cover,pixels:720) { ChannelInitial(name:group.name) }
-                    .aspectRatio(CGFloat(CircleCover.aspect),contentMode:.fit)
-                    .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
-                    .padding(.horizontal,16).padding(.top,6)
-            }
-            if group.joined {
-                HStack(alignment:.top,spacing:13) {
-                    if group.coverPhoto == nil && !size.isAccessibilitySize {
-                        DirectoryPortrait(group:group,size:52)
-                    }
-                    VStack(alignment:.leading,spacing:6) {
-                        Text(group.name).font(.title3.bold()).foregroundStyle(UniColor.ink)
-                            .fixedSize(horizontal:false,vertical:true)
-                        Text("\(group.memberCount) 位成员  ·  \(group.topicCount) 个话题  ·  \(group.resourceCount) 份文件")
-                            .font(.footnote).monospacedDigit().foregroundStyle(UniColor.tertiary)
-                        if !group.description.channelText.isEmpty {
-                            Text(group.description).font(.subheadline).foregroundStyle(UniColor.secondary)
-                                .lineLimit(size.isAccessibilitySize ? nil : 3)
-                                .fixedSize(horizontal:false,vertical:true)
-                        }
-                    }
+    @ViewBuilder private func banner(_ group: CampusCircle) -> some View {
+        if group.joined {
+            // Let the post, not another full-width copy of the cover, lead a member's visit.
+            let stacked = size >= .xxLarge
+            let layout = stacked
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                if let cover = group.coverPhoto {
+                    ChannelCoverArt(target: cover, pixels: 360) { ChannelInitial(name: group.name) }
+                        .aspectRatio(CGFloat(CircleCover.aspect), contentMode: .fit)
+                        .frame(width: 110)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    DirectoryPortrait(group: group, size: 46)
                 }
-                .padding(.horizontal,18).padding(.vertical,14)
-                if let note = group.announcement, !note.isEmpty {
-                    Button { announcement = true } label: {
-                        HStack(alignment:.firstTextBaseline,spacing:8) {
-                            Image(systemName:"megaphone").foregroundStyle(UniColor.link)
-                            Text("公告").foregroundStyle(UniColor.link).fontWeight(.semibold).fixedSize()
-                            Text(note).foregroundStyle(UniColor.inkSoft).lineLimit(size.isAccessibilitySize ? 3 : 1)
-                            Spacer(minLength:0)
-                            Image(systemName:"chevron.forward").font(.caption2).foregroundStyle(UniColor.tertiary)
-                        }
-                        .font(.subheadline).padding(.horizontal,13).padding(.vertical,9)
-                        .frame(maxWidth:.infinity,minHeight:44)
-                        .background(UniColor.paper,in:RoundedRectangle(cornerRadius:11,style:.continuous))
-                        .contentShape(Rectangle())
+                VStack(alignment: .leading, spacing: 5) {
+                    if stacked || group.name.count > 10 {
+                        Text(group.name).font(.headline).foregroundStyle(UniColor.ink)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(TactileButton())
-                    .multilineTextAlignment(.leading)
-                    .padding(.horizontal,16).padding(.bottom,8)
+                    if !group.description.channelText.isEmpty {
+                        Text(group.description).uniFont(14, weight: .medium).foregroundStyle(UniColor.inkSoft)
+                            .lineLimit(stacked ? nil : 2).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("\(group.memberCount) 位成员  ·  \(group.topicCount) 个话题  ·  \(group.resourceCount) 份文件")
+                        .font(.caption).monospacedDigit().foregroundStyle(UniColor.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, 17).padding(.top, 10).padding(.bottom, 7)
+            if let note = group.announcement, !note.channelText.isEmpty {
+                Button { announcement = true } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "megaphone").foregroundStyle(UniColor.link)
+                        Text("公告").foregroundStyle(UniColor.link).fontWeight(.semibold).fixedSize()
+                        Text(note).foregroundStyle(UniColor.secondary)
+                            .lineLimit(size.isAccessibilitySize ? 3 : 1)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.forward").font(.caption2).foregroundStyle(UniColor.tertiary)
+                    }
+                    .font(.footnote).padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButton(scale: 0.99))
+                .multilineTextAlignment(.leading).padding(.horizontal, 17)
+            }
+            Divider().padding(.horizontal, 17)
+        } else if let cover = group.coverPhoto {
+            ChannelCoverArt(target: cover, pixels: 720) { ChannelInitial(name: group.name) }
+                .aspectRatio(CGFloat(CircleCover.aspect), contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .padding(.horizontal, 16).padding(.top, 6)
         }
-        .frame(maxWidth:.infinity,alignment:.leading)
     }
 
     private func introduction(_ group:CampusCircle) -> some View {
@@ -321,8 +331,11 @@ struct ChannelSpace: View {
     }
 
     private func controls(_ group: CampusCircle) -> some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 9) {
+        let layout = size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(spacing: 0))
+        return VStack(spacing: 2) {
+            HStack(spacing: 2) {
                 UniChoiceBar("内容",selection:$tab,[(0,"讨论"),(1,"共享文件"),(2,"成员")])
                 if tab != 2 {
                     Button {
@@ -330,38 +343,40 @@ struct ChannelSpace: View {
                         if !search { query = "" }
                     } label: {
                         Image(systemName:search ? "xmark" : "magnifyingglass").frame(width:44,height:44).contentShape(Rectangle())
-                    }.accessibilityLabel(search ? "关闭搜索" : tab == 0 ? "搜索话题" : "搜索共享文件")
+                    }.buttonStyle(TactileButton())
+                    .accessibilityLabel(search ? "关闭搜索" : tab == 0 ? "搜索话题" : "搜索共享文件")
+                    .accessibilityIdentifier(tab == 0 ? "circle.topics.search" : "circle.files.search")
                 }
                 if tab == 0 && (group.manages || room?.announcementsOnly != true) {
                     Button { writing = true } label: {
                         Image(systemName:"square.and.pencil").frame(width:44,height:44).contentShape(Rectangle())
-                    }.accessibilityLabel("发话题").tint(group.accent)
+                    }.buttonStyle(TactileButton()).accessibilityLabel("发话题").foregroundStyle(group.accent)
                 } else if tab == 1 && group.mayShare {
                     Button { uploading = true } label: {
                         Image(systemName:"square.and.arrow.up").frame(width:44,height:44).contentShape(Rectangle())
-                    }.accessibilityLabel("上传共享文件").tint(group.accent)
+                    }.buttonStyle(TactileButton()).accessibilityLabel("上传共享文件").foregroundStyle(group.accent)
                 }
-            }.padding(.leading,16).padding(.trailing,tab == 2 ? 16 : 7).padding(.top,6)
+            }.padding(.leading, 9).padding(.trailing, tab == 2 ? 9 : 7).padding(.top, 2)
             if search && tab != 2 {
                 CommunitySearchField(query: $query, placeholder: tab == 0 ? "搜索标题或讨论内容" : "搜索文件、标题或说明")
                     .padding(.horizontal, 16)
             }
             if tab != 2 {
-                HStack(spacing: 0) {
+                layout {
                     if tab == 0 {
                         StripPicker(labels: ["全部", "综合"] + rooms.map(\.name), selected: room?.name ?? (section == 0 ? "综合" : "全部"),
-                                    tint: group.accent) { name in
+                                    tint: group.accent, inset: 8, restingFill: .clear) { name in
                             section = name == "综合" ? 0 : rooms.first { $0.name == name }?.id
                         }
                     } else {
                         StripPicker(labels: ["全部", "PDF", "笔记"], selected: format == "pdf" ? "PDF" : format == "notes" ? "笔记" : "全部",
-                                    tint: group.accent) { value in
+                                    tint: group.accent, inset: 8, restingFill: .clear) { value in
                             format = value == "PDF" ? "pdf" : value == "笔记" ? "notes" : "all"
                         }
                     }
                     UniSelectionField("筛选", selection: $mode,
                                       [("all", "全部来源"), ("mine", "我发布的"), ("saved", "已收藏")], compact: true)
-                        .padding(.trailing, 14)
+                        .padding(.trailing, 14).padding(.leading, size.isAccessibilitySize ? 16 : 0)
                 }
             }
             Divider()
@@ -389,7 +404,7 @@ struct ChannelSpace: View {
             ForEach(files.rows) { file in
                 ChannelFileCard(file: file, attach: { attachment = file; writing = true },
                                 deleted: { files.remove(file.id) })
-                    .padding(.horizontal, 14).padding(.top, 12)
+                    .padding(.horizontal, 17).padding(.top, 16)
             }
             CommunityFooter(page: files, empty: "还没有相关文件", icon: "folder") { await load(more: $0) }
             Text(group.mayShare ? "成员可上传和下载 · 每份最多 5 MB" : "仅管理人员可上传 · 成员可下载和收藏")

@@ -71,7 +71,8 @@ struct ChannelSaveButton: View {
             ReactionMark(symbol:mark.on ? "bookmark.fill" : "bookmark",size:17)
                 .foregroundStyle(mark.on ? UniColor.link : UniColor.secondary)
                 .frame(width:44,height:44).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel(mark.on ? "取消收藏文件" : "收藏文件")
+        }.buttonStyle(TactileButton()).accessibilityLabel(mark.on ? "取消收藏文件" : "收藏文件")
+            .accessibilityIdentifier("circle.file.save.\(file.id)")
             .channelAlert($issue)
     }
 }
@@ -202,16 +203,37 @@ struct ChannelFileIcon: View {
     var small = false
 
     var body: some View {
-        VStack(spacing:3) {
-            Image(systemName:fileExtension == "pdf" ? "doc.richtext" : fileExtension == "md" ? "text.alignleft" : "doc.plaintext")
-                .font(.system(size:small ? 15 : 18,weight:.medium))
+        ZStack(alignment: .bottomLeading) {
+            Canvas { context, size in
+                let w = size.width, h = size.height, fold = w * 0.30
+                var sheet = Path()
+                sheet.move(to: CGPoint(x: 0, y: 0))
+                sheet.addLine(to: CGPoint(x: w - fold, y: 0))
+                sheet.addLine(to: CGPoint(x: w, y: fold))
+                sheet.addLine(to: CGPoint(x: w, y: h))
+                sheet.addLine(to: CGPoint(x: 0, y: h))
+                sheet.closeSubpath()
+                context.fill(sheet, with: .color(UniColor.link.opacity(0.09)))
+                context.stroke(sheet, with: .color(UniColor.link.opacity(0.32)), lineWidth: 1)
+                var corner = Path()
+                corner.move(to: CGPoint(x: w - fold, y: 0))
+                corner.addLine(to: CGPoint(x: w - fold, y: fold))
+                corner.addLine(to: CGPoint(x: w, y: fold))
+                corner.closeSubpath()
+                context.fill(corner, with: .color(UniColor.link.opacity(0.32)))
+                for (line, length) in [0.48, 0.76, 0.62].enumerated() {
+                    let y = h * 0.23 + CGFloat(line) * 5
+                    let rule = CGRect(x: 7, y: y, width: (w - 12) * CGFloat(length), height: 1.5)
+                    context.fill(Path(roundedRect: rule, cornerRadius: 0.75), with: .color(UniColor.link.opacity(0.65)))
+                }
+            }
             Text(fileExtension.uppercased())
-                .font(.system(size:small ? 9 : 10,weight:.semibold,design:.monospaced))
-                .lineLimit(1)
+                .font(.system(size: small ? 10 : 11, weight: .bold, design: .monospaced))
+                .lineLimit(1).minimumScaleFactor(0.72)
+                .foregroundStyle(UniColor.link).padding(.leading, 7).padding(.bottom, 6)
         }
-        .foregroundStyle(UniColor.link)
-        .frame(width:small ? 37 : 43,height:small ? 45 : 52)
-        .background(UniColor.link.opacity(0.08),in:RoundedRectangle(cornerRadius:9,style:.continuous))
+        .frame(width: small ? 37 : 45, height: small ? 46 : 55)
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         .accessibilityHidden(true)
     }
 }
@@ -235,14 +257,20 @@ struct ChannelFileLink: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(file.title).font(small ? .subheadline.weight(.semibold) : .headline)
                         .lineLimit(type.isAccessibilitySize ? nil : 2)
-                    let bytes = RoomDocumentCard.size(Int(file.sizeBytes))
-                    ViewThatFits(in:.horizontal) {
-                        Text(file.fileName + " · " + bytes).fixedSize()
-                        VStack(alignment:.leading,spacing:3) {
-                            Text(file.fileName).lineLimit(type.isAccessibilitySize ? nil : 2).truncationMode(.middle)
-                            Text(bytes).monospacedDigit()
-                        }
-                    }.font(.caption).foregroundStyle(.secondary)
+                    let bytes = RoomDocumentCard.size(file.sizeBytes)
+                    if (file.fileName as NSString).deletingPathExtension == file.title {
+                        Text(file.fileExtension.uppercased() + "  ·  " + bytes)
+                            .font(.caption).foregroundStyle(UniColor.tertiary)
+                            .accessibilityLabel(file.fileName + "，" + bytes)
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            Text(file.fileName + "  ·  " + bytes).fixedSize()
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(file.fileName).lineLimit(type.isAccessibilitySize ? nil : 2).truncationMode(.middle)
+                                Text(bytes).monospacedDigit()
+                            }
+                        }.font(.caption).foregroundStyle(UniColor.tertiary)
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if fetching { UniBusy().controlSize(.small) }
                 else if !type.isAccessibilitySize {
@@ -253,6 +281,7 @@ struct ChannelFileLink: View {
         }
         .buttonStyle(TactileButton(scale:0.99)).disabled(fetching || scene != .active)
         .animation(still ? nil : UniMotion.feedback,value:fetching)
+        .accessibilityIdentifier("circle.file.\(file.id)")
         .accessibilityHint("打开文件预览，可收藏或保存副本")
         .fullScreenCover(item: $output) { result in
             ToolResult(output:result,heading:"共享文件",channel:file)
@@ -325,16 +354,28 @@ struct ChannelFileCard: View {
     @State private var issue: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
             ChannelFileLink(file: file)
-            if let text = file.description, !text.isEmpty { Text(text).font(.subheadline).foregroundStyle(.secondary) }
-            Divider()
-            HStack(spacing: 7) {
-                UniAvatar(url: file.author.avatarUrl, name: file.author.nickname, size: 25, shape: .circle)
-                VStack(alignment:.leading,spacing:3) {
-                    Text(file.author.nickname).lineLimit(size.isAccessibilitySize ? nil : 2)
-                    Text(RelativeTime.text(from:file.createdAt)).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity,alignment:.leading)
+            if let text = file.description, !text.channelText.isEmpty {
+                Text(text).font(.subheadline).foregroundStyle(UniColor.secondary).lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+            HStack(spacing: 4) {
+                UserProfileLink(uid: file.author.uid, name: file.author.nickname) {
+                    HStack(spacing: 7) {
+                        if !size.isAccessibilitySize {
+                            UniAvatar(url: file.author.avatarUrl, name: file.author.nickname, size: 25, shape: .circle)
+                        }
+                        Text(file.author.nickname).font(.footnote.weight(.medium))
+                            .foregroundStyle(UniColor.inkSoft).lineLimit(size.isAccessibilitySize ? nil : 1)
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                if !size.isAccessibilitySize {
+                    Text("· " + RelativeTime.text(from: file.createdAt))
+                        .foregroundStyle(UniColor.tertiary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
                 ChannelSaveButton(file:file)
                 UniMenu {
                     if let action = auth.contactForFile(file) {
@@ -354,9 +395,11 @@ struct ChannelFileCard: View {
                     Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle())
                 }.accessibilityLabel("文件选项")
             }.font(.caption)
+            if size.isAccessibilitySize {
+                Text(RelativeTime.text(from: file.createdAt)).font(.footnote).foregroundStyle(UniColor.secondary)
+            }
+            Divider()
         }
-        .padding(.horizontal, 15).padding(.top, 15).padding(.bottom, 9)
-        .background(UniColor.paper,in:RoundedRectangle(cornerRadius:15,style:.continuous))
         .modifier(FileContactPresenter(file:file,request:$contact))
         .fullScreenCover(isPresented: $report) { FlagForm(kind: .resource, id: file.id).environment(auth) }
         .fullScreenCover(isPresented: $attaching) {

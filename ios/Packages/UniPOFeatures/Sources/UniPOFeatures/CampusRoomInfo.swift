@@ -77,6 +77,7 @@ struct CampusRoomInfo: View {
     @State private var action = RoomAction()
     @State private var decision: RoomDecision?
     @State private var search: RoomFindMode?
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         Group {
@@ -106,35 +107,32 @@ struct CampusRoomInfo: View {
         let room = info.room
         return UniDirectory(.management) {
             Section {
-                VStack(spacing:10) {
-                    RoomIcon(theme:room.theme,size:84,avatarURL:room.avatarUrl)
-                    Text(room.title).font(.title2.bold()).multilineTextAlignment(.center)
-                    Text("\(room.memberCount) 人 · 群号 \(room.id) · \(room.discoverable ? "申请加入" : "仅限邀请")")
-                        .font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
-                    if let about = room.about, !about.isEmpty { Text(about).font(.callout).lineSpacing(4).padding(.top,5) }
-                }.frame(maxWidth:.infinity).listRowBackground(Color.clear)
-            }
-            Section {
+                heading(room)
+                    .listRowSeparator(.hidden,edges:.bottom)
+                shortcuts
                 NavigationLink { RoomPeople(timeline:timeline) } label: {
-                    Label("群成员",systemImage:"person.2").badge(room.memberCount)
-                }
-                NavigationLink { RoomAnnouncement(timeline:timeline) } label: {
-                    HStack {
-                        Label("群公告",systemImage:"megaphone")
-                        Spacer()
-                        if let notice = info.notice {
-                            Text(notice.acknowledged ? "已确认" : "待确认").font(.subheadline)
-                                .foregroundStyle(notice.acknowledged ? Color.secondary : UniColor.link)
-                        }
+                    HStack(spacing:12) {
+                        groupSymbol("person.2")
+                        Text("群成员")
+                        Spacer(minLength:0)
+                        Text("\(room.memberCount) 人").font(.subheadline.monospacedDigit())
+                            .foregroundStyle(UniColor.secondary)
                     }
-                }
-                Button { search = .all } label: { Label("查找聊天记录",systemImage:"magnifyingglass") }
-                Button { search = .files } label: { Label("群文件与照片",systemImage:"folder") }
+                }.accessibilityIdentifier("group.info.members")
+                NavigationLink { RoomAnnouncement(timeline:timeline) } label: {
+                    announcement(info.notice)
+                }.accessibilityIdentifier("group.info.notice")
             }
             Section("我的设置") {
                 Button { preferences = true } label: {
-                    LabeledContent("群昵称",value:member.name)
+                    HStack(spacing:8) {
+                        LabeledContent("群昵称",value:member.name)
+                        Image(systemName:"chevron.forward").font(.footnote.weight(.medium))
+                            .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+                    }.foregroundStyle(UniColor.ink,UniColor.secondary).contentShape(Rectangle())
                 }
+                .buttonStyle(TactileButton(scale:0.99))
+                .accessibilityIdentifier("group.info.preferences")
                 Toggle("置顶会话",isOn:Binding(get:{ room.favorite },set:{ set(info,pin:$0) }))
                 Toggle("消息免打扰",isOn:Binding(get:{ room.quiet },set:{ set(info,quiet:$0) }))
             }
@@ -168,6 +166,87 @@ struct CampusRoomInfo: View {
                 }
             }
         } message: { item in Text(item.note) }
+    }
+
+    private func heading(_ room: CampusRoom) -> some View {
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:12))
+            : AnyLayout(HStackLayout(spacing:15))
+        return VStack(alignment:.leading,spacing:13) {
+            layout {
+                RoomIcon(theme:room.theme,size:62,avatarURL:room.avatarUrl).accessibilityHidden(true)
+                VStack(alignment:.leading,spacing:6) {
+                    Text(verbatim:room.title).font(.title3.weight(.semibold))
+                        .foregroundStyle(UniColor.ink).accessibilityAddTraits(.isHeader)
+                    Text("群号 \(room.id) · \(room.discoverable ? "申请加入" : "仅限邀请")")
+                        .font(.subheadline).foregroundStyle(UniColor.secondary).textSelection(.enabled)
+                }
+            }
+            if let about = room.about, !about.isEmpty {
+                Text(verbatim:about).font(.callout).foregroundStyle(UniColor.inkSoft)
+                    .lineSpacing(3).fixedSize(horizontal:false,vertical:true)
+            }
+        }
+        .padding(.top,6).frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    private var shortcuts: some View {
+        let count = type.isAccessibilitySize ? 1 : (type >= .xxLarge ? 2 : 4)
+        return LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:4),count:count),spacing:8) {
+            shortcut(.all,"查找记录","magnifyingglass","search",label:"查找聊天记录")
+            shortcut(.files,"群文件","folder","files",label:"群文件与照片")
+            shortcut(.photos,"群照片","photo.on.rectangle","photos")
+            shortcut(.polls,"群投票","chart.bar","polls")
+        }
+    }
+
+    private func shortcut(_ mode: RoomFindMode, _ title: String, _ symbol: String,
+                          _ name: String, label: String? = nil) -> some View {
+        let layout = type.isAccessibilitySize ? AnyLayout(HStackLayout(spacing:12))
+            : AnyLayout(VStackLayout(spacing:8))
+        return Button { search = mode } label: {
+            layout {
+                groupSymbol(symbol)
+                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(UniColor.ink)
+            }
+            .frame(maxWidth:.infinity,minHeight:type.isAccessibilitySize ? 44 : 64,
+                   alignment:type.isAccessibilitySize ? .leading : .center)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TactileButton())
+        .accessibilityLabel(label ?? title)
+        .accessibilityIdentifier("group.info." + name)
+    }
+
+    private func groupSymbol(_ symbol: String) -> some View {
+        Image(systemName:symbol).font(.system(size:21,weight:.medium))
+            .foregroundStyle(UniColor.link).frame(width:27,height:25).accessibilityHidden(true)
+    }
+
+    private func announcement(_ notice: RoomNotice?) -> some View {
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:5))
+            : AnyLayout(HStackLayout(spacing:10))
+        return HStack(alignment:.top,spacing:12) {
+            groupSymbol("megaphone")
+            VStack(alignment:.leading,spacing:7) {
+                layout {
+                    Text("群公告").foregroundStyle(UniColor.ink)
+                    if let notice {
+                        if type < .xxLarge { Spacer(minLength:0) }
+                        Label(notice.acknowledged ? "已确认" : "待确认",
+                              systemImage:notice.acknowledged ? "checkmark.circle" : "circle.dotted")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(notice.acknowledged ? UniColor.secondary : UniColor.link)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+                if let notice {
+                    Text(verbatim:notice.content).font(.subheadline).foregroundStyle(UniColor.inkSoft)
+                        .lineSpacing(3).lineLimit(type.isAccessibilitySize ? nil : 2)
+                    Text(notice.author + " · " + MessageTimeline.label(notice.publishedAt))
+                        .font(.caption).foregroundStyle(UniColor.secondary)
+                }
+            }
+        }
+        .padding(.vertical,4)
     }
 
     @ViewBuilder private func management(_ info: RoomDetail) -> some View {

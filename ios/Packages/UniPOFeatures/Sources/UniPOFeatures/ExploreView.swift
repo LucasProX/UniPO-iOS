@@ -169,6 +169,7 @@ struct ExploreView: View {
                 target.content
                     .environment(auth)
                     .toolbar(.visible, for: .navigationBar)
+                    .toolbar(.hidden, for: .tabBar)
             }
             .onChange(of: page) { before, after in
                 if after != nil { PilotJournal.shared.record(.coreOpen, owner: auth.profile?.id) }

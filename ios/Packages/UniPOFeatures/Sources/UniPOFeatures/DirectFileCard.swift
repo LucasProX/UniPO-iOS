@@ -31,7 +31,8 @@ struct DirectFileCard: View {
                                 }.clipShape(RoundedRectangle(cornerRadius:17,style:.continuous))
                         } else { file(item) }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactileButton(scale:0.985))
+                    .accessibilityIdentifier("direct.file.\(message.id)")
                     .accessibilityLabel(item.image ? "查看私信照片" : "查看私信文件，" + item.title)
                 }
             }
@@ -60,22 +61,8 @@ struct DirectFileCard: View {
     }
 
     private func file(_ item:DirectFile) -> some View {
-        HStack(spacing:11) {
-            let pdf = item.contentType == "application/pdf"
-            Image(systemName:item.image ? "photo.fill" : pdf ? "doc.richtext.fill" : "doc.text.fill")
-                .font(.title2).foregroundStyle(UniColor.link)
-                .frame(width:42,height:44)
-            VStack(alignment:.leading,spacing:4) {
-                Text(item.image ? "查看照片" : item.title).font(.body.weight(.medium))
-                    .lineLimit(2).multilineTextAlignment(.leading)
-                Text((item.image ? "私信图片" : "私信文件") + " · " + RoomDocumentCard.size(item.sizeBytes ?? 0))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength:0)
-            Image(systemName:"chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-        }
-        .padding(13).frame(maxWidth:268,alignment:.leading)
-        .background(UniColor.paper,in:RoundedRectangle(cornerRadius:16,style:.continuous))
+        ChatFileLabel(name:item.image ? "查看照片" : item.title,mime:item.contentType,bytes:item.sizeBytes ?? 0,
+                      source:item.image ? "私信图片" : "私信文件",photo:item.image)
     }
 
     private func withdraw() {

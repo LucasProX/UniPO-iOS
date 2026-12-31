@@ -140,8 +140,8 @@ struct TargetPriceButton: View {
     }
     private var badge: some View {
         Label(label,systemImage:watch == nil ? "bell" : "bell.fill")
-            .font(.subheadline.weight(.medium)).padding(.horizontal,12).padding(.vertical,8)
-            .background(UniColor.paper,in:Capsule())
+            .font(.footnote.weight(.medium)).foregroundStyle(UniColor.link)
+            .frame(minHeight: 44).contentShape(Rectangle())
     }
     var body: some View {
         HStack {
@@ -163,7 +163,7 @@ struct TargetPriceButton: View {
                     }
                 } label: { badge }
             } else if item.priceCents > 0 {
-                Button { editor = true } label: { badge }
+                Button { editor = true } label: { badge }.buttonStyle(TactileButton())
             }
         }
         .task(id:auth.authenticationRevision) { await store.refresh(auth) }

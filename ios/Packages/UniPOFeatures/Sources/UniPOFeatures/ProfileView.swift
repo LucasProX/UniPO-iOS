@@ -44,6 +44,7 @@ struct ProfileView: View {
                         .environment(auth)
                         .modifier(accessWatch)
                         .toolbar(.visible, for: .navigationBar)
+                        .toolbar(.hidden, for: .tabBar)
                         .navigationBarTitleDisplayMode(.inline)
                 }
             }
@@ -53,6 +54,7 @@ struct ProfileView: View {
                         .environment(auth)
                         .modifier(accessWatch)
                         .toolbar(.visible, for: .navigationBar)
+                        .toolbar(.hidden, for: .tabBar)
                         .navigationBarTitleDisplayMode(.inline)
                 }
             }
@@ -158,6 +160,7 @@ struct ProfileView: View {
         .navigationDestination(item: $activityList) { item in
             ActivityListView(initialTab: item.id, pushed: true).environment(auth)
                 .toolbar(.visible, for: .navigationBar)
+                .toolbar(.hidden, for: .tabBar)
         }
         .fullScreenCover(isPresented: $showWallet) { WalletScreen().environment(auth) }
         .onChange(of:scope) { _,_ in
@@ -174,7 +177,7 @@ struct ProfileView: View {
             // A school change refreshes private lists. The editor is owned by the account.
         }
         .onChange(of:auth.authenticationRevision) { _,_ in showEditProfile=false }
-        .navigationDestination(isPresented: $showSettings) { settingsScreen }
+        .navigationDestination(isPresented: $showSettings) { settingsScreen.toolbar(.hidden, for: .tabBar) }
         .onChange(of: showSettings) { _, open in
             if !open { showDeleteConfirm = false }
         }
@@ -185,6 +188,7 @@ struct ProfileView: View {
             }
             .environment(auth)
             .toolbar(.visible, for: .navigationBar)
+            .toolbar(.hidden, for: .tabBar)
         }
     }
 

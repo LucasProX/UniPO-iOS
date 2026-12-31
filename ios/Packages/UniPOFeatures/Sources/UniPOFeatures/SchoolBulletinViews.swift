@@ -40,6 +40,8 @@ struct SchoolCalendarSection: View {
 
 struct SchoolBulletinsView: View {
     @Environment(AuthStore.self) private var auth
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var selectedShelf
     @State private var search: String
     @State private var shelf = BulletinShelf.all
     @Environment(\.scenePhase) private var phase
@@ -183,14 +185,23 @@ struct SchoolBulletinsView: View {
                             .foregroundStyle(shelf == tab ? UniColor.ink : UniColor.secondary)
                             .padding(.vertical,12).frame(minHeight:44)
                             .overlay(alignment:.bottom) {
-                                if shelf == tab { Capsule().fill(UniColor.blue).frame(width:23,height:3) }
+                                if shelf == tab {
+                                    Capsule().fill(UniColor.link).frame(width:23,height:3)
+                                        .matchedGeometryEffect(id:"shelf",in:selectedShelf)
+                                }
                             }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactileButton(scale:0.98))
                     .accessibilityAddTraits(shelf == tab ? .isSelected : [])
                 }
             }.padding(.horizontal,18)
+            .animation(still ? nil : UniMotion.change,value:shelf)
         }
+    }
+
+    private func bulletinLink(_ item: SchoolBulletin,at now: Date) -> some View {
+        NavigationLink { BulletinReader(id:item.id) } label: { BulletinLine(item:item,now:now) }
+            .accessibilityIdentifier("bulletin.open.\(item.id)")
     }
 
     private func rows(at now: Date) -> some View {
@@ -209,23 +220,17 @@ struct SchoolBulletinsView: View {
             }
             if !featured.isEmpty {
                 Section("优先关注") {
-                    ForEach(featured) { item in
-                        NavigationLink { BulletinReader(id:item.id) } label: { BulletinLine(item:item,now:now) }
-                    }
+                    ForEach(featured) { item in bulletinLink(item,at:now) }
                 }
             }
             if !regular.isEmpty {
                 Section {
-                    ForEach(regular) { item in
-                        NavigationLink { BulletinReader(id:item.id) } label: { BulletinLine(item:item,now:now) }
-                    }
+                    ForEach(regular) { item in bulletinLink(item,at:now) }
                 } header: { if !featured.isEmpty { Text("其他通知") } }
             }
             if !past.isEmpty {
                 Section("已办与过往") {
-                    ForEach(past) { item in
-                        NavigationLink { BulletinReader(id:item.id) } label: { BulletinLine(item:item,now:now) }
-                    }
+                    ForEach(past) { item in bulletinLink(item,at:now) }
                 }
             }
             if let error { UniErrorState(error) { Task { await load() } } }
@@ -308,7 +313,7 @@ private struct BulletinByline: View {
         Label(item.sourceLabel,systemImage:item.official ? "checkmark.seal.fill" :
                 item.publisherKind == "STUDENT" ? "person.2.fill" : "square.and.pencil")
             .font(detail ? .subheadline.weight(.medium) : .caption.weight(.medium))
-            .foregroundStyle(item.official ? UniColor.blue : UniColor.secondary)
+            .foregroundStyle(item.official ? UniColor.link : UniColor.secondary)
             .fixedSize(horizontal:false,vertical:true)
     }
 }
@@ -333,7 +338,8 @@ private struct BulletinDueStamp: View {
     }
 
     private func clock(_ time:String) -> some View {
-        ViewThatFits(in:.horizontal) {
+        let tint = date.timeIntervalSince(now) <= 3600 ? UniColor.danger : UniColor.link
+        return ViewThatFits(in:.horizontal) {
             HStack(spacing:7) {
                 Label(item.timeLabel(at:now),systemImage:"clock").font(.footnote.bold())
                 Text(time).font(.headline.monospacedDigit())
@@ -343,9 +349,9 @@ private struct BulletinDueStamp: View {
                 Text(time).font(.headline.monospacedDigit())
             }
         }
-        .foregroundStyle(UniColor.danger)
+        .foregroundStyle(tint)
         .padding(.horizontal,10).padding(.vertical,5)
-        .background(UniColor.danger.opacity(0.09),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        .background(tint.opacity(0.09),in:RoundedRectangle(cornerRadius:10,style:.continuous))
     }
 }
 
@@ -359,48 +365,54 @@ private struct BulletinLine: View {
         let rank = item.rank(at:now)
         let featured = rank < 2
         let latest = state == "ACTIVE" || state == "INFO"
+        let header = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:6))
+            : AnyLayout(HStackLayout(spacing:9))
         return VStack(alignment:.leading,spacing:featured ? 10 : 7) {
-            HStack {
-                BulletinByline(item:item)
-                Spacer(minLength:6)
-                if item.following {
-                    Image(systemName:"bell.fill").font(.caption).foregroundStyle(UniColor.blue).accessibilityLabel("已关注")
+            header {
+                if item.emphasizePriority(at: now) {
+                    Label("重要",systemImage:"flag.fill").font(.caption.bold())
+                        .foregroundStyle(UniColor.link)
+                        .padding(.horizontal,7).padding(.vertical,3)
+                        .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:7,style:.continuous))
+                        .layoutPriority(1)
                 }
-            }
-            if item.emphasizePriority(at: now) {
-                Label("重要",systemImage:"flag.fill").font(.caption.bold())
-                    .foregroundStyle(UniColor.danger)
+                BulletinByline(item:item)
+                if item.following {
+                    if type < .xxLarge { Spacer(minLength:0) }
+                    Image(systemName:"bell.fill").font(.caption).foregroundStyle(UniColor.link).accessibilityLabel("已关注")
+                }
             }
             Text(item.title).font(featured ? .title3.bold() : .headline)
                 .foregroundStyle(latest ? UniColor.ink : UniColor.secondary)
-                .lineLimit(type.isAccessibilitySize ? nil : 2).fixedSize(horizontal:false,vertical:true)
+                .lineSpacing(3).lineLimit(type.isAccessibilitySize ? nil : featured ? 3 : 2)
+                .fixedSize(horizontal:false,vertical:true)
             if featured && !item.audience.isEmpty {
                 Text(item.audience).font(.subheadline).foregroundStyle(.secondary).lineLimit(type.isAccessibilitySize ? nil : 2)
             }
             if state == "ACTIVE", let date = BulletinDraft.parse(item.deadline) {
                 if item.checkedEdition {
-                    Label("第 \(item.version) 版已办",systemImage:"checkmark.circle.fill").font(.footnote).foregroundStyle(UniColor.jade)
+                    Label("第 \(item.version) 版已办",systemImage:"checkmark.circle.fill").font(.footnote).foregroundStyle(UniColor.secondary)
                 } else if rank == 0 {
-                    if item.needsReview { Text("新版待核对").font(.footnote.bold()).foregroundStyle(UniColor.gold) }
+                    if item.needsReview { Text("新版待核对").font(.footnote.bold()).foregroundStyle(UniColor.link) }
                     BulletinDueStamp(item:item,now:now,date:date)
                 } else {
-                    if item.needsReview { Text("新版待核对").font(.footnote.bold()).foregroundStyle(UniColor.gold) }
-                    let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) :
+                    if item.needsReview { Text("新版待核对").font(.footnote.bold()).foregroundStyle(UniColor.link) }
+                    let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) :
                         AnyLayout(HStackLayout(spacing:10))
                     layout {
                         Label(item.timeLabel(at:now),systemImage:"clock")
                             .font(featured ? .subheadline.bold() : .footnote.weight(.medium))
-                            .foregroundStyle(date.timeIntervalSince(now) <= 86400 ? UniColor.danger : UniColor.blue)
+                            .foregroundStyle(UniColor.link)
                         Text(BulletinDraft.campusStamp(date)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
             } else {
                 Label(item.statusLabel(at:now),systemImage:state == "INFO" ? "info.circle" :
                         state == "REVIEW" ? "exclamationmark.circle" : "clock.arrow.circlepath")
-                    .font(.footnote.weight(.medium)).foregroundStyle(state == "REVIEW" ? UniColor.gold : UniColor.secondary)
+                    .font(.footnote.weight(.medium)).foregroundStyle(state == "REVIEW" ? UniColor.inkSoft : UniColor.secondary)
             }
             if item.feedbackCount > 0 {
-                Text("待核对的反馈 \(item.feedbackCount) 条").font(.footnote).foregroundStyle(UniColor.danger)
+                Text("待核对的反馈 \(item.feedbackCount) 条").font(.footnote).foregroundStyle(UniColor.link)
             }
         }.padding(.vertical,featured ? 10 : 5)
     }
@@ -482,10 +494,10 @@ struct BulletinReader: View {
             }
             if state != "WITHDRAWN" || record.canEdit {
                 Section(state == "INFO" ? "通知内容" : active ? "如何办理" : "原文说明（仅供查阅）") {
-                    Text(item.instructions).textSelection(.enabled)
+                    Text(item.instructions).lineSpacing(5).foregroundStyle(UniColor.ink).textSelection(.enabled)
                 }
                 Section("核对依据") {
-                    Text(item.evidence).textSelection(.enabled)
+                    Text(item.evidence).lineSpacing(4).foregroundStyle(UniColor.inkSoft).textSelection(.enabled)
                     let topics = GuideQuestion(item.title).topics
                     if let topic = topics.first {
                         NavigationLink { GuideByID(id:topic) } label: {
@@ -624,54 +636,77 @@ private struct BulletinHeading: View {
     let now: Date
     let hasClass: Bool
     @Environment(\.dynamicTypeSize) private var type
+
     var body: some View {
-        let source = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:5)) :
-            AnyLayout(HStackLayout(spacing:12))
-        return VStack(alignment:.leading,spacing:13) {
+        let source = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:6))
+            : AnyLayout(HStackLayout(spacing:10))
+        return VStack(alignment:.leading,spacing:14) {
             source {
                 BulletinByline(item:item,detail:true)
-                if !type.isAccessibilitySize { Spacer(minLength:0) }
-                Text("第 \(item.version) 版").font(.caption).foregroundStyle(.secondary).layoutPriority(1)
+                if type < .xxLarge { Spacer(minLength:0) }
+                Text("第 \(item.version) 版").font(.caption).foregroundStyle(UniColor.secondary).layoutPriority(1)
             }
-            if item.emphasizePriority(at: now) {
-                Label("重要通知",systemImage:"flag.fill").font(.caption.bold()).foregroundStyle(UniColor.danger)
+            VStack(alignment:.leading,spacing:8) {
+                if item.emphasizePriority(at:now) {
+                    Label("重要通知",systemImage:"flag.fill").font(.footnote.bold()).foregroundStyle(UniColor.link)
+                }
+                Text(item.title).font(.title2.bold()).lineSpacing(4).foregroundStyle(UniColor.ink)
+                    .fixedSize(horizontal:false,vertical:true)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("bulletin.detail.title")
             }
-            Text(item.title).font(.title2.bold()).fixedSize(horizontal:false,vertical:true)
+            statusPanel
             if item.state != "WITHDRAWN" {
-                Text("原文  ·  " + item.sourceName + "  ·  " + item.publishedOn).font(.footnote).foregroundStyle(.secondary)
-                if let url = item.source, let host = url.host {
-                    Link(destination:url) {
-                        Label("查看原文 · " + host,systemImage:"arrow.up.right.square")
-                            .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
-                            .frame(minHeight:44)
-                    }.buttonStyle(.borderless)
+                VStack(alignment:.leading,spacing:3) {
+                    Text("原文  ·  " + item.sourceName + "  ·  " + item.publishedOn)
+                        .font(.footnote).foregroundStyle(UniColor.secondary)
+                        .fixedSize(horizontal:false,vertical:true)
+                    if let url = item.source, let host = url.host {
+                        Link(destination:url) {
+                            Label("查看原文 · " + host,systemImage:"arrow.up.right.square")
+                                .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                                .foregroundStyle(UniColor.link).frame(minHeight:44)
+                        }.buttonStyle(.borderless)
+                    }
                 }
             }
-            VStack(alignment:.leading,spacing:6) {
-                if item.status(at:now) == "ACTIVE", let due = BulletinDraft.parse(item.deadline) {
-                    Label(item.checkedEdition ? "本版已办" : due.timeIntervalSince(now) <= 3600 ? "即将截止" : item.timeLabel(at:now),
-                          systemImage:item.checkedEdition ? "checkmark.circle.fill" : "calendar")
-                        .font(.title3.bold()).monospacedDigit()
-                        .foregroundStyle(item.checkedEdition ? UniColor.jade : due.timeIntervalSince(now) <= 86400 ? UniColor.danger : UniColor.blue)
-                    Text(BulletinDraft.campusStamp(due) + " 截止  ·  北京时间").font(.footnote).monospacedDigit().foregroundStyle(.secondary)
-                    Text(item.audience).font(.subheadline)
-                    if hasClass && !item.checkedEdition {
-                        Text("截止时你有课，建议提前办理").font(.footnote.weight(.medium)).foregroundStyle(UniColor.gold)
-                    }
-                } else {
-                    Text(item.statusLabel(at:now)).font(.headline)
+        }.padding(.vertical,6)
+    }
+
+    private var statusPanel: some View {
+        VStack(alignment:.leading,spacing:9) {
+            if item.status(at:now) == "ACTIVE", let due = BulletinDraft.parse(item.deadline) {
+                let urgent = !item.checkedEdition && due.timeIntervalSince(now) <= 3600
+                Label(item.checkedEdition ? "本版已办" : urgent ? "即将截止" : item.timeLabel(at:now),
+                      systemImage:item.checkedEdition ? "checkmark.circle.fill" : "clock")
+                    .font(.headline).foregroundStyle(urgent ? UniColor.danger : UniColor.link)
+                Text(BulletinDraft.campusStamp(due) + " 截止  ·  北京时间")
+                    .font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(UniColor.ink)
+                    .fixedSize(horizontal:false,vertical:true)
+                if hasClass && !item.checkedEdition {
+                    Label("截止时你有课，建议提前办理",systemImage:"calendar.badge.clock")
+                        .font(.footnote.weight(.medium)).foregroundStyle(UniColor.inkSoft)
+                }
+            } else {
+                Text(item.statusLabel(at:now)).font(.headline).foregroundStyle(UniColor.ink)
+                Group {
                     switch item.status(at:now) {
-                    case "WITHDRAWN": Text("发布者已撤回原文，请勿按原安排办理。").font(.subheadline)
-                    case "INFO": Text("只需了解。关注后，内容有更新时会通知你。").font(.subheadline)
-                    case "EXPIRED": Text("本期安排已结束，请查看最新原文。").font(.subheadline)
-                    default: Text("正在核实内容。请先向发布单位确认。").font(.subheadline)
+                    case "WITHDRAWN": Text("发布者已撤回原文，请勿按原安排办理。")
+                    case "INFO": Text("只需了解。关注后，内容有更新时会通知你。")
+                    case "EXPIRED": Text("本期安排已结束，请查看最新原文。")
+                    default: Text("正在核实内容。请先向发布单位确认。")
                     }
-                    if !item.audience.isEmpty { Text(item.audience).font(.footnote) }
-                }
+                }.font(.subheadline).foregroundStyle(UniColor.inkSoft)
             }
-            .frame(maxWidth:.infinity,alignment:.leading).padding(14)
-            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:16,style:.continuous))
-        }.padding(.vertical,4)
+            if !item.audience.isEmpty {
+                Divider()
+                Label(item.audience,systemImage:"person.2")
+                    .font(.subheadline).foregroundStyle(UniColor.inkSoft)
+                    .fixedSize(horizontal:false,vertical:true)
+            }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).padding(14)
+        .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
     }
 }
 

@@ -109,10 +109,10 @@ struct ChannelThread: View {
                     ChannelSpace(id: group)
                 } label: {
                     HStack {
-                        Text("进入 \(circle.name)").font(.subheadline.weight(.medium))
+                        Text("进入 \(circle.name)").font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                         Image(systemName: "chevron.right").font(.caption)
                     }.foregroundStyle(UniColor.link).padding(.horizontal,17).frame(minHeight:44)
-                }
+                }.buttonStyle(TactileButton())
                 Divider()
                 Text("\(item.replies) 条回复").font(.headline).padding(.horizontal, 17).padding(.vertical, 10)
                 ForEach(replies.rows) { reply in
@@ -154,6 +154,7 @@ struct ChannelThread: View {
                                 icon: "bubble.left") { await loadReplies(more: $0) }
             }
         }
+        .studentPlates([item.author.uid])
         .replyReading(reader, viewport: $reading) {
             scrollTarget = nil
             pendingChild = nil
@@ -183,6 +184,7 @@ struct ChannelThread: View {
                             .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
                             .padding(.horizontal, 14).padding(.vertical, 8)
                     }.buttonStyle(TactileButton(scale:0.99)).accessibilityLabel("参与讨论")
+                    .accessibilityIdentifier("circle.thread.\(id)")
                 }
             }.background(UniColor.surface)
         }

@@ -8,6 +8,7 @@ import UniPOUI
 struct ActivityRosterView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var still
     let activity: ActivityView
 
     @State private var filter: String
@@ -59,7 +60,12 @@ struct ActivityRosterView: View {
             .background(UniColor.surface)
             .navigationTitle("报名名单")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement: .topBarTrailing) { Button("关闭") { dismiss() }.disabled(busyID != nil) } }
+            .toolbar {
+                UniTopItem(placement: .topBarTrailing) {
+                    Button("关闭") { dismiss() }.disabled(busyID != nil)
+                        .accessibilityIdentifier("activity.roster.close")
+                }
+            }
             .refreshable { if busyID == nil { await load(more: false) } }
             .task(id:watch) { [snapshot = watch] in await observeRoster(snapshot) }
             .fullScreenCover(item: Binding(get: { verified ? removal : nil }, set: { if verified { removal = $0 } })) { entry in
@@ -133,7 +139,8 @@ struct ActivityRosterView: View {
                 }
                 ForEach(entries) { entry in
                     if entry.profileAvailable {
-                        row(entry).disabled(busyID != nil).listRowBackground(UniColor.surface)
+                        row(entry).disabled(busyID != nil)
+                            .listRowSeparatorTint(UniColor.mist).listRowBackground(UniColor.surface)
                     } else {
                         Label("资料暂不可用",systemImage:"person.crop.circle.badge.questionmark")
                             .font(.subheadline).foregroundStyle(.secondary).frame(minHeight:44)
@@ -153,12 +160,26 @@ struct ActivityRosterView: View {
     }
 
     private func summary(_ page: ActivityRosterPage) -> some View {
-        let columns = type >= .xxLarge ? 2 : (activity.requireApproval ? 4 : 3)
-        return VStack(alignment: .leading, spacing: 13) {
-            Text(activity.title).uniFont(18, weight: .bold).foregroundStyle(UniColor.ink)
-                .accessibilityAddTraits(.isHeader)
+        let columns = type >= .accessibility3 ? 1 : type >= .xxLarge ? 2 : (activity.requireApproval ? 4 : 3)
+        let time = ActivityTime.range(activity.startsAt, activity.endsAt)
+        return VStack(alignment:.leading,spacing:12) {
+            VStack(alignment:.leading,spacing:7) {
+                Text(activity.title).font(.title3.weight(.semibold)).foregroundStyle(UniColor.ink)
+                    .fixedSize(horizontal:false,vertical:true).accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("activity.roster.summary")
+                if !time.isEmpty {
+                    Label(time,systemImage:"calendar")
+                        .font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+                if !activity.location.isEmpty {
+                    Label(activity.location,systemImage:"mappin.and.ellipse")
+                        .font(.footnote).foregroundStyle(UniColor.secondary)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+            }
             if search.isFiltering {
-                Text("整场活动统计").font(.caption).foregroundStyle(.secondary)
+                Text("整场活动统计").font(.caption).foregroundStyle(UniColor.secondary)
             }
             if page.canManage != true {
                 let labels = [StudentPower.review, .disqualify].filter { page.allows($0) }.map(\.label)
@@ -166,25 +187,28 @@ struct ActivityRosterView: View {
                       systemImage: labels.isEmpty ? "eye" : "person.crop.circle.badge.checkmark")
                     .font(.footnote).foregroundStyle(UniColor.link)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 8), count: columns),
-                      alignment: .leading, spacing: 12) {
-                stat("已报名", page.registeredCount)
-                stat("已签到", page.checkedInCount, shade: UniColor.jade)
-                stat("候补", page.waitlistCount)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:0),spacing:6),count:columns),
+                      alignment:.leading, spacing:10) {
                 if activity.requireApproval {
-                    stat("待审核", page.pendingCount, shade: page.pendingCount > 0 ? UniColor.warmLabel : UniColor.ink)
+                    stat("待审核",page.pendingCount,highlight:page.pendingCount > 0)
                 }
+                stat("已报名",page.registeredCount)
+                stat("候补",page.waitlistCount)
+                stat("已签到",page.checkedInCount)
             }
-            .padding(.vertical, 13).padding(.horizontal, 6)
-            .background(UniColor.paper, in: RoundedRectangle(cornerRadius: UniRadius.button, style: .continuous))
-        }.padding(.top, 8)
+            .padding(.vertical,14).padding(.horizontal,8)
+            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:UniRadius.button,style:.continuous))
+        }.padding(.top,10).padding(.bottom,5)
     }
 
-    private func stat(_ title: String, _ value: Int, shade: Color = UniColor.ink) -> some View {
-        VStack(spacing: 4) {
-            Text("\(value)").uniFont(21, weight: .bold, design: .rounded)
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(shade)
-            Text(title).uniFont(12, weight: .medium).foregroundStyle(UniColor.secondary)
+    private func stat(_ title:String, _ value:Int, highlight:Bool = false) -> some View {
+        let layout = type >= .accessibility3 ? AnyLayout(HStackLayout(spacing:12)) : AnyLayout(VStackLayout(spacing:4))
+        return layout {
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(highlight ? UniColor.link : UniColor.secondary)
+            Text("\(value)").font(.system(.title3,design:.rounded,weight:.semibold))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                .foregroundStyle(highlight ? UniColor.link : UniColor.ink)
+                .contentTransition(still ? .identity : .numericText())
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -192,11 +216,11 @@ struct ActivityRosterView: View {
 
     private func row(_ entry: ActivityRosterEntry) -> some View {
         let stacked = type >= .xxLarge || page?.canReview(entry) == true
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) :
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 11)) :
             AnyLayout(HStackLayout(alignment: .center, spacing: 10))
         return layout {
-            HStack(spacing: 12) {
-                UniAvatar(url: entry.avatarUrl, name: entry.nickname, size: 42, shape: .circle)
+            HStack(alignment:.top,spacing:12) {
+                UniAvatar(url: entry.avatarUrl, name: entry.nickname, size: 40, shape: .circle)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.nickname).uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
                     let note = detail(entry)
@@ -213,7 +237,7 @@ struct ActivityRosterView: View {
                     .frame(maxWidth: stacked ? .infinity : nil, alignment: .trailing)
             }
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 9)
     }
 
     @ViewBuilder
@@ -221,13 +245,20 @@ struct ActivityRosterView: View {
         if entry.mine == true {
             Text("本人回避").font(.caption).foregroundStyle(.secondary)
         } else if page?.canReview(entry) == true {
-            HStack(spacing: 8) {
-                Button("拒绝") { Task { await perform(entry, "reject") } }
-                    .buttonStyle(UniAction()).tint(UniColor.secondary)
-                Button("通过") { Task { await perform(entry, "approve") } }
-                    .buttonStyle(UniAction(primary:true)).tint(UniColor.actionFill)
+            let choices = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:9)) : AnyLayout(HStackLayout(spacing:10))
+            choices {
+                Button { Task { await perform(entry,"reject") } } label: {
+                    Text("拒绝").frame(maxWidth:.infinity,minHeight:24)
+                }
+                .buttonStyle(UniAction()).accessibilityHint("拒绝这份报名申请")
+                .accessibilityIdentifier("activity.roster.reject.\(entry.id)")
+                Button { Task { await perform(entry,"approve") } } label: {
+                    Text("通过").frame(maxWidth:.infinity,minHeight:24)
+                }
+                .buttonStyle(UniAction(primary:true)).accessibilityHint("通过这份报名申请")
+                .accessibilityIdentifier("activity.roster.approve.\(entry.id)")
             }
-            .uniFont(12, weight: .semibold)
+            .padding(.leading,type >= .xxLarge ? 0 : 52)
         } else if page?.canRevokeCheckin(entry) == true {
             UniMenu {
                 if entry.revocable {
@@ -259,7 +290,7 @@ struct ActivityRosterView: View {
             Text(entry.statusLabel).uniFont(12, weight: .semibold)
                 .foregroundStyle(entry.checkinRevokedAt != nil ? UniColor.danger :
                                  entry.checkedInAt != nil ? UniColor.jade : UniColor.secondary)
-                .fixedSize(horizontal: true, vertical: false)
+                .fixedSize(horizontal: !type.isAccessibilitySize, vertical: true)
         }
     }
 

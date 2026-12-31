@@ -34,8 +34,8 @@ private struct UniTopAction: ButtonStyle {
     }
 }
 
-/// Individual controls in the navigation bar have the same ink and hit targets
-/// as their counterparts in a page. The system still manages pop and keyboard.
+/// iOS 26 owns the navigation material, grouping, hit area and interactive
+/// transitions. Earlier releases use the compact, high-contrast action style.
 public struct UniTopItem<Content: View>: ToolbarContent {
     private let placement: ToolbarItemPlacement
     private let content: Content
@@ -49,8 +49,8 @@ public struct UniTopItem<Content: View>: ToolbarContent {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             ToolbarItem(placement: placement) {
-                content.tint(UniColor.inkSoft).buttonStyle(UniTopAction())
-            }.sharedBackgroundVisibility(.hidden)
+                content.buttonStyle(.automatic)
+            }.sharedBackgroundVisibility(.automatic)
         } else {
             ToolbarItem(placement: placement) {
                 content.tint(UniColor.inkSoft).buttonStyle(UniTopAction())
@@ -75,8 +75,8 @@ public struct UniTopGroup<Content: View>: ToolbarContent {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             ToolbarItemGroup(placement: placement) {
-                content.tint(UniColor.inkSoft).buttonStyle(UniTopAction())
-            }.sharedBackgroundVisibility(.hidden)
+                content.buttonStyle(.automatic)
+            }.sharedBackgroundVisibility(.automatic)
         } else {
             ToolbarItemGroup(placement: placement) {
                 content.tint(UniColor.inkSoft).buttonStyle(UniTopAction())
@@ -203,24 +203,73 @@ public struct UniChoiceBar<Value: Hashable>: View {
     }
 }
 
+/// A physical-pixel divider for rows that belong together. Only the text
+/// column is separated, so the icon gutter is continuous while scrolling.
+public struct UniInsetRule: View {
+    private let leading: CGFloat
+    private let trailing: CGFloat
+    @Environment(\.displayScale) private var scale
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    public init(leading: CGFloat = 0, trailing: CGFloat = 0) {
+        self.leading = leading
+        self.trailing = trailing
+    }
+
+    public var body: some View {
+        Rectangle()
+            .fill(contrast == .increased ? UniColor.tertiary : UniColor.mist)
+            .frame(height: contrast == .increased ? 1 : 1 / max(1, scale))
+            .padding(.leading, leading).padding(.trailing, trailing)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct GroupedSurface: ViewModifier {
+    var radius: CGFloat
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(UniColor.surface, in: shape)
+            .overlay {
+                if contrast == .increased {
+                    shape.strokeBorder(UniColor.tertiary, lineWidth: 1).allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+public extension View {
+    func uniGroupedSurface(radius: CGFloat = UniRadius.tile) -> some View {
+        modifier(GroupedSurface(radius: radius))
+    }
+}
+
 /// Editors share a single continuous paper surface with inset hairlines. List
 /// preserves row swipes, accessibility grouping and native keyboard avoidance.
 public struct UniEditor<Content: View>: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
     private let content: Content
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
     public var body: some View {
+        let side: CGFloat = typeSize.isAccessibilitySize ? 16 : 20
         List {
             content
                 .listRowBackground(UniColor.surface)
-                .listRowInsets(EdgeInsets(top: 11, leading: 20, bottom: 11, trailing: 20))
-                .listRowSeparatorTint(UniColor.mist)
+                .listRowInsets(EdgeInsets(top: 12, leading: side, bottom: 12, trailing: side))
+                .listRowSeparatorTint(contrast == .increased ? UniColor.tertiary : UniColor.mist)
                 .listSectionSeparator(.hidden)
         }
         .listStyle(.plain)
-        .environment(\.defaultMinListRowHeight, 50)
-        .headerProminence(.increased)
+        .environment(\.defaultMinListRowHeight, 52)
+        .listSectionSpacing(.compact)
+        .textCase(nil)
         .scrollContentBackground(.hidden)
-        .background(UniColor.surface)
+        .background(UniColor.paper)
         .tint(UniColor.link)
         .scrollDismissesKeyboard(.interactively)
     }
@@ -257,9 +306,9 @@ public struct UniDirectory<Content: View>: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .background(UniColor.surface)
-        .environment(\.defaultMinListRowHeight, purpose == .management ? 52 : 48)
-        .headerProminence(.increased)
+        .background(purpose == .management ? UniColor.paper : UniColor.surface)
+        .environment(\.defaultMinListRowHeight, purpose == .management ? 54 : 48)
+        .headerProminence(purpose == .reading ? .increased : .standard)
         .textCase(nil)
         .tint(UniColor.link)
         .scrollDismissesKeyboard(.interactively)

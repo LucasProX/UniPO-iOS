@@ -77,7 +77,16 @@ struct RoomPeople: View {
     private var roster: some View {
         Group {
             if let info = timeline.detail, allowed {
-                List {
+                UniDirectory {
+                    if select == nil, initial == .active, query.isEmpty {
+                        HStack(spacing:8) {
+                            Text("全部成员").font(.subheadline.weight(.medium))
+                            Text("\(info.room.memberCount)").font(.subheadline.monospacedDigit())
+                        }
+                        .foregroundStyle(UniColor.secondary)
+                        .accessibilityElement(children:.combine).accessibilityAddTraits(.isHeader)
+                        .listRowSeparator(.hidden)
+                    }
                     if initial == .requests {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(info.room.title).font(.headline)
@@ -98,7 +107,7 @@ struct RoomPeople: View {
                         }
                     }
                     RoomListTail(list:list,empty:query.isEmpty ? initial.empty : "没有匹配的同学") { await load(more:$0) }
-                }.listStyle(.plain)
+                }
                 .uniSearchBar(text: $query, prompt: "查找昵称或 UID")
             } else { UniFeedback("名单不可用",systemImage:"lock") }
         }
@@ -109,7 +118,9 @@ struct RoomPeople: View {
                                              : AnyLayout(HStackLayout(spacing:12))
         return layout {
             if let select {
-                Button { select(member) } label: { identity(member) }.buttonStyle(.plain)
+                Button { select(member) } label: { identity(member) }
+                    .buttonStyle(TactileButton(scale:0.985))
+                    .accessibilityIdentifier("group.member.\(member.id)")
                     .disabled(!member.role.active || !StudentPlate.visibleUID(member.uid))
             } else {
                 profile(member)
@@ -198,6 +209,7 @@ struct RoomPeople: View {
         UserProfileLink(uid:member.uid,name:member.name) { identity(member) }
             .disabled(!StudentPlate.visibleUID(member.uid))
             .accessibilityValue(spokenIdentity(member))
+            .accessibilityIdentifier("group.member.\(member.id)")
     }
 
     private func spokenIdentity(_ member: RoomPerson) -> String {
@@ -215,15 +227,18 @@ struct RoomPeople: View {
     private func identity(_ member: RoomPerson) -> some View {
         let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4))
                                      : AnyLayout(HStackLayout(spacing:5))
-        return HStack(spacing:11) {
-            UniAvatar(url:member.avatarUrl,name:member.nickname,size:43,shape:.circle)
-            VStack(alignment:.leading,spacing:4) {
+        return HStack(alignment:.center,spacing:13) {
+            UniAvatar(url:member.avatarUrl,name:member.nickname,size:48,shape:.circle)
+            VStack(alignment:.leading,spacing:5) {
                 layout {
-                    Text(member.name).font(.body.weight(.medium)).lineLimit(type.isAccessibilitySize ? nil : 1)
+                    Text(verbatim:member.name).font(.body.weight(.semibold))
+                        .lineLimit(type.isAccessibilitySize ? nil : 2)
                     if member.role.active && StudentPlate.visibleUID(member.uid) {
                         HStack(spacing:5) {
                             if member.role.staff {
                                 Text(member.role.label).font(.caption2.weight(.semibold)).foregroundStyle(UniColor.link)
+                                    .padding(.horizontal,6).padding(.vertical,3)
+                                    .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:5))
                             }
                             // An absent seat card must not fall back to a surrounding feed's nameplate.
                             if let card = member.card, card.uid == member.uid {
@@ -232,13 +247,21 @@ struct RoomPeople: View {
                         }.layoutPriority(1)
                     }
                 }
-                Text((member.name == member.nickname ? "" : member.nickname + " · ") + member.uid)
-                    .lineLimit(type.isAccessibilitySize ? nil : 2).font(.caption).foregroundStyle(.secondary)
+                Text(verbatim:identityDetail(member))
+                    .lineLimit(type.isAccessibilitySize ? nil : 2).font(.footnote).foregroundStyle(UniColor.secondary)
                 if member.muted { Text("禁言中").font(.caption).foregroundStyle(UniColor.secondary) }
                 if initial != .requests, let note = member.note, !note.isEmpty { Text(note).font(.subheadline).foregroundStyle(.secondary) }
             }
             Spacer(minLength:0)
-        }.foregroundStyle(.primary).contentShape(Rectangle())
+        }.foregroundStyle(UniColor.ink).contentShape(Rectangle())
+    }
+
+    private func identityDetail(_ member: RoomPerson) -> String {
+        var details = [String]()
+        if member.id == auth.profile?.id { details.append("我") }
+        if member.name != member.nickname { details.append(member.nickname) }
+        if StudentPlate.visibleUID(member.uid) { details.append("UID " + member.uid) }
+        return details.joined(separator:" · ")
     }
 
     private func application(_ info: RoomDetail, member: RoomPerson) -> some View {
@@ -261,7 +284,7 @@ struct RoomPeople: View {
                         Text("同意入群").fontWeight(.medium)
                             .frame(maxWidth:.infinity,minHeight:44)
                             .foregroundStyle(.white).background(UniColor.actionFill,in:RoundedRectangle(cornerRadius:14))
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(TactileButton())
                     .accessibilityLabel("同意\(member.nickname)入群")
                 }.font(.subheadline)
             }
@@ -309,7 +332,10 @@ struct RoomPeople: View {
                     }
                     UniMenuOption("移出群聊",role:.destructive) { choose("REMOVE","移出群聊",person) }
                 }
-            } label: { Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle()) }
+            } label: {
+                Image(systemName:"ellipsis").font(.body.weight(.medium)).foregroundStyle(UniColor.secondary)
+                    .frame(width:44,height:44).contentShape(Rectangle())
+            }
             .accessibilityLabel("与" + person.name + "互动")
         }
     }

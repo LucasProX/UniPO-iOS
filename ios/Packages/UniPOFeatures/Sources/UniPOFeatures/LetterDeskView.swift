@@ -9,21 +9,40 @@ import ImageIO
 private struct DeskEnvelope: View {
     let tray: LetterTray
 
-    private var symbol:String {
-        switch tray {
-        case .waiting: return "envelope"
-        case .held: return "envelope.open"
-        case .done: return "checkmark.circle"
-        }
-    }
-
     var body: some View {
-        Image(systemName:symbol).font(.title3.weight(.medium))
-            .foregroundStyle(tray == .done ? UniColor.tertiary : UniColor.link)
-            .frame(width:40,height:40)
-            .background(tray == .done ? UniColor.paper : UniColor.link.opacity(0.08),
-                        in:RoundedRectangle(cornerRadius:12,style:.continuous))
-            .accessibilityHidden(true)
+        ZStack(alignment: .bottomTrailing) {
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                let color = tray == .done ? UniColor.tertiary : UniColor.link
+                let outline = Path(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: 5)
+                context.fill(outline, with: .color(color.opacity(0.06)))
+                context.clip(to: outline)
+                var folds = Path()
+                folds.move(to: CGPoint(x: 0, y: h))
+                folds.addLine(to: CGPoint(x: w / 2, y: h * 0.33))
+                folds.addLine(to: CGPoint(x: w, y: h))
+                context.fill(folds, with: .color(color.opacity(0.045)))
+                context.stroke(folds, with: .color(color.opacity(0.34)), lineWidth: 0.8)
+                var flap = Path()
+                flap.move(to: .zero)
+                flap.addLine(to: CGPoint(x: w / 2 - 3, y: h * 0.53))
+                flap.addQuadCurve(to: CGPoint(x: w / 2 + 3, y: h * 0.53),
+                                  control: CGPoint(x: w / 2, y: h * 0.63))
+                flap.addLine(to: CGPoint(x: w, y: 0))
+                context.fill(flap, with: .color(UniColor.surface))
+                context.fill(flap, with: .color(color.opacity(0.075)))
+                context.stroke(flap, with: .color(color.opacity(0.62)), lineWidth: 1)
+                context.stroke(outline, with: .color(color.opacity(0.62)), lineWidth: 1.8)
+            }
+            if tray != .waiting {
+                Image(systemName: tray == .held ? "clock.fill" : "checkmark.circle.fill")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(tray == .held ? UniColor.link : UniColor.tertiary)
+                    .padding(2).background(UniColor.surface, in: Circle()).offset(x: 4, y: 4)
+            }
+        }
+        .frame(width: 48, height: 34)
+        .accessibilityHidden(true)
     }
 }
 
@@ -144,7 +163,7 @@ private struct DeskRow: View {
                 let time = letter.state == .done ? letter.decidedAt : letter.submittedAt
                 line(DeskTime.date(time),expired:letter.state == .held)
             }
-            MailRule().padding(.leading,type.isAccessibilitySize ? 0 : 53)
+            MailRule(dashed: true).padding(.leading, type.isAccessibilitySize ? 0 : 61)
         }
     }
 
@@ -155,18 +174,25 @@ private struct DeskRow: View {
         return layout {
             HStack(spacing:13) {
                 if !type.isAccessibilitySize { DeskEnvelope(tray:letter.state) }
-                VStack(alignment:.leading,spacing:5) {
-                    Text(time).font(.headline.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(urgent ? UniColor.danger : UniColor.ink)
-                    Text("来信 #\(String(letter.id))")
-                        .font(.subheadline).monospacedDigit().foregroundStyle(UniColor.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    if letter.state == .held {
+                        Text(time).font(.headline.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(urgent ? UniColor.danger : UniColor.ink)
+                        Text("来信 #\(String(letter.id))")
+                            .font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                    } else {
+                        Text("来信 #\(String(letter.id))")
+                            .font(.body.weight(.semibold)).monospacedDigit().foregroundStyle(UniColor.ink)
+                        Text((letter.state == .done ? "处理于 " : "收到于 ") + time)
+                            .font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                    }
                 }
                 .fixedSize(horizontal:false,vertical:true)
                 .accessibilityElement(children:.combine)
             }.frame(maxWidth:.infinity,alignment:.leading)
             controls(expired:expired)
-                .padding(.leading,large && !type.isAccessibilitySize ? 53 : 0)
-        }.padding(.vertical,14)
+                .padding(.leading, large && !type.isAccessibilitySize ? 61 : 0)
+        }.padding(.vertical, 18)
     }
 
     @ViewBuilder private func controls(expired: Bool) -> some View {
@@ -258,7 +284,6 @@ struct LetterDeskView: View {
         .background(UniColor.surface.ignoresSafeArea())
         .tint(UniColor.link)
         .navigationTitle("表白墙审核").navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(UniColor.surface,for:.navigationBar)
         .toolbar {
             UniTopItem(placement:.topBarTrailing) {
                 Button("规则") { rules = true }.foregroundStyle(UniColor.link)
@@ -287,25 +312,36 @@ struct LetterDeskView: View {
     }
 
     private var heading: some View {
-        VStack(alignment:.leading,spacing:8) {
-            HStack(alignment:.firstTextBaseline,spacing:9) {
+        let layout = type >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return VStack(alignment: .leading, spacing: 8) {
+            layout {
                 Text("收信箱").font(.title2.bold()).foregroundStyle(UniColor.ink)
                     .accessibilityAddTraits(.isHeader)
-                Spacer(minLength:0)
-                if let total = counts?.held, !type.isAccessibilitySize {
-                    Label("在审 \(total) / 3",systemImage:"tray")
-                        .font(.footnote.weight(.medium)).monospacedDigit()
-                        .foregroundStyle(UniColor.secondary)
-                        .contentTransition(reduced ? .identity : .numericText())
-                        .animation(reduced ? nil : UniMotion.feedback,value:total)
-                        .accessibilityLabel("正在审阅 \(total) 封，最多 3 封")
+                if type < .xxLarge { Spacer(minLength: 0) }
+                if let total = counts?.held {
+                    HStack(spacing: 9) {
+                        HStack(spacing: 3) {
+                            ForEach(0..<3, id: \.self) { index in
+                                Capsule().fill(index < total ? UniColor.link : UniColor.mist)
+                                    .frame(width: 11, height: 5)
+                            }
+                        }.accessibilityHidden(true)
+                        Text("在审 \(total) / 3").font(.footnote.weight(.medium))
+                            .monospacedDigit().foregroundStyle(UniColor.secondary)
+                            .contentTransition(reduced ? .identity : .numericText())
+                    }
+                    .animation(reduced ? nil : UniMotion.feedback, value: total)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("正在审阅 \(total) 封，最多 3 封")
                 }
             }
             Text(hint).font(.footnote).foregroundStyle(UniColor.secondary)
-                .fixedSize(horizontal:false,vertical:true)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth:.infinity,alignment:.leading)
-        .padding(.horizontal,22).padding(.top,14).padding(.bottom,9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 9)
     }
 
     @ViewBuilder private var inbox: some View {
@@ -458,7 +494,6 @@ private struct LetterReader: View {
             .background(UniColor.surface.ignoresSafeArea())
             .tint(UniColor.link)
             .navigationTitle("来信 #\(String(id))").navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(UniColor.surface,for:.navigationBar)
             .privacySensitive()
             .task(id:identity) { await observe() }
             .task(id:current?.holdUntil) { await expire() }
@@ -511,8 +546,7 @@ private struct LetterReader: View {
                             .foregroundStyle(note.expires.timeIntervalSince(instant) < 90 ? UniColor.danger : UniColor.secondary)
                     }.frame(maxWidth:.infinity,alignment:.leading)
                     if !type.isAccessibilitySize, let stamp = LetterStamp(rawValue:note.stamp) {
-                        Image(systemName:stamp.letterSymbol).font(.title2)
-                            .foregroundStyle(UniColor.link).accessibilityHidden(true)
+                        MailStamp(stamp: stamp, expanded: true)
                     }
                 }
                 MailRule(dashed:true)

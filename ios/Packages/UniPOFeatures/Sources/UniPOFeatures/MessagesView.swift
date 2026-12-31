@@ -8,6 +8,7 @@ struct MessagesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.campusContentVisible) private var paneVisible
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var messageSize
     @Namespace private var rows
     @State private var origin: ConversationOrigin?
     @State private var lookupSelection: (id: Int64, viewer: TeamViewer)?
@@ -309,6 +310,7 @@ struct MessagesView: View {
                         } label: { Label("本会话草稿",systemImage:"doc.text") }
                     }
                     Button("查找聊天记录",systemImage:"magnifyingglass") { history = selected }
+                        .accessibilityIdentifier("direct.search.open")
                     UserProfileLink(uid:selected.peer.uid,name:selected.peer.nickname) {
                         UniAvatar(url:selected.peer.avatarUrl,name:selected.peer.nickname,size:29,shape:.circle)
                     }
@@ -366,6 +368,7 @@ struct MessagesView: View {
             }
             .buttonStyle(TactileButton(scale:0.98))
             .accessibilityLabel("搜索消息、同学或群聊")
+            .accessibilityIdentifier("inbox.search.open")
             .padding(.trailing,5)
             Button {
                 guard viewer == TeamViewer(auth), auth.isAuthenticated, !auth.isSessionRecoveryPending else { return }
@@ -551,7 +554,7 @@ struct MessagesView: View {
         let mine = message.senderId == auth.profile?.id
         return HStack(alignment: .top, spacing: 8) {
             if mine {
-                Spacer(minLength: 40)
+                Spacer(minLength: messageSize.isAccessibilitySize ? 8 : 40)
             } else {
                 // 对方的每条消息左侧带头像，点头像进对方主页。
                 UserProfileLink(uid: conversation.peer.uid, name: conversation.peer.nickname) {
@@ -607,14 +610,14 @@ struct MessagesView: View {
                     Text(message.read == true ? "已读" : "已发送").uniFont(10, weight: .semibold).foregroundStyle(UniColor.tertiary)
                 }
             }
-            if !mine { Spacer(minLength: 40) }
+            if !mine { Spacer(minLength: messageSize.isAccessibilitySize ? 8 : 40) }
         }
         .modifier(ChatReplyGesture(enabled:message.acceptsReply && !store.isSending) { store.quote(message) })
     }
 
     private func pendingBubble(_ pending: PendingMessage) -> some View {
         HStack {
-            Spacer(minLength: 40)
+            Spacer(minLength: messageSize.isAccessibilitySize ? 8 : 40)
             VStack(alignment: .trailing, spacing: 7) {
                 if let id = pending.replyToId {
                     ChatReplyLine(peer:selected?.peer.nickname ?? "同学",original:store.parent(id)) {

@@ -139,7 +139,7 @@ struct CourseBoard: View {
                 actions
             }
         }
-        .tint(UniColor.jade)
+        .tint(UniColor.link)
         .fullScreenCover(item:$editing) { request in
             CourseEditor(term:term,request:request,look:look,commit:save)
         }
@@ -253,7 +253,7 @@ struct CourseBoard: View {
                 HStack(spacing:5) {
                     Text("第 \(week) 周").font(.title3.bold()).monospacedDigit()
                         .foregroundStyle(UniColor.ink).lineLimit(1).minimumScaleFactor(0.78)
-                    Image(systemName:"chevron.down").font(.caption.weight(.bold)).foregroundStyle(UniColor.jade)
+                    Image(systemName:"chevron.down").font(.caption.weight(.bold)).foregroundStyle(UniColor.link)
                 }
                 .frame(minHeight:44).contentShape(Rectangle())
             }
@@ -267,7 +267,7 @@ struct CourseBoard: View {
                 viewSwitcher
             }
         }
-        .padding(.leading,16).padding(.trailing,10).padding(.vertical,3)
+        .padding(.leading,16).padding(.trailing,14).padding(.vertical,3)
     }
 
     private var todayButton: some View {
@@ -284,10 +284,8 @@ struct CourseBoard: View {
                 Image(systemName:"calendar")
             }
             .font(.footnote.weight(.semibold))
-            .foregroundStyle(available ? UniColor.jade : UniColor.tertiary)
-            .padding(.horizontal,9).padding(.vertical,5)
-            .background((available ? UniColor.jade : UniColor.secondary).opacity(0.09),
-                        in:RoundedRectangle(cornerRadius:8,style:.continuous))
+            .foregroundStyle(available ? UniColor.link : UniColor.tertiary)
+            .padding(.horizontal,5).padding(.vertical,5)
             .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale:0.95))
@@ -298,28 +296,37 @@ struct CourseBoard: View {
     }
 
     private var viewSwitcher: some View {
-        HStack(spacing:3) {
+        HStack(spacing:2) {
             ForEach(CourseLayout.allCases,id:\.self) { mode in
                 let selected = layout == mode
                 Button { chooseLayout(mode) } label: {
                     Text(mode.rawValue)
-                        .font(.subheadline.weight(selected ? .bold : .medium))
-                        .foregroundStyle(selected ? UniColor.jade : UniColor.secondary)
+                        .font(.footnote.weight(selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? UniColor.link : UniColor.secondary)
                         .lineLimit(1).minimumScaleFactor(0.85)
-                        .frame(minWidth:44,minHeight:44)
-                        .overlay(alignment:.bottom) {
+                        .frame(minWidth:44,minHeight:30)
+                        .background {
                             if selected {
-                                Capsule().fill(UniColor.jade).frame(width:18,height:3)
+                                RoundedRectangle(cornerRadius:8,style:.continuous)
+                                    .fill(UniColor.surface)
+                                    .shadow(color:UniColor.artInk.opacity(0.09),radius:2,y:1)
                                     .matchedGeometryEffect(id:"mode",in:viewMark)
-                                    .padding(.bottom,3)
                             }
                         }
+                        .frame(minHeight:44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(TactileButton(scale:0.96))
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityHint("切换课表视图")
+                .accessibilityIdentifier(mode == .reading ? "course.layout.reading" :
+                                         mode == .week ? "course.layout.week" : "course.layout.day")
             }
+        }
+        .padding(.horizontal,3)
+        .background {
+            RoundedRectangle(cornerRadius:11,style:.continuous)
+                .fill(UniColor.paper).padding(.vertical,4)
         }
         .animation(still ? nil : UniMotion.change,value:layout)
         .sensoryFeedback(.selection,trigger:layout)
@@ -364,6 +371,7 @@ struct CourseBoard: View {
                 .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
             }
             .accessibilityLabel("全部课程")
+            .accessibilityIdentifier("course.catalog")
         }
         .buttonStyle(TactileButton(scale:0.96))
         .padding(.leading,4).padding(.trailing,14)
@@ -381,6 +389,7 @@ struct CourseBoard: View {
         }
         .disabled(!available)
         .accessibilityLabel(offset < 0 ? "上一周" : "下一周")
+        .accessibilityIdentifier(offset < 0 ? "course.week.previous" : "course.week.next")
     }
 
     private var actions: some View {

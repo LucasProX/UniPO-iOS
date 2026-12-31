@@ -37,7 +37,7 @@ struct LetterWall: View {
                     pagination
                 } header: {
                     VStack(spacing: 2) {
-                        StripPicker(labels: labels, selected: stamp?.id ?? "全部", tint: ink) {
+                        StripPicker(labels: labels, selected: stamp?.id ?? "全部", tint: ink, textOnly: true) {
                             let next = LetterStamp(rawValue:$0)
                             withAnimation(reduced ? nil : UniMotion.change) { stamp = next }
                         }

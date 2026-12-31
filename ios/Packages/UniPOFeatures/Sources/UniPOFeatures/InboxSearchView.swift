@@ -16,6 +16,8 @@ struct InboxSearchView: View {
     @State private var revision = UUID()
     @State private var blocked = false
     @FocusState private var focus: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var selectionLine
 
     private var filter: InboxFilter {
         InboxFilter(text:text,kind:kind,sourceType:kind == .poll ? nil : scope?.rawValue)
@@ -31,27 +33,31 @@ struct InboxSearchView: View {
 
     var body: some View {
         VStack(spacing:0) {
-            controls.padding(.horizontal,16).padding(.bottom,9)
+            controls.padding(.horizontal,16)
+            Divider()
             if phase != .active || blocked { Color(uiColor:.systemBackground) }
+            else if showSources { sourceShortcuts }
             else if !filter.valid {
-                UniFeedback(text.isEmpty ? "查找聊天记录" : "请检查关键词", systemImage:"text.magnifyingglass",
-                    description:Text(text.isEmpty ? "查同学、群名和消息。也可以直接找照片、文件、群投票，或按私信来源筛选。" : "请使用 60 个字符以内的关键词。"))
+                UniFeedback("请检查关键词",systemImage:"text.magnifyingglass",
+                            description:Text("请使用 60 个字符以内的关键词。"))
             } else {
                 ScrollView {
-                    LazyVStack(alignment:.leading,spacing:0) {
-                        if filter.includes(.direct) { section(people,title:"私信") }
-                        if filter.includes(.groups) { section(groups,title:"群聊") }
-                    }.padding(.horizontal,18)
+                    results.padding(.horizontal,18)
                 }
                 .scrollDismissesKeyboard(.immediately)
                 .refreshable { refresh() }
             }
         }
         .overlay { if phase != .active || blocked { Color(uiColor:.systemBackground).ignoresSafeArea() } }
+        .background(UniColor.surface)
         .navigationTitle("搜索消息").navigationBarTitleDisplayMode(.inline)
         .onAppear { if text.isEmpty && kind == .all && scope == nil { focus = true } }
         .task(id:query) { await search(query) }
-        .onChange(of:kind) { _,next in if next == .poll { scope = nil } }
+        .onChange(of:kind) { _,next in
+            focus = false
+            if next == .poll { scope = nil }
+        }
+        .onChange(of:scope) { _,_ in focus = false }
         .onChange(of:phase) { _,next in
             if next == .background { people.reset(); groups.reset(); text = ""; scope = nil; kind = .all }
         }
@@ -79,40 +85,105 @@ struct InboxSearchView: View {
         }
     }
 
+    private var showSources: Bool { filter.text.isEmpty && kind == .all && scope == nil }
+
     private var controls: some View {
-        VStack(spacing:13) {
-            HStack(spacing:9) {
-                Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-                TextField("同学、群名、内容或文件名",text:$text)
-                    .focused($focus).submitLabel(.search)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .onSubmit { focus = false; refresh() }
-                if !text.isEmpty {
-                    Button { text = "" } label: {
-                        Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)
-                            .frame(width:44,height:44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("清除关键词")
+        VStack(spacing:5) {
+            HStack(spacing:6) {
+                HStack(spacing:9) {
+                    Image(systemName:"magnifyingglass").foregroundStyle(UniColor.secondary)
+                        .accessibilityHidden(true)
+                    TextField("同学、群名、内容或文件名",text:$text)
+                        .focused($focus).submitLabel(.search)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .onSubmit { focus = false; refresh() }
+                    if !text.isEmpty {
+                        Button { text = ""; focus = true } label: {
+                            Image(systemName:"xmark.circle.fill").foregroundStyle(UniColor.secondary)
+                                .frame(width:44,height:44).contentShape(Rectangle())
+                        }.buttonStyle(TactileButton()).accessibilityLabel("清除关键词")
+                    }
                 }
+                .padding(.leading,13).padding(.trailing,text.isEmpty ? 12 : 0).frame(minHeight:44)
+                .background(UniColor.paper,in:RoundedRectangle(cornerRadius:UniRadius.control,style:.continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius:UniRadius.control,style:.continuous)
+                        .strokeBorder(focus ? UniColor.link : Color.clear,lineWidth:1).allowsHitTesting(false)
+                }
+                .animation(reduced ? nil : UniMotion.feedback,value:focus)
+                if kind != .poll, !showSources { sourceMenu }
             }
-            .padding(.horizontal,12).frame(minHeight:44)
-            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
-            let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:4))
-                : AnyLayout(HStackLayout(spacing:8))
-            layout {
-                UniChoiceBar("消息内容",selection:$kind, values: InboxContent.allCases) { $0.label }
-                if kind != .poll { sourceMenu }
-            }
-            if let scope, kind != .poll, !size.isAccessibilitySize {
+            contentTypes
+            if let scope, kind != .poll {
                 Button { self.scope = nil } label: {
                     HStack {
                         Label("只看" + scope.name + "的私信",systemImage:scope.icon)
                         Spacer()
                         Image(systemName:"xmark.circle.fill")
-                    }.font(.subheadline.weight(.medium)).foregroundStyle(scope.tint)
+                    }.font(.subheadline.weight(.medium)).foregroundStyle(UniColor.link)
                         .frame(minHeight:44).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityHint("清除来源筛选")
+                }.buttonStyle(TactileButton(scale:0.985)).accessibilityHint("清除来源筛选")
             }
         }
+    }
+
+    private var contentTypes: some View {
+        Group {
+            if size >= .xxLarge {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal,showsIndicators:false) { typeButtons }
+                        .onChange(of:kind,initial:true) { previous,current in
+                            withAnimation(reduced || previous == current ? nil : UniMotion.change) {
+                                proxy.scrollTo(current,anchor:.center)
+                            }
+                        }
+                }
+            } else {
+                typeButtons
+            }
+        }
+        .sensoryFeedback(.selection,trigger:kind)
+        .animation(reduced ? nil : UniMotion.change,value:kind)
+    }
+
+    private var typeButtons: some View {
+        HStack(spacing:4) {
+            category(.all,"bubble.left.and.bubble.right","all")
+            category(.photo,"photo","photos")
+            category(.file,"folder","files")
+            category(.poll,"chart.bar","polls")
+        }
+    }
+
+    private func category(_ value: InboxContent, _ icon: String, _ id: String) -> some View {
+        let selected = kind == value
+        return Button { focus = false; kind = value } label: {
+            VStack(spacing:6) {
+                Image(systemName:icon).font(.system(size:19,weight:selected ? .semibold : .regular))
+                    .frame(height:23)
+                Text(value.label).font(.footnote.weight(selected ? .semibold : .regular))
+                    .fixedSize(horizontal:true,vertical:false)
+            }
+            .foregroundStyle(selected ? UniColor.link : UniColor.secondary)
+            .padding(.horizontal,6).padding(.vertical,10)
+            .frame(minWidth:44,maxWidth:.infinity,minHeight:44)
+            .overlay(alignment:.bottom) {
+                if selected {
+                    Capsule().fill(UniColor.link).frame(width:20,height:2.5)
+                        .matchedGeometryEffect(id:"kind",in:selectionLine)
+                }
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(TactileButton(scale:0.98))
+        .accessibilityLabel(value.label).accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("inbox.search." + id).id(value)
+    }
+
+    private var sourceShortcuts: some View {
+        ScrollView {
+            ChatSourceChoices { value in focus = false; scope = value }
+                .padding(.horizontal,20)
+        }.scrollDismissesKeyboard(.interactively)
     }
 
     private var sourceMenu: some View {
@@ -127,15 +198,33 @@ struct InboxSearchView: View {
             HStack(spacing:5) {
                 Image(systemName:scope == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                     .font(.title3)
-                if size.isAccessibilitySize { Text(scope?.name ?? "全部来源") }
-            }.foregroundStyle(scope?.tint ?? UniColor.link)
+            }.foregroundStyle(scope == nil ? UniColor.secondary : UniColor.link)
                 .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
         }.accessibilityLabel("按私信来源筛选").accessibilityValue(scope?.name ?? "全部来源")
     }
 
+    private var results: some View {
+        let direct = filter.includes(.direct) && !finishedEmpty(people)
+        let rooms = filter.includes(.groups) && !finishedEmpty(groups)
+        return LazyVStack(alignment:.leading,spacing:0) {
+            if direct { section(people,title:"私信") }
+            if rooms { section(groups,title:"群聊") }
+            if !direct && !rooms {
+                UniFeedback("没有匹配的消息",systemImage:"text.magnifyingglass",
+                            description:Text("试试其他关键词，或换个筛选条件。"))
+            }
+        }
+    }
+
+    private func finishedEmpty(_ page: InboxMatches) -> Bool {
+        page.filter == filter && page.items.isEmpty && page.fetched && !page.loading &&
+            !page.hasMore && page.issue == nil
+    }
+
     @ViewBuilder private func section(_ page: InboxMatches, title: String) -> some View {
         let current = filter
-        Text(title).font(.headline).frame(minHeight:40).accessibilityAddTraits(.isHeader)
+        Text(title).font(.subheadline.weight(.medium)).foregroundStyle(UniColor.secondary)
+            .padding(.top,15).padding(.bottom,2).accessibilityAddTraits(.isHeader)
         if page.filter != current {
             UniBusy().frame(minHeight:44)
         } else {
@@ -143,7 +232,8 @@ struct InboxSearchView: View {
                 NavigationLink {
                     InboxHitDestination(hit:hit)
                 } label: { SearchChatCell(hit:hit,term:current.text) }
-                .buttonStyle(.plain).accessibilityHint(hit.messageId == nil ? "核对会话" : "查看前后消息")
+                .buttonStyle(TactileButton(scale:0.99)).accessibilityHint(hit.messageId == nil ? "核对会话" : "查看前后消息")
+                .accessibilityIdentifier("inbox.search.\(hit.theme == nil ? "direct" : "group").\(hit.id)")
                 Divider().padding(.leading,57)
             }
             if page.loading {
@@ -155,8 +245,6 @@ struct InboxSearchView: View {
                 Button(page.items.isEmpty ? "继续查找更早的会话" : "更多\(title)") {
                     Task { await page.search(current,more:true) }
                 }.font(.subheadline).frame(minHeight:44)
-            } else if page.items.isEmpty && page.fetched {
-                Text("没有匹配的\(title)").font(.subheadline).foregroundStyle(.secondary).padding(.vertical,13)
             }
         }
     }
@@ -194,14 +282,59 @@ private struct SearchChatCell: View {
     private var label: String {
         if hit.sourceType == "RESOURCE", hit.kind == "TEXT" { return "圈内文件" }
         switch hit.kind {
-        case "FILE": return "文件"
+        case "FILE": return ""
         case "IMAGE": return "照片"
         case "POLL": return "群投票"
         case "NAME": return hit.theme == nil ? "匹配同学" : "匹配群名或群号"
         default: return ""
         }
     }
+    private var fileTitle: String {
+        let prefix = "[文件] "
+        if hit.excerpt.hasPrefix(prefix), hit.excerpt.count > prefix.count {
+            return String(hit.excerpt.dropFirst(prefix.count))
+        }
+        return hit.excerpt.isEmpty ? "文件" : hit.excerpt
+    }
+
     var body: some View {
+        Group {
+            if hit.kind == "FILE" { fileResult }
+            else { conversationResult }
+        }
+        .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,14).contentShape(Rectangle())
+        .accessibilityElement(children:.combine)
+    }
+
+    private var fileResult: some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:10))
+            : AnyLayout(HStackLayout(spacing:12))
+        return layout {
+            ChatFileGlyph(mime:nil,height:52).frame(width:45)
+            VStack(alignment:.leading,spacing:8) {
+                ChatHitText(text:fileTitle,term:term).font(.body.weight(.semibold)).foregroundStyle(UniColor.ink)
+                    .lineLimit(size.isAccessibilitySize ? nil : 2)
+                HStack(spacing:7) {
+                    if let theme = hit.theme { RoomIcon(theme:theme,size:23,avatarURL:hit.avatarUrl) }
+                    else { UniAvatar(url:hit.avatarUrl,name:hit.title,size:23,shape:.circle) }
+                    Text(verbatim:hit.title).lineLimit(size.isAccessibilitySize ? nil : 1)
+                    if !size.isAccessibilitySize {
+                        Spacer(minLength:0)
+                        Text(MessageTimeline.label(hit.matchedAt)).font(.caption.monospacedDigit()).fixedSize()
+                    }
+                }.font(.footnote).foregroundStyle(UniColor.secondary)
+                if size.isAccessibilitySize {
+                    Text(MessageTimeline.label(hit.matchedAt)).font(.caption).foregroundStyle(UniColor.secondary)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if !size.isAccessibilitySize {
+                Image(systemName:"chevron.forward").font(.caption.weight(.medium))
+                    .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+            }
+        }.multilineTextAlignment(.leading)
+    }
+
+    private var conversationResult: some View {
         HStack(spacing:12) {
             if let theme = hit.theme { RoomIcon(theme:theme,size:45,avatarURL:hit.avatarUrl) }
             else { UniAvatar(url:hit.avatarUrl,name:hit.title,size:45,shape:.circle) }
@@ -216,8 +349,6 @@ private struct SearchChatCell: View {
                 }
             }
         }
-        .frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,13).contentShape(Rectangle())
-        .accessibilityElement(children:.combine)
     }
 }
 

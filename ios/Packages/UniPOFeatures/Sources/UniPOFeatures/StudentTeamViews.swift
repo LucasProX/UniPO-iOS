@@ -127,8 +127,9 @@ struct OrganizationLink: View {
     var body: some View {
         NavigationLink { StudentOrganizationView(organization: organization) } label: {
             HStack(spacing:12) {
-                ServiceGlyph(emblem, size: 25)
-                    .frame(width: 34, height: 44)
+                ServiceGlyph(emblem,size:22).frame(width:42,height:42)
+                    .background(UniColor.paper,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                    .accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:3) {
                     Text(organization.name).font(.headline)
                     Text(position ?? [organization.kind,organization.scope].compactMap { $0 }.joined(separator:" · "))
@@ -138,7 +139,7 @@ struct OrganizationLink: View {
                     }
                 }
             }.padding(.vertical,4)
-        }
+        }.accessibilityIdentifier("team.link.\(organization.id)")
     }
 }
 
@@ -296,6 +297,7 @@ struct StudentOrganizationView: View {
     let organization: StudentOrganization
     @Environment(AuthStore.self) private var auth
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var size
     @State private var duty: StudentDuty?
     @State private var tab = 0
     @State private var events: [ActivityView] = []
@@ -322,23 +324,45 @@ struct StudentOrganizationView: View {
         TeamPrivacy(authorized:visible,failure:problem) { Task { await load() } }
     }
 
+    private var organizationHeader: some View {
+        VStack(alignment:.leading,spacing:11) {
+            Text(organization.name).font(.title2.bold()).foregroundStyle(UniColor.ink)
+                .fixedSize(horizontal:false,vertical:true).accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("team.detail.name")
+            if let duty, duty.active() {
+                let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:6))
+                                              : AnyLayout(HStackLayout(spacing:10))
+                layout {
+                    Text(duty.position).font(.footnote.weight(.semibold)).foregroundStyle(UniColor.link)
+                        .padding(.horizontal,9).padding(.vertical,5)
+                        .background(UniColor.link.opacity(0.1),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                    Text("任期至 \(termDate(duty.expiresAt))").font(.caption).monospacedDigit()
+                        .foregroundStyle(UniColor.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                Text(duty.leader ? "管理活动、设置职位和邀请成员" : StudentPower.describe(duty.powers))
+                    .font(.subheadline).foregroundStyle(UniColor.inkSoft).lineSpacing(4)
+                    .fixedSize(horizontal:false,vertical:true)
+            } else {
+                Text([organization.kind,organization.scope].compactMap { $0 }.joined(separator:" · "))
+                    .font(.subheadline).foregroundStyle(UniColor.secondary)
+            }
+        }.padding(.vertical,7)
+    }
+
     var body: some View {
         UniDirectory(.management) {
             Group {
                 Section {
-                    VStack(alignment:.leading,spacing:7) {
-                        Text(organization.name).font(.title2.bold())
-                        if let duty, duty.active() {
-                            Text("\(duty.position) · 至 \(termDate(duty.expiresAt))").font(.subheadline).foregroundStyle(.secondary)
-                            Text(duty.leader ? "管理活动、设置职位和邀请成员" : StudentPower.describe(duty.powers))
-                                .font(.footnote.weight(.medium)).foregroundStyle(UniColor.link)
-                        } else {
-                            Text([organization.kind,organization.scope].compactMap { $0 }.joined(separator:" · "))
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }.padding(.vertical,6)
+                    organizationHeader
                     if canPublish && tab == 0 {
-                        Button { sheet = .publish } label: { Label { Text("发布活动") } icon: { ServiceGlyph(.date, size: 20) } }
+                        Button { sheet = .publish } label: {
+                            Label { Text("发布活动").font(.subheadline.weight(.semibold)) }
+                                  icon: { ServiceGlyph(.create,size:20) }
+                                .frame(maxWidth:.infinity,minHeight:44)
+                                .background(UniColor.link.opacity(0.08),in:RoundedRectangle(cornerRadius:12,style:.continuous))
+                        }
+                        .buttonStyle(TactileButton(scale:0.985)).foregroundStyle(UniColor.link)
+                        .accessibilityIdentifier("team.detail.publish")
                     }
                 }
                 if leader {
@@ -461,10 +485,14 @@ struct StudentOrganizationView: View {
                             Image(systemName:"ellipsis.circle").frame(minWidth:44,minHeight:44)
                         }.accessibilityLabel("管理\(job.title)")
                     }
-                    Text(StudentPower.describe(job.powers)).font(.subheadline).foregroundStyle(.secondary)
-                    HStack {
-                        Text("\(job.members) 在任 · \(job.invited) 待接任").font(.footnote).foregroundStyle(.secondary)
-                        Spacer()
+                    Text(StudentPower.describe(job.powers)).font(.subheadline).foregroundStyle(UniColor.secondary)
+                        .lineSpacing(4).fixedSize(horizontal:false,vertical:true)
+                    let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8))
+                                                          : AnyLayout(HStackLayout(spacing:12))
+                    layout {
+                        Text("\(job.members) 在任 · \(job.invited) 待接任").font(.footnote)
+                            .monospacedDigit().foregroundStyle(UniColor.inkSoft)
+                        if !size.isAccessibilitySize { Spacer(minLength:0) }
                         Button("邀请") { sheet = .invite(job) }.buttonStyle(UniAction())
                     }
                 }.padding(.vertical,5)
@@ -502,16 +530,19 @@ struct StudentOrganizationView: View {
                         if let index = events.firstIndex(where: { $0.id == updated.id }) { events[index] = updated }
                     }
                 } label: {
-                    VStack(alignment:.leading,spacing:5) {
-                        Text(ActivityTime.range(event.startsAt,event.endsAt)).font(.caption.weight(.semibold)).foregroundStyle(UniColor.link)
-                        Text(event.title).font(.headline)
-                        Text("\(event.phaseLabel) · \(event.location)").font(.subheadline).foregroundStyle(.secondary)
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(event.title).font(.headline).foregroundStyle(UniColor.ink)
+                            .fixedSize(horizontal:false,vertical:true)
+                        Label(ActivityTime.range(event.startsAt,event.endsAt),systemImage:"calendar")
+                            .font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                        Label("\(event.phaseLabel) · \(event.location)",systemImage:"mappin.and.ellipse")
+                            .font(.footnote).foregroundStyle(UniColor.secondary)
                         if event.allows(.roster) || event.allows(.checkin) {
                             Text(event.allows(.roster) ? "进入活动查看报名名单" : "进入活动出示签到码")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.footnote.weight(.medium)).foregroundStyle(UniColor.link)
                         }
                     }.padding(.vertical,6)
-                }
+                }.accessibilityIdentifier("team.event.\(event.id)")
             }
             if events.isEmpty && !loading { Text("暂无活动").foregroundStyle(.secondary) }
         }

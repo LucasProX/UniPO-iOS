@@ -336,6 +336,7 @@ struct RoomLineContent: View {
                     if line.kind == "IMAGE" { RoomPhoto(line:line) }
                     else { RoomDocumentCard(line:line) }
                 }.buttonStyle(TactileButton(scale:0.985))
+                    .accessibilityIdentifier("group.file.\(line.id)")
             }
             if line.kind == "POLL", let poll = line.poll {
                 Button { handle(.poll(line.id)) } label: {

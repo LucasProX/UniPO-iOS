@@ -86,6 +86,7 @@ struct ProfileServices: View {
     @State private var assignment: DeskLoads.Route?
     @Environment(AuthStore.self) private var auth
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var activities: ActivityListTab?
     @State private var review = false
 
@@ -104,7 +105,7 @@ struct ProfileServices: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:22) {
+            VStack(alignment:.leading,spacing:20) {
                 workspace
                 if let access = capabilities, access.hasDesk {
                     if access.atSchool("letter.review",school) { mailbox }
@@ -114,10 +115,10 @@ struct ProfileServices: View {
                 }
                 resources
             }
-            .padding(.horizontal,20).padding(.top,10).padding(.bottom,32)
+            .padding(.horizontal,16).padding(.top,12).padding(.bottom,32)
             .frame(maxWidth:680).frame(maxWidth:.infinity)
         }
-        .background(UniColor.surface.ignoresSafeArea())
+        .background(UniColor.paper.ignoresSafeArea())
         .navigationTitle(capabilities?.hasDesk == true ? capabilities?.workTitle ?? "我的工作台" : "校园服务")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await reload() }
@@ -153,6 +154,7 @@ struct ProfileServices: View {
                 .buttonStyle(TactileButton(scale:0.984))
                 .accessibilityLabel("\(duty.name)，\(duty.position)，任期至 \(termDate(duty.expiresAt))")
                 .accessibilityHint("查看组织详情")
+                .accessibilityIdentifier("duty.team.\(duty.id)")
                 deskRule
             }
             ForEach(activeGrants.filter { !leaders.contains($0.id) }) { grant in
@@ -173,20 +175,22 @@ struct ProfileServices: View {
         let invites = capabilities?.positionInvites ?? 0
         let bulletins = capabilities?.atSchool("post.validity",school) == true
         let count = 2 + (canPublish ? 2 : 0) + (bulletins ? 1 : 0)
-        let columns = typeSize.isAccessibilitySize ? 1 : typeSize >= .xxLarge ? 2 : count
+        let columns = typeSize.isAccessibilitySize ? 1 : typeSize >= .xxLarge ? 2 : min(count,4)
         return LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:4),count:columns),spacing:12) {
             if canPublish {
                 Button { assignment = .publish } label: {
                     DeskShortcut("发布活动",.create)
-                }
+                }.accessibilityIdentifier("duty.publish")
                 Button { activities = ActivityListTab(id:"organized") } label: {
                     DeskShortcut("活动管理",.date)
                 }.accessibilityLabel("管理我发布的活动")
+                    .accessibilityIdentifier("duty.organized")
             }
             NavigationLink { StudentTeamsView(changed:reload) } label: {
                 DeskShortcut(invites > 0 ? "任职邀请" : "组织任职",.people,count:invites)
             }
             .accessibilityLabel(invites > 0 ? "任职邀请，\(invites) 份待确认" : "本校组织与任职")
+            .accessibilityIdentifier("duty.appointments")
             if bulletins {
                 NavigationLink { CampusGate { SchoolBulletinsView() } } label: {
                     DeskShortcut("本校通知",.notice)
@@ -195,21 +199,26 @@ struct ProfileServices: View {
             Button { activities = ActivityListTab(id:"history") } label: {
                 DeskShortcut("参与记录",.history)
             }.accessibilityLabel("我参加过的")
+                .accessibilityIdentifier("duty.history")
         }
-        .buttonStyle(TactileButton(scale:0.94))
-        .padding(.vertical,14)
+        .buttonStyle(TactileButton(scale:0.97))
+        .padding(.vertical,15)
     }
 
     private var agenda: some View {
-        VStack(alignment:.leading,spacing:11) {
-            HStack(alignment:.firstTextBaseline,spacing:10) {
-                Text("近期活动").font(.title3.bold()).foregroundStyle(UniColor.ink)
-                Spacer(minLength:0)
+        let vertical = typeSize.isAccessibilitySize
+        let layout = vertical ? AnyLayout(VStackLayout(alignment:.leading,spacing:4))
+                              : AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:10))
+        return VStack(alignment:.leading,spacing:10) {
+            layout {
+                Text("近期活动").font(.headline).foregroundStyle(UniColor.ink)
+                    .accessibilityAddTraits(.isHeader)
+                if !vertical { Spacer(minLength:0) }
                 if let events = workload.events {
                     Text("30 天内 \(events.upcoming) 场").font(.footnote).foregroundStyle(UniColor.tertiary)
-                        .monospacedDigit().contentTransition(.numericText())
+                        .monospacedDigit().contentTransition(still ? .identity : .numericText())
                 }
-            }
+            }.padding(.horizontal,4)
             if let events = workload.events {
                 if events.items.isEmpty {
                     Button { activities = ActivityListTab(id:"organized") } label: {
@@ -217,8 +226,11 @@ struct ProfileServices: View {
                     }.buttonStyle(TactileButton()).deskSurface()
                 } else {
                     ForEach(events.items) { item in
-                        Button { assignment = .event(item) } label: { OrganizerRow(task:item) }
-                            .buttonStyle(TactileButton(scale:0.985)).deskSurface()
+                        Button { assignment = .event(item) } label: {
+                            OrganizerRow(task:item).deskSurface().contentShape(Rectangle())
+                        }
+                        .buttonStyle(TactileButton(scale:0.985))
+                        .accessibilityIdentifier("duty.event.\(item.id)")
                     }
                     if events.upcoming > events.items.count {
                         Button { activities = ActivityListTab(id:"organized") } label: {
@@ -314,6 +326,7 @@ struct ProfileServices: View {
 
     private func deskHeading(_ title:String) -> some View {
         Text(title).font(.headline).foregroundStyle(UniColor.ink)
+            .padding(.horizontal,4).accessibilityAddTraits(.isHeader)
     }
     private var deskRule: some View {
         Rectangle().fill(UniColor.mist).frame(height:0.7)
@@ -322,9 +335,9 @@ struct ProfileServices: View {
 
 private extension View {
     func deskSurface() -> some View {
-        overlay(alignment: .bottom) {
-            Rectangle().fill(UniColor.mist).frame(height: 0.7).allowsHitTesting(false)
-        }
+        padding(.horizontal,15)
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .background(UniColor.surface,in:RoundedRectangle(cornerRadius:UniRadius.tile,style:.continuous))
     }
 }
 
@@ -337,13 +350,18 @@ private struct DeskIdentity: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing:14) {
-            if !typeSize.isAccessibilitySize { ServiceGlyph(.school, size: 32) }
+        HStack(spacing:12) {
+            if !typeSize.isAccessibilitySize {
+                ServiceGlyph(.school,size:25).frame(width:44,height:44)
+                    .background(UniColor.link.opacity(0.08),in:RoundedRectangle(cornerRadius:13,style:.continuous))
+                    .accessibilityHidden(true)
+            }
             VStack(alignment:.leading,spacing:5) {
                 if let scope, !scope.isEmpty, scope != name {
                     Text(scope).font(.caption.weight(.medium)).foregroundStyle(UniColor.tertiary)
                 }
-                Text(name).font(.title2.bold()).foregroundStyle(UniColor.ink)
+                Text(name).font(.title3.bold()).foregroundStyle(UniColor.ink)
+                    .fixedSize(horizontal:false,vertical:true)
                 ViewThatFits(in:.horizontal) {
                     HStack(spacing:10) { identityDetails }.fixedSize(horizontal:true,vertical:false)
                     VStack(alignment:.leading,spacing:4) { identityDetails }
@@ -355,7 +373,7 @@ private struct DeskIdentity: View {
                     .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
             }
         }
-        .padding(.vertical,14).contentShape(Rectangle())
+        .padding(.vertical,17).contentShape(Rectangle())
     }
 
     @ViewBuilder private var identityDetails: some View {
@@ -365,7 +383,7 @@ private struct DeskIdentity: View {
         if let date = ActivityTime.parse(expiration) {
             let parts = ActivityTime.calendar.dateComponents([.year,.month,.day],from:date)
             if let y = parts.year, let m = parts.month, let d = parts.day {
-                Text("任期至 \(String(y)).\(m).\(d)").font(.footnote).monospacedDigit()
+                Text("任期至 \(String(y)).\(m).\(d)").font(.caption).monospacedDigit()
                     .foregroundStyle(UniColor.secondary).accessibilityLabel("任期至 \(termDate(expiration))")
             }
         }
@@ -389,15 +407,18 @@ private struct DeskShortcut: View {
         let large = typeSize.isAccessibilitySize
         let layout = large ? AnyLayout(HStackLayout(spacing:12)) : AnyLayout(VStackLayout(spacing:7))
         layout {
-            ServiceGlyph(mark, size: 24)
+            ServiceGlyph(mark, size: 22)
                 .overlay(alignment: .topTrailing) {
                     if count > 0 && !large {
-                        Text("\(count)").uniFont(10, weight: .bold).foregroundStyle(UniColor.link)
-                            .monospacedDigit().padding(2).background(UniColor.surface)
+                        Text("\(count)").uniFont(10, weight: .bold).foregroundStyle(.white)
+                            .monospacedDigit().padding(.horizontal,4).frame(minWidth:16,minHeight:16)
+                            .background(UniColor.actionFill,in:Capsule())
                             .offset(x: 9, y: -7)
                     }
                 }
             Text(title).font(.footnote.weight(.medium)).foregroundStyle(UniColor.inkSoft)
+                .multilineTextAlignment(large ? .leading : .center)
+                .fixedSize(horizontal:false,vertical:true)
             if large && count > 0 { Text("\(count)").foregroundStyle(UniColor.link) }
         }
         .frame(maxWidth:.infinity,minHeight:44,alignment:large ? .leading : .center)

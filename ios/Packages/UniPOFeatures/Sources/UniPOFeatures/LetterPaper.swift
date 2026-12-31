@@ -13,55 +13,97 @@ extension LetterStamp {
     }
 }
 
+/// The same printed mark appears on the published letter and the manuscript.
+/// Never use it on closed envelopes in the review queue.
+struct MailStamp: View {
+    let stamp: LetterStamp
+    var expanded = false
+
+    var body: some View {
+        let width: CGFloat = expanded ? 41 : 34
+        let height = width * 1.19
+        ZStack {
+            Rectangle().fill(UniColor.link.opacity(0.07))
+            Rectangle().strokeBorder(UniColor.link.opacity(0.58),
+                                     style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+            Rectangle().strokeBorder(UniColor.link.opacity(0.24), lineWidth: 0.7).padding(4)
+            Image(systemName: stamp.letterSymbol)
+                .font(.system(size: expanded ? 18 : 15, weight: .regular)).foregroundStyle(UniColor.link)
+        }
+        .frame(width: width, height: height)
+        .rotationEffect(.degrees(5))
+        .padding(.leading, 20)
+        .overlay(alignment: .leading) {
+            Canvas { context, bounds in
+                var waves = Path()
+                for line in 0..<3 {
+                    let y = CGFloat(line) * 4 + 3
+                    waves.move(to: CGPoint(x: 0, y: y))
+                    waves.addCurve(to: CGPoint(x: bounds.width, y: y - 1),
+                                   control1: CGPoint(x: 9, y: y - 6), control2: CGPoint(x: 20, y: y + 4))
+                }
+                context.stroke(waves, with: .color(UniColor.secondary.opacity(0.42)), lineWidth: 0.8)
+            }
+            .frame(width: 31, height: 16).offset(y: 5)
+        }
+        .accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+
 struct MailLandscape: View {
     var inDirectory = false
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        HStack(spacing:13) {
-            Image(systemName:inDirectory ? "envelope.open" : "square.and.pencil")
-                .font(.title3.weight(.medium)).foregroundStyle(UniColor.link)
-                .frame(width:40,height:40)
-                .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:12,style:.continuous))
-                .accessibilityHidden(true)
-            VStack(alignment:.leading,spacing:4) {
+        HStack(spacing: 13) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(inDirectory ? "表白墙" : "写一封信")
-                    .font(.headline).foregroundStyle(UniColor.ink)
+                    .font(.system(.title3, design: .serif, weight: .semibold)).foregroundStyle(UniColor.ink)
                 Text(inDirectory ? "校园来信" : "公开署名，审核后刊登")
                     .font(.footnote).foregroundStyle(UniColor.secondary)
-                    .fixedSize(horizontal:false,vertical:true)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength:0)
-            if !size.isAccessibilitySize {
-                Image(systemName:"chevron.forward").font(.footnote.weight(.semibold))
-                    .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
-            }
+            Spacer(minLength: 0)
+            Image(systemName: inDirectory ? "envelope.open" : "pencil.line")
+                .font(.title3.weight(.medium)).foregroundStyle(UniColor.link)
+                .frame(width: 46, height: 46)
+                .background(UniColor.link.opacity(0.08), in: Circle())
+                .accessibilityHidden(true)
         }
         .multilineTextAlignment(.leading)
-        .frame(maxWidth:.infinity,alignment:.leading)
-        .padding(.vertical,12).contentShape(Rectangle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, size.isAccessibilitySize ? 18 : 14).contentShape(Rectangle())
     }
 }
 
 struct MailHeading: View {
     let post: PostView
     var expanded = false
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        VStack(alignment:.leading,spacing:6) {
-            HStack(alignment:.firstTextBaseline,spacing:9) {
-                Label(post.stamp.rawValue,systemImage:post.stamp.letterSymbol)
-                    .foregroundStyle(UniColor.link)
-                Text(RelativeTime.text(from:post.publishedAt ?? post.createdAt))
-                    .foregroundStyle(UniColor.tertiary)
+        let layout = size.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 9))
+        return HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                layout {
+                    Text(post.stamp.rawValue).foregroundStyle(UniColor.link).fontWeight(.semibold)
+                    Text(RelativeTime.text(from: post.publishedAt ?? post.createdAt))
+                        .foregroundStyle(UniColor.tertiary)
+                }.font(.caption)
+                Text(post.letterHeading)
+                    .font(.system(expanded ? .title2 : .headline, design: .serif, weight: .semibold))
+                    .foregroundStyle(UniColor.ink).lineLimit(expanded || size >= .xxLarge ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.caption.weight(.medium))
-            Text(post.letterHeading)
-                .font(.system(expanded ? .title3 : .headline,design:.serif,weight:.semibold))
-                .foregroundStyle(UniColor.ink).lineLimit(expanded ? nil : 2)
-                .fixedSize(horizontal:false,vertical:true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if size < .xxLarge {
+                MailStamp(stamp: post.stamp, expanded: expanded).padding(.trailing, 4)
+            }
         }
-        .frame(maxWidth:.infinity,alignment:.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, expanded ? 6 : 2)
     }
 }
 

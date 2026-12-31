@@ -119,7 +119,7 @@ struct MessageOptionsView: View {
 private struct MessageOptionsForm: View {
     let original: MessageOptions
     @Binding var draft: MessageOptions
-    @ScaledMetric(relativeTo: .subheadline) private var topicWidth: CGFloat = 82
+    @ScaledMetric(relativeTo: .subheadline) private var topicWidth: CGFloat = 98
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var choices: [String] {
@@ -131,11 +131,15 @@ private struct MessageOptionsForm: View {
         UniEditor {
             Section("我关心的内容") {
                 Toggle("优先看临期信息", isOn: $draft.urgent)
+                    .accessibilityIdentifier("message.preferences.urgent")
                 Toggle("优先看重要提醒", isOn: $draft.important)
+                    .accessibilityIdentifier("message.preferences.important")
                 Toggle("优先看同专业消息", isOn: $draft.sameMajor)
+                    .accessibilityIdentifier("message.preferences.major")
             }
             Section {
                 Toggle("邮件通知", isOn: $draft.email)
+                    .accessibilityIdentifier("message.preferences.email")
                 UniSelectionField("截止前提醒", selection: $draft.hours,
                                   values: Set([1, 6, 12, 24, 48, original.hours]).sorted(),
                                   inline: true) { "\($0) 小时" }
@@ -144,12 +148,19 @@ private struct MessageOptionsForm: View {
             } footer: {
                 Text("邮件和提前提醒需学校服务支持，系统通知权限单独设置。")
             }
-            Section("关注方向 · 可多选") {
+            Section {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: min(topicWidth, 180)), spacing: 8)], spacing: 8) {
                     ForEach(choices, id: \.self) { topic in
                         option(topic)
                     }
                 }.padding(.vertical, 4)
+            } header: {
+                HStack(spacing: 8) {
+                    Text("关注方向")
+                    Spacer(minLength: 4)
+                    Text(draft.interests.isEmpty ? "可多选" : "已选 \(draft.interests.count) 项")
+                        .font(.footnote.monospacedDigit()).foregroundStyle(UniColor.secondary)
+                }
             }
         }
         .scrollContentBackground(.hidden)
@@ -166,12 +177,13 @@ private struct MessageOptionsForm: View {
             .padding(.horizontal, 5).padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(selected ? UniColor.link : UniColor.ink)
-            .background(selected ? UniColor.link.opacity(0.12) : UniColor.paper,
-                        in: RoundedRectangle(cornerRadius: UniRadius.control))
+            .background(selected ? UniColor.link.opacity(0.10) : UniColor.paper,
+                        in: RoundedRectangle(cornerRadius: UniRadius.control,style:.continuous))
             .animation(reduceMotion ? nil : UniMotion.feedback, value: selected)
             .contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale: 0.97))
+        .sensoryFeedback(.selection,trigger:selected)
         .accessibilityLabel(topic)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

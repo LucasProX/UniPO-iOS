@@ -5,6 +5,7 @@ import UniPOUI
 struct ExchangeHub: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var refreshingSummary = UUID()
     @State private var loadedScope = ""
     private var scope: String { "\(auth.authenticationRevision):\(auth.profile?.schoolId ?? 0):\(filter)" }
@@ -20,25 +21,31 @@ struct ExchangeHub: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 stats
-                let links = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:10)) : AnyLayout(HStackLayout(spacing:10))
+                let stacked = typeSize >= .xxLarge
+                let links = stacked
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+                    : AnyLayout(HStackLayout(spacing: 8))
                 links {
                     NavigationLink { MarketBrowser(mode: "favorites") } label: {
-                        Label(total.map { "收藏 \($0.favorites)" } ?? "我的收藏", systemImage: "bookmark")
-                    }
-                    if !typeSize.isAccessibilitySize { Spacer() }
-                    NavigationLink { MeetingList() } label: { Label("面交记录", systemImage: "clock") }
-                    if !typeSize.isAccessibilitySize { Spacer() }
-                    NavigationLink { SourceInbox(type: "MARKET") } label: { Label("咨询", systemImage: "bubble.left") }
-                }.font(.subheadline).padding(.horizontal, 19).frame(minHeight: 60)
+                        shortcut(total.map { "收藏 \($0.favorites)" } ?? "我的收藏", icon: "bookmark")
+                    }.accessibilityIdentifier("market.favorites")
+                    if !stacked { Spacer(minLength: 0) }
+                    NavigationLink { MeetingList() } label: { shortcut("面交记录", icon: "clock") }
+                    if !stacked { Spacer(minLength: 0) }
+                    NavigationLink { SourceInbox(type: "MARKET") } label: { shortcut("咨询", icon: "bubble.left") }
+                }
+                .padding(.horizontal, 18).padding(.vertical, 6)
+                .buttonStyle(TactileButton(scale: 0.98))
                 Divider()
                 HStack {
                     Text("我发布的").font(.title3.bold())
                     Spacer()
                     Button { compose = true } label: {
-                        Label("发布闲置", systemImage: "plus").font(.subheadline.bold()).foregroundStyle(ExchangeColor.coral)
-                    }
-                }.padding(.horizontal, 17).padding(.top, 18)
-                StripPicker(labels: filters, selected: filter, tint: ExchangeColor.coral) { filter = $0 }
+                        Label("发布闲置", systemImage: "plus").font(.subheadline.weight(.semibold))
+                            .foregroundStyle(UniColor.link).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(TactileButton())
+                }.padding(.horizontal, 17).padding(.top, 9)
+                StripPicker(labels: filters, selected: filter, tint: UniColor.link, textOnly: true) { filter = $0 }
                 ForEach(inventory.rows) { item in InventoryRow(item: item) }
                 CommunityFooter(page: inventory, empty: "没有符合条件的闲置", icon: "shippingbox") { await load($0) }
             }.padding(.bottom, 28)
@@ -61,31 +68,50 @@ struct ExchangeHub: View {
         .refreshable { await load(false) }
     }
 
+    private func shortcut(_ label: String, icon: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).foregroundStyle(UniColor.link)
+            Text(label).foregroundStyle(UniColor.inkSoft)
+        }.font(.subheadline.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
+    }
+
     private var stats: some View {
-        VStack(alignment: .leading, spacing: 17) {
-            Text("面交安排").font(.subheadline.weight(.medium)).foregroundStyle(.white.opacity(0.82))
-            HStack(spacing: 0) {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 0))
+        return VStack(alignment: .leading, spacing: 13) {
+            Text("面交安排").font(.title3.bold()).foregroundStyle(UniColor.ink).accessibilityAddTraits(.isHeader)
+            layout {
                 task("待答复", "reply", total?.needsReply)
+                if !stacked { UniColor.mist.frame(width: 1, height: 26) }
                 task("待见面", "handover", total?.toMeet)
+                if !stacked { UniColor.mist.frame(width: 1, height: 26) }
                 task("待收货", "receive", total?.toReceive)
             }
             if let problem {
-                Button { reload += 1 } label: { Label(problem, systemImage: "arrow.clockwise").font(.caption) }
+                Button { reload += 1 } label: {
+                    Label(problem, systemImage: "arrow.clockwise").font(.footnote).frame(minHeight: 44)
+                }.buttonStyle(TactileButton())
             }
-        }.padding(19).foregroundStyle(.white)
-            .background(LinearGradient(colors: [Color(hex: 0x15283E), Color(hex: 0x334457)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .padding(.horizontal, 15).padding(.top, 8)
+            Divider()
+        }
+        .padding(.horizontal, 18).padding(.top, 14)
     }
 
     private func task(_ label: String, _ type: String, _ value: Int?) -> some View {
         NavigationLink { MeetingList(mode: type) } label: {
             VStack(spacing: 4) {
-                Text(value.map(String.init) ?? "–").font(.system(.title, design: .rounded).weight(.bold))
-                Text(label).font(.caption.weight(.medium))
-            }.frame(maxWidth: .infinity)
-        }.buttonStyle(.plain)
+                Text(value.map(String.init) ?? "–").font(.title2.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle((value ?? 0) > 0 ? UniColor.link : UniColor.ink)
+                    .contentTransition(reduced ? .identity : .numericText())
+                    .animation(reduced ? nil : UniMotion.feedback, value: value)
+                Text(label).font(.footnote).foregroundStyle(UniColor.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: typeSize.isAccessibilitySize ? .leading : .center)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TactileButton())
+        .accessibilityLabel(label)
+        .accessibilityValue(value.map(String.init) ?? "正在读取")
     }
 
     private func load(_ more: Bool, clear: Bool = false) async {
@@ -138,7 +164,9 @@ private struct InventoryRow: View {
                     }
                     Spacer(minLength: 4)
                 }.contentShape(Rectangle()).multilineTextAlignment(.leading)
-            }.buttonStyle(.plain)
+            }
+            .buttonStyle(TactileButton(scale: 0.99))
+            .accessibilityIdentifier("market.inventory.\(item.id)")
             Label(item.handover + "  ·  " + item.location,systemImage:"mappin.and.ellipse")
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
             let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) : AnyLayout(HStackLayout(spacing:10))
@@ -146,7 +174,7 @@ private struct InventoryRow: View {
                 NavigationLink("查看咨询") { SourceInbox(type: "MARKET",id:item.id) }.frame(maxWidth:.infinity,minHeight:40)
                 NavigationLink("面交记录") { MeetingList(itemID:item.id) }.frame(maxWidth:.infinity,minHeight:40)
                 if item.editable { Button("编辑物品") { edit=true }.frame(maxWidth:.infinity,minHeight:40) }
-            }.font(.subheadline.weight(.medium)).disabled(busy)
+            }.font(.subheadline.weight(.medium)).buttonStyle(TactileButton()).disabled(busy)
             if item.active || item.status == "OFFLINE" {
                 actions {
                     if item.status == "OFFLINE" {

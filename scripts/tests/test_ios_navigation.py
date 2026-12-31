@@ -95,6 +95,19 @@ class PagePresentationTests(unittest.TestCase):
         self.assertIn("NavigationStack", root)
         self.assertIn(".safeAreaInset(edge:.bottom", root.replace(" ", ""))
 
+    def test_ios26_has_one_real_tab_view_with_glass_and_no_private_route_for_publish(self):
+        root = (FEATURES / "RootView.swift").read_text(encoding="utf-8-sig")
+        branches = root.split("private var rootTabs:",1)[1].split("private var legacyTabs:",1)[0]
+        self.assertRegex(branches, r"if #available\(iOS 26\.0, \*\) \{\s*systemTabs\s*\} else \{\s*legacyTabs")
+        self.assertEqual(branches.count("TabView(selection: systemSelection)"), 1)
+        self.assertEqual(re.findall(r'\bTab\("([^"]+)"', branches), ["校园", "探索", "发布", "消息", "我的"])
+        for requirement in (".badge(messageBadge)", ".tabBarMinimizeBehavior(.never)", "requestDockAction(nil)",
+                            "requestDockAction(target)", "campusRepeatTab", "if !profileReady"):
+            self.assertIn(requirement, branches)
+        self.assertNotRegex(branches, r"\b(?:UITabBar|DockBar|withDock|tabRoot)\b|\.glassEffect\(")
+        self.assertNotIn(".toolbar(.hidden,for:.tabBar)", branches.replace(" ", ""))
+        self.assertNotIn("UIRequiresDesignCompatibility", (IOS / "project.yml").read_text(encoding="utf-8-sig"))
+
     def test_native_switches_and_custom_filters_have_distinct_roles(self):
         # Real switch semantics are required for VoiceOver and the motion test.
         # A system switch is intentionally different from a choice between views.
@@ -117,7 +130,9 @@ class PagePresentationTests(unittest.TestCase):
         interaction = (ui / "Interaction.swift").read_text(encoding="utf-8-sig")
         for control in ("UniTopItem", "UniTopGroup", "UniAction", "UniChoiceBar", "UniEditor"):
             self.assertIn(f"struct {control}", interaction)
-        self.assertIn(".sharedBackgroundVisibility(.hidden)", interaction)
+        self.assertNotIn(".sharedBackgroundVisibility(.hidden)", interaction)
+        self.assertEqual(interaction.count(".sharedBackgroundVisibility(.automatic)"), 2)
+        self.assertGreaterEqual(interaction.count("content.buttonStyle(.automatic)"), 2)
         bar = interaction.split("struct UniChoiceBar", 1)[1].split("struct UniEditor", 1)[0]
         self.assertIn("isAccessibilitySize", bar)
         self.assertIn("ScrollView(.horizontal", bar)
@@ -153,6 +168,20 @@ class PagePresentationTests(unittest.TestCase):
         product = (FEATURES / "MarketProduct.swift").read_text(encoding="utf-8-sig")
         for part in ("if inlineActions", "if !inlineActions", "typeSize >= .xxLarge", "heightClass == .compact"):
             self.assertIn(part, product)
+
+    def test_publish_keeps_the_two_illustrated_primary_actions_and_four_art_shortcuts(self):
+        publish = (FEATURES / "PublishMenu.swift").read_text(encoding="utf-8-sig")
+        self.assertIn('PublishTile(letter: false, ready: ready) { route = .post }', publish)
+        self.assertIn('PublishTile(letter: true, ready: ready) { route = .confession }', publish)
+        self.assertIn('Image(letter ? "publish_letter" : "publish_po").renderingMode(.original)', publish)
+        tiles = re.findall(r'quick\("([^"]+)", "(service_[a-z]+)", \.(\w+),',publish)
+        self.assertEqual(tiles, [("发闲置","service_market","sale"), ("圈内话题","service_circle","group"),
+                                 ("发起投票","service_poll","poll"), ("分享经验","service_growth","story")])
+        for asset in ["publish_letter", "publish_po", *(t[1] for t in tiles)]:
+            self.assertTrue((IOS / "UniPO/Resources/Assets.xcassets" / (asset + ".imageset") / (asset + ".png")).is_file())
+        self.assertIn("organizer?.canPublish == true",publish)
+        self.assertIn("accessibilityReduceMotion",publish)
+        self.assertNotIn("letter_dusk",publish)
 
     def test_explore_uses_original_service_art_with_matching_catalogues(self):
         explore = (FEATURES / "ExploreView.swift").read_text(encoding="utf-8-sig")

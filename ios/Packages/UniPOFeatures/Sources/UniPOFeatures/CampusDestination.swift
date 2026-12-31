@@ -90,6 +90,7 @@ extension View {
     func campusPage(_ selection: Binding<CampusDestination?>, onReturn: (() -> Void)? = nil) -> some View {
         navigationDestination(item: selection) { route in
             route.page.toolbar(.visible, for: .navigationBar)
+            .toolbar(.hidden, for: .tabBar)
         }
         .onChange(of: selection.wrappedValue) { before, after in
             if before != nil && after == nil { onReturn?() }

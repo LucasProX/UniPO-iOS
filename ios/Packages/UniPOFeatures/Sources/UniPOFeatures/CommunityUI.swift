@@ -57,26 +57,46 @@ struct StripPicker: View {
     var tint = UniColor.blue
     var inset: CGFloat = 16
     var revealOnOpen = false
+    var textOnly = false
+    var restingFill = UniColor.paper
     let pick: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var underline
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 7) {
+                HStack(spacing: textOnly ? 13 : 7) {
                     ForEach(labels, id: \.self) { value in
                         let chosen = value == selected
                         Button { pick(value) } label: {
-                            Text(value).uniFont(13, weight: chosen ? .semibold : .regular)
-                                .lineLimit(1).fixedSize()
-                                .foregroundStyle(chosen ? tint : UniColor.secondary)
-                                .padding(.horizontal, 13).padding(.vertical, 7)
-                                .background(chosen ? tint.opacity(0.11) : UniColor.paper, in: Capsule())
-                                .frame(minHeight: 43)
+                            if textOnly {
+                                Text(value).uniFont(14, weight: chosen ? .semibold : .regular)
+                                    .lineLimit(1).fixedSize()
+                                    .foregroundStyle(chosen ? UniColor.ink : UniColor.secondary)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .overlay(alignment: .bottom) {
+                                        if chosen {
+                                            Capsule().fill(tint).frame(width: 18, height: 2.5)
+                                                .matchedGeometryEffect(id: "category", in: underline)
+                                                .padding(.bottom, 3)
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                            } else {
+                                Text(value).uniFont(13, weight: chosen ? .semibold : .regular)
+                                    .lineLimit(1).fixedSize()
+                                    .foregroundStyle(chosen ? tint : UniColor.secondary)
+                                    .padding(.horizontal, 13).padding(.vertical, 7)
+                                    .background(chosen ? tint.opacity(0.11) : restingFill, in: Capsule())
+                                    .frame(minHeight: 44)
+                            }
                         }
-                        .buttonStyle(.plain).id(value)
+                        .buttonStyle(TactileButton(scale: 0.98)).id(value)
                         .accessibilityAddTraits(chosen ? .isSelected : [])
                     }
                 }.padding(.horizontal, inset)
+                    .animation(reduced || !textOnly ? nil : UniMotion.change, value: selected)
             }
             .scrollIndicators(.hidden)
             .onChange(of: selected, initial: revealOnOpen) { _, new in

@@ -23,13 +23,32 @@ enum ConversationKind: String, CaseIterable, Identifiable {
         case .room: return "person.2"
         }
     }
-    var tint: Color {
-        switch self {
-        case .market: return ExchangeColor.coral
-        case .post: return UniColor.link
-        case .group: return ExchangeColor.purple
-        case .resource: return ExchangeColor.green
-        case .room: return UniColor.blue
+    var tint: Color { UniColor.link }
+}
+
+/// Filter in place. Choosing a source never enters a thread or marks it read.
+struct ChatSourceChoices: View {
+    let choose: (ConversationKind) -> Void
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            Text("按私信来源查找").font(.subheadline.weight(.medium)).foregroundStyle(UniColor.secondary)
+                .padding(.vertical,14).accessibilityAddTraits(.isHeader)
+            ForEach(ConversationKind.allCases) { value in
+                Button { choose(value) } label: {
+                    HStack(spacing:13) {
+                        Image(systemName:value.icon).font(.title3).foregroundStyle(UniColor.link)
+                            .frame(width:32,height:32).accessibilityHidden(true)
+                        Text(value.name).foregroundStyle(UniColor.ink)
+                        Spacer()
+                        Image(systemName:"chevron.forward").font(.footnote.weight(.medium))
+                            .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+                    }.frame(minHeight:54).contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButton(scale:0.99))
+                .accessibilityIdentifier("inbox.source." + value.rawValue)
+                Divider().padding(.leading,45)
+            }
         }
     }
 }
@@ -105,15 +124,12 @@ struct SourceButton: View {
                 default: publication
                 }
             }
-            .frame(maxWidth:300,alignment:.leading)
-            .padding(11)
-            .background(UniColor.surface, in:RoundedRectangle(cornerRadius:17,style:.continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius:17,style:.continuous).strokeBorder(Color.primary.opacity(0.07),lineWidth:0.6)
-            }
-            .contentShape(RoundedRectangle(cornerRadius:17,style:.continuous))
+            .frame(maxWidth:typeSize.isAccessibilitySize ? .infinity : 294,alignment:.leading)
+            .padding(12)
+            .background(UniColor.surface,in:RoundedRectangle(cornerRadius:15,style:.continuous))
+            .contentShape(RoundedRectangle(cornerRadius:15,style:.continuous))
         }
-        .buttonStyle(.plain).disabled(source.route == nil)
+        .buttonStyle(TactileButton(scale:0.985)).disabled(source.route == nil)
         .multilineTextAlignment(.leading)
         .accessibilityElement(children:.combine)
         .accessibilityHint(source.type == "RESOURCE" ? "打开原圈文件，需仍有访问权限" : "查看原内容")
@@ -124,9 +140,7 @@ struct SourceButton: View {
         let layout = large ? AnyLayout(VStackLayout(alignment:.leading,spacing:8))
                            : AnyLayout(HStackLayout(spacing:12))
         return layout {
-            Image(systemName:"doc.text.fill")
-                .resizable().scaledToFit().foregroundStyle(source.tint.gradient)
-                .frame(width:34,height:43).accessibilityHidden(true)
+            ChatFileGlyph(mime:nil,height:47)
             VStack(alignment:.leading,spacing:5) {
                 Text(verbatim:source.title)
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
@@ -143,32 +157,37 @@ struct SourceButton: View {
     }
 
     private var product: some View {
-        let size: CGFloat = typeSize.isAccessibilitySize ? 54 : 80
+        let size: CGFloat = typeSize.isAccessibilitySize ? 68 : 76
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             CampusPrivateThumbnail(path:source.thumbnailUrl) {
                 ZStack {
-                    UniColor.warmLabel.opacity(0.09)
-                    Image(systemName:"bag").font(.title2).foregroundStyle(UniColor.warmLabel)
+                    UniColor.link.opacity(0.08)
+                    Image(systemName:"bag").font(.title2).foregroundStyle(UniColor.link)
                 }
             }
             .frame(width:size,height:size)
-            .clipShape(RoundedRectangle(cornerRadius:12,style:.continuous))
+            .clipShape(RoundedRectangle(cornerRadius:11,style:.continuous)).accessibilityHidden(true)
             VStack(alignment:.leading,spacing:5) {
-                Text(source.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                Text(verbatim:source.title).font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                if let note = source.itemNote, !note.isEmpty, !typeSize.isAccessibilitySize {
-                    ViewThatFits(in:.horizontal) {
-                        Text(note).font(.caption).foregroundStyle(.secondary).fixedSize()
-                        Color.clear.frame(width:0,height:0)
+                    .fixedSize(horizontal:false,vertical:true)
+                if let note = source.itemNote, !note.isEmpty {
+                    if typeSize.isAccessibilitySize {
+                        Text(verbatim:note).font(.caption).foregroundStyle(UniColor.secondary)
+                    } else {
+                        ViewThatFits(in:.horizontal) {
+                            Text(verbatim:note).font(.caption).foregroundStyle(UniColor.secondary).fixedSize()
+                            Color.clear.frame(width:0,height:0)
+                        }
                     }
                 }
                 if let amount = source.priceCents {
                     let price = Text(amount == 0 ? "免费送" : CampusMoney.price(amount))
-                        .font(.headline.monospacedDigit()).foregroundStyle(ExchangeColor.coral)
-                    let caption = Text("当时标价").font(.caption2).foregroundStyle(.secondary)
+                        .font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(UniColor.ink)
+                    let caption = Text("当时标价").font(.caption).foregroundStyle(UniColor.secondary)
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 5) { price; caption }
                             .fixedSize(horizontal: true, vertical: false)
@@ -188,26 +207,34 @@ struct SourceButton: View {
         let layout = large ? AnyLayout(VStackLayout(alignment:.leading,spacing:7)) : AnyLayout(HStackLayout(spacing:11))
         return layout {
             Image(systemName:source.symbol + ".fill")
-                .font(.headline).frame(width:40,height:40)
-                .foregroundStyle(source.tint)
-                .background(source.tint.opacity(0.11),in:RoundedRectangle(cornerRadius:source.type == "GROUP" ? 20 : 12))
+                .font(.title3).frame(width:45,height:45)
+                .foregroundStyle(UniColor.link)
+                .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:source.type == "GROUP" ? 23 : 12))
+                .accessibilityHidden(true)
             VStack(alignment:.leading,spacing:4) {
                 Text(source.type == "CIRCLE" ? badge : "来自群聊")
                     .font(.caption.weight(.medium)).foregroundStyle(source.tint).lineLimit(large ? nil : 2)
                 Text(source.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(large ? nil : 2)
             }.frame(maxWidth:.infinity,alignment:.leading)
-            if !large { Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.secondary) }
+            if !large, source.route != nil {
+                Image(systemName:"chevron.forward").font(.caption2).foregroundStyle(UniColor.tertiary)
+                    .accessibilityHidden(true)
+            }
         }.fixedSize(horizontal:false,vertical:true)
     }
     private var publication: some View {
         HStack(spacing:11) {
-            RoundedRectangle(cornerRadius:1.5).fill(source.tint).frame(width:3)
+            RoundedRectangle(cornerRadius:1.5).fill(UniColor.link.opacity(0.65)).frame(width:3)
             VStack(alignment:.leading,spacing:5) {
                 Label(source.label,systemImage:source.postKind == "LETTER" ? "envelope" : "text.alignleft")
                     .font(.caption.weight(.medium)).foregroundStyle(source.tint)
-                Text(source.title).font(.subheadline).lineLimit(typeSize.isAccessibilitySize ? nil : 3).foregroundStyle(.primary)
+                Text(verbatim:source.title).font(.subheadline.weight(.medium)).lineSpacing(3)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 3).foregroundStyle(UniColor.ink)
             }.frame(maxWidth:.infinity,alignment:.leading)
-            Image(systemName:"chevron.right").font(.caption2).foregroundStyle(.secondary)
+            if source.route != nil, !typeSize.isAccessibilitySize {
+                Image(systemName:"chevron.forward").font(.caption2).foregroundStyle(UniColor.tertiary)
+                    .accessibilityHidden(true)
+            }
         }.fixedSize(horizontal:false,vertical:true)
     }
 }
@@ -233,14 +260,14 @@ struct SourceInbox: View {
                         Button {
                             if let open { open(thread) } else { dialog = thread }
                         } label: { row(thread).padding(.vertical,13).contentShape(Rectangle()) }
-                        .buttonStyle(.plain).accessibilityHint("进入会话")
+                        .buttonStyle(TactileButton(scale:0.99)).accessibilityHint("进入会话")
                         if let source = thread.matchedMessage?.source, let link = source.resourceLink {
                             ResourceDetailButton(source:source,link:link,destination:$fileDetail)
                         }
                         Button { history = thread } label: {
                             Image(systemName:"clock.arrow.circlepath").foregroundStyle(kind.tint)
                                 .frame(width:44,height:50).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel("仅看与\(thread.peer.nickname)的相关记录")
+                        }.buttonStyle(TactileButton()).accessibilityLabel("仅看与\(thread.peer.nickname)的相关记录")
                     }
                     Divider().padding(.leading, 57)
                 }
@@ -322,7 +349,7 @@ private struct ResourceDetailButton: View {
         Button { destination = .link(link) } label: {
             Image(systemName:"doc.text.magnifyingglass").foregroundStyle(source.tint)
                 .frame(width:44,height:44).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(TactileButton())
             .accessibilityLabel("查看圈内原文件，" + source.title)
             .accessibilityHint("需要仍有原圈访问权限")
             .accessibilityIdentifier("direct.source.resource")
@@ -436,7 +463,7 @@ struct ChatFinder: View {
                     Button { self.origin = nil } label: {
                         Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)
                             .frame(width:44,height:44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("移除内容限定")
+                    }.buttonStyle(TactileButton()).accessibilityLabel("移除内容限定")
                 }.padding(.leading,12).padding(.vertical,7)
                     .background(UniColor.paper,in:RoundedRectangle(cornerRadius:13,style:.continuous))
                     .padding(.bottom,6)
@@ -467,8 +494,18 @@ struct ChatFinder: View {
 
     @ViewBuilder private var results: some View {
         if filter.idle {
-            UniFeedback("查找和\(conversation.peer.nickname)的聊天记录",systemImage:"text.magnifyingglass",
-                                   description:Text("输入文字或文件名，也可以直接看照片、文件和带引用的记录。"))
+            ScrollView {
+                VStack(alignment:.leading,spacing:0) {
+                    HStack(spacing:13) {
+                        UniAvatar(url:conversation.peer.avatarUrl,name:conversation.peer.nickname,size:44,shape:.circle)
+                            .accessibilityHidden(true)
+                        Text("与\(conversation.peer.nickname)的聊天记录")
+                            .font(.body.weight(.medium)).foregroundStyle(UniColor.ink)
+                    }.padding(.vertical,18)
+                    Divider()
+                    ChatSourceChoices { value in select(value.rawValue) }
+                }.padding(.horizontal,20)
+            }.scrollDismissesKeyboard(.interactively)
         } else if !filter.valid {
             UniFeedback("请检查查找条件",systemImage:"text.magnifyingglass")
         } else if submitted != filter {
@@ -498,7 +535,7 @@ struct ChatFinder: View {
                 VStack(alignment:.leading,spacing:8) {
                     HStack(alignment:.top,spacing:9) {
                         UniAvatar(url:mine ? auth.profile?.avatarUrl : conversation.peer.avatarUrl,
-                                  name:mine ? "我" : conversation.peer.nickname,size:27,shape:.circle)
+                                  name:mine ? "我" : conversation.peer.nickname,size:36,shape:.circle)
                             .accessibilityHidden(true)
                         ChatMomentHeading(name:mine ? "我" : conversation.peer.nickname,time:message.createdAt)
                     }
@@ -513,11 +550,11 @@ struct ChatFinder: View {
                             ChatHitText(text:message.content,term:term)
                         }
                     }.font(.body).lineLimit(size.isAccessibilitySize ? 5 : 3)
-                        .padding(.leading,size.isAccessibilitySize ? 0 : 36)
+                        .padding(.leading,size.isAccessibilitySize ? 0 : 45)
                 }
                 .multilineTextAlignment(.leading).frame(maxWidth:.infinity,alignment:.leading)
                 .padding(.vertical,13).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(TactileButton(scale:0.99))
                 .accessibilityElement(children:.combine).accessibilityHint("查看前后消息")
                 .accessibilityIdentifier("direct.history.context")
                 .contextMenu {
@@ -533,7 +570,7 @@ struct ChatFinder: View {
                     Button { scope = source.type; origin = source.snapshot } label: {
                         Image(systemName:"line.3.horizontal.decrease.circle").font(.title3)
                             .foregroundStyle(source.tint).frame(width:44,height:44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("只查这条引用")
+                    }.buttonStyle(TactileButton()).accessibilityLabel("只查这条引用")
                         .accessibilityIdentifier("direct.history.filter")
                         .accessibilityHint("保留关键词和内容类型，只查找\(source.title)")
                 }
@@ -541,7 +578,7 @@ struct ChatFinder: View {
                     Button { attachment = message.id } label: {
                         Image(systemName:"eye").foregroundStyle(UniColor.link)
                             .frame(width:44,height:44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(file.image ? "查看原图" : "打开私信文件，" + file.title)
+                    }.buttonStyle(TactileButton()).accessibilityLabel(file.image ? "查看原图" : "打开私信文件，" + file.title)
                         .accessibilityIdentifier("direct.history.attachment")
                 }
             }
@@ -549,16 +586,22 @@ struct ChatFinder: View {
     }
 
     private func fileTitle(_ file: DirectFile, term: String) -> some View {
-        HStack(alignment:.top,spacing:9) {
-            Image(systemName:file.image ? "photo" : "doc.text").foregroundStyle(UniColor.link)
-            VStack(alignment:.leading,spacing:3) {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8))
+            : AnyLayout(HStackLayout(spacing:11))
+        return layout {
+            if file.available && !file.image {
+                ChatFileGlyph(mime:file.contentType,height:42)
+            } else {
+                Image(systemName:file.available ? "photo" : "arrow.uturn.backward")
+                    .font(.title3).foregroundStyle(UniColor.secondary).accessibilityHidden(true)
+            }
+            VStack(alignment:.leading,spacing:4) {
                 ChatHitText(text:file.title,term:term,compact:true).font(.subheadline.weight(.medium))
                 if file.available {
-                    Text(RoomDocumentCard.size(file.sizeBytes ?? 0)).font(.caption).foregroundStyle(.secondary)
+                    Text(RoomDocumentCard.size(file.sizeBytes ?? 0)).font(.caption).foregroundStyle(UniColor.secondary)
                 }
             }
-        }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
-            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:12,style:.continuous))
+        }.padding(.vertical,5).frame(maxWidth:.infinity,alignment:.leading)
     }
 
     private func select(_ value: String?) { scope = value; origin = nil }

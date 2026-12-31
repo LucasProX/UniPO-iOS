@@ -44,25 +44,23 @@ struct RoomFinder: View {
         Group {
             if phase != .active { Color(uiColor:.systemBackground) }
             else if allowed {
-                List {
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        HStack(spacing:6) {
-                            ForEach(RoomFindMode.allCases) { value in
-                                Button {
-                                    mode = value
-                                } label: {
-                                    Text(value.title).font(.subheadline.weight(.medium))
-                                        .foregroundStyle(mode == value ? UniColor.link : Color.secondary)
-                                        .padding(.horizontal,13).padding(.vertical,7)
-                                        .background(mode == value ? UniColor.blue.opacity(0.12) : UniColor.paper,in:Capsule())
-                                        .frame(minHeight:44)
-                                }.buttonStyle(.plain).accessibilityAddTraits(mode == value ? .isSelected : [])
+                VStack(spacing:0) {
+                    UniChoiceBar("群消息内容",selection:$mode,values:RoomFindMode.allCases) { $0.title }
+                        .padding(.horizontal,14)
+                        .sensoryFeedback(.selection,trigger:mode)
+                    Divider()
+                    UniDirectory {
+                        ForEach(list.rows) { item in
+                            if (mode == .files || mode == .photos), item.attachment {
+                                attachmentRow(item)
+                            } else {
+                                searchHit(item)
                             }
                         }
-                    }.listRowSeparator(.hidden)
-                    ForEach(list.rows) { item in searchHit(item) }
-                    RoomListTail(list:list,empty:"没有匹配的群消息") { await load(more:$0) }
-                }.listStyle(.plain)
+                        RoomListTail(list:list,empty:emptyTitle) { await load(more:$0) }
+                    }
+                }
+                .background(UniColor.surface)
                 .uniSearchBar(text: $query, prompt: "搜索消息或文件名")
             } else { UniFeedback("已无法查看群历史",systemImage:"lock") }
         }
@@ -112,28 +110,97 @@ struct RoomFinder: View {
         query = ""
     }
 
+    private var emptyTitle: String {
+        if !query.isEmpty { return "没有匹配的群消息" }
+        switch mode {
+        case .files: return "还没有可查看的群文件"
+        case .photos: return "还没有可查看的群照片"
+        case .polls: return "群里还没人发起投票"
+        case .mentions: return "还没有人 @ 你"
+        case .mine: return "你还没在这个群里发过消息"
+        case .all: return "还没有可查看的群消息"
+        }
+    }
+
+    // The file and the original conversation are separate actions. In the
+    // document browser the name itself opens the file, not the conversation.
+    private func attachmentRow(_ item: RoomLine) -> some View {
+        let photo = item.kind == "IMAGE"
+        let title = photo ? "照片" : (item.fileName ?? "群文件")
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:10))
+            : AnyLayout(HStackLayout(spacing:14))
+        return VStack(alignment:.leading,spacing:4) {
+            Button { file = item.id } label: {
+                layout {
+                    if photo { RoomPhoto(line:item,compact:true) }
+                    else { ChatFileGlyph(mime:item.contentType,height:53) }
+                    VStack(alignment:.leading,spacing:6) {
+                        ChatHitText(text:title,term:query,compact:true)
+                            .font(.body.weight(.semibold)).foregroundStyle(UniColor.ink)
+                            .lineLimit(size.isAccessibilitySize ? nil : 2)
+                        Text(RoomDocumentCard.size(item.sizeBytes) + " · " + MessageTimeline.label(item.sentAt))
+                            .font(.footnote).foregroundStyle(UniColor.secondary)
+                        if !item.content.isEmpty {
+                            ChatHitText(text:item.content,term:query).lineLimit(size.isAccessibilitySize ? nil : 2)
+                                .font(.subheadline).foregroundStyle(UniColor.inkSoft)
+                        }
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                    if !size.isAccessibilitySize {
+                        Image(systemName:"chevron.forward").font(.footnote.weight(.medium))
+                            .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+                    }
+                }
+                .multilineTextAlignment(.leading).frame(maxWidth:.infinity,minHeight:48,alignment:.leading)
+                .padding(.top,9).padding(.bottom,6).contentShape(Rectangle())
+            }
+            .buttonStyle(TactileButton(scale:0.99))
+            .accessibilityElement(children:.combine)
+            .accessibilityLabel((photo ? "查看群聊图片" : "打开群文件，" + title) + "，" + item.author.name)
+            .accessibilityValue(RoomDocumentCard.size(item.sizeBytes) + "，" + MessageTimeline.label(item.sentAt))
+            .accessibilityIdentifier("group.history.attachment")
+            Button { selected = item.id } label: {
+                layout {
+                    HStack(spacing:7) {
+                        UniAvatar(url:item.author.avatarUrl,name:item.author.nickname,size:24,shape:.circle)
+                            .accessibilityHidden(true)
+                        Text(verbatim:item.author.name).lineLimit(size.isAccessibilitySize ? nil : 1)
+                            .foregroundStyle(UniColor.secondary)
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                    Label("定位消息",systemImage:"scope").foregroundStyle(UniColor.link)
+                        .fixedSize(horizontal:!size.isAccessibilitySize,vertical:true)
+                }
+                .font(.footnote.weight(.medium))
+                .padding(.leading,size.isAccessibilitySize ? 0 : (photo ? 68 : 56))
+                .frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
+            }
+            .buttonStyle(TactileButton(scale:0.985))
+            .accessibilityHint("查看前后消息")
+            .accessibilityIdentifier("group.history.context")
+        }
+    }
+
     private func searchHit(_ item: RoomLine) -> some View {
         HStack(alignment:.center,spacing:10) {
             if item.attachment {
                 Button { file = item.id } label: {
                     if item.kind == "IMAGE" { RoomPhoto(line:item,compact:true) }
                     else {
-                        Image(systemName:"doc.text.fill").font(.title2).foregroundStyle(UniColor.link)
-                            .frame(width:48,height:50).background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:11))
+                        ChatFileGlyph(mime:item.contentType,height:48)
+                            .frame(width:48,height:54).contentShape(Rectangle())
                     }
-                }.buttonStyle(.plain).accessibilityLabel(item.kind == "IMAGE" ? "查看群聊图片" : "打开群文件")
+                }.buttonStyle(TactileButton()).accessibilityLabel(item.kind == "IMAGE" ? "查看群聊图片" : "打开群文件")
                     .accessibilityIdentifier("group.history.attachment")
             } else if item.kind == "POLL", !item.withdrawn, item.poll != nil {
                 Button { ballot = item.id } label: {
-                    Image(systemName:"chart.bar.fill").foregroundStyle(UniColor.violet)
-                        .frame(width:48,height:50).background(UniColor.violet.opacity(0.10),in:RoundedRectangle(cornerRadius:11))
-                }.buttonStyle(.plain).accessibilityLabel("查看群投票")
+                    Image(systemName:"chart.bar.fill").font(.title3).foregroundStyle(UniColor.link)
+                        .frame(width:48,height:50).background(UniColor.link.opacity(0.10),in:RoundedRectangle(cornerRadius:11))
+                }.buttonStyle(TactileButton()).accessibilityLabel("查看群投票")
                     .accessibilityIdentifier("group.history.poll")
             }
             Button { selected = item.id } label: {
                 HStack(alignment:.top,spacing:10) {
                     if !item.attachment && item.kind != "POLL" && !item.withdrawn {
-                        UniAvatar(url:item.author.avatarUrl,name:item.author.nickname,size:32,shape:.circle)
+                        UniAvatar(url:item.author.avatarUrl,name:item.author.nickname,size:40,shape:.circle)
                             .accessibilityHidden(true)
                     }
                     VStack(alignment:.leading,spacing:7) {
@@ -153,7 +220,7 @@ struct RoomFinder: View {
                         }
                     }.lineLimit(size.isAccessibilitySize ? 5 : 3).multilineTextAlignment(.leading)
                 }.padding(.vertical,6).frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
-            }.buttonStyle(.plain).disabled(item.withdrawn)
+            }.buttonStyle(TactileButton(scale:0.99)).disabled(item.withdrawn)
                 .accessibilityElement(children:.combine).accessibilityHint("查看前后消息")
                 .accessibilityIdentifier("group.history.context")
         }

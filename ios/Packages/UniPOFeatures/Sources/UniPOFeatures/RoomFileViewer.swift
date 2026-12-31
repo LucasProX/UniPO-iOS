@@ -5,46 +5,111 @@ import UniPOUI
 import PDFKit
 import UniformTypeIdentifiers
 
-struct RoomDocumentCard: View {
-    let line: RoomLine
-    @Environment(\.dynamicTypeSize) private var sizeCategory
-    static func size(_ value: Int) -> String {
-        if value < 1_000 { return "\(max(value,0)) 字节" }
-        return ByteCountFormatter.string(fromByteCount:Int64(value),countStyle:.file)
-    }
-    private var format: String {
-        switch line.contentType {
+/// Always derive the printed format from the verified MIME type. Search hits and
+/// circle references may only carry a title; they get the unmarked page instead.
+struct ChatFileGlyph: View {
+    let mime: String?
+    var height: CGFloat = 48
+
+    private var format: String? {
+        switch mime {
         case "application/pdf": return "PDF"
         case "text/markdown": return "MD"
-        default: return "TXT"
+        case "text/plain": return "TXT"
+        default: return nil
         }
     }
 
     var body: some View {
-        HStack(spacing:11) {
-            if !sizeCategory.isAccessibilitySize {
-                ZStack(alignment:.bottomLeading) {
-                    Image(systemName:"doc.text").font(.system(size:34,weight:.light))
-                        .foregroundStyle(UniColor.link.opacity(0.80))
-                        .frame(width:38,height:42,alignment:.topTrailing)
-                    Text(format).font(.system(size:9,weight:.bold,design:.rounded))
-                        .foregroundStyle(.white).padding(.horizontal,4).padding(.vertical,2)
-                        .background(UniColor.actionFill,in:RoundedRectangle(cornerRadius:4,style:.continuous))
-                }.accessibilityHidden(true)
+        let w = height * 0.80, fold = height * 0.27, r = height * 0.12
+        ZStack(alignment:.topLeading) {
+            Path { p in
+                p.move(to:CGPoint(x:r,y:0))
+                p.addLine(to:CGPoint(x:w-fold,y:0))
+                p.addLine(to:CGPoint(x:w,y:fold))
+                p.addLine(to:CGPoint(x:w,y:height-r))
+                p.addQuadCurve(to:CGPoint(x:w-r,y:height),control:CGPoint(x:w,y:height))
+                p.addLine(to:CGPoint(x:r,y:height))
+                p.addQuadCurve(to:CGPoint(x:0,y:height-r),control:CGPoint(x:0,y:height))
+                p.addLine(to:CGPoint(x:0,y:r))
+                p.addQuadCurve(to:CGPoint(x:r,y:0),control:.zero)
+                p.closeSubpath()
+            }.fill(UniColor.link.opacity(0.13))
+            Path { p in
+                p.move(to:CGPoint(x:w-fold,y:0))
+                p.addLine(to:CGPoint(x:w,y:fold))
+                p.addLine(to:CGPoint(x:w-fold+r,y:fold))
+                p.addQuadCurve(to:CGPoint(x:w-fold,y:fold-r),control:CGPoint(x:w-fold,y:fold))
+                p.closeSubpath()
+            }.fill(UniColor.link.opacity(0.52))
+            VStack(spacing:height * 0.09) {
+                if let format {
+                    Text(verbatim:format).font(.system(size:height * 0.225,weight:.bold,design:.rounded))
+                } else {
+                    Capsule().frame(width:w * 0.56,height:2)
+                }
+                Capsule().frame(width:w * 0.44,height:2).opacity(0.6)
             }
-            VStack(alignment:.leading,spacing:5) {
-                Text(line.fileName ?? "群文件").font(.subheadline.weight(.semibold))
-                    .lineLimit(sizeCategory.isAccessibilitySize ? nil : 2).truncationMode(.middle)
-                    .foregroundStyle(UniColor.ink).multilineTextAlignment(.leading)
-                Text(Self.size(line.sizeBytes) + " · 群文件").font(.caption).foregroundStyle(UniColor.tertiary)
-            }.frame(maxWidth:.infinity,alignment:.leading)
-            Image(systemName:"chevron.right").font(.caption.weight(.medium))
-                .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+            .foregroundStyle(UniColor.link)
+            .frame(width:w,height:height * 0.72)
+            .offset(y:height * 0.25)
         }
-        .padding(13).frame(maxWidth:sizeCategory.isAccessibilitySize ? .infinity : 268,alignment:.leading)
-        .background(UniColor.surface,in:RoundedRectangle(cornerRadius:16,style:.continuous))
-        .contentShape(Rectangle())
-        .accessibilityElement(children:.combine).accessibilityHint("打开群文件")
+        .frame(width:w,height:height)
+        .accessibilityHidden(true)
+    }
+}
+
+struct ChatFileLabel: View {
+    let name: String
+    let mime: String?
+    let bytes: Int
+    let source: String
+    var photo = false
+    @Environment(\.dynamicTypeSize) private var type
+
+    var body: some View {
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:9))
+            : AnyLayout(HStackLayout(spacing:12))
+        layout {
+            if photo {
+                Image(systemName:"photo").font(.title2.weight(.medium))
+                    .foregroundStyle(UniColor.link).frame(width:43,height:46)
+                    .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:10))
+                    .accessibilityHidden(true)
+            } else {
+                ChatFileGlyph(mime:mime,height:46)
+            }
+            VStack(alignment:.leading,spacing:6) {
+                Text(verbatim:name).font(.subheadline.weight(.semibold))
+                    .lineLimit(type.isAccessibilitySize ? nil : 2).truncationMode(.middle)
+                    .foregroundStyle(UniColor.ink).fixedSize(horizontal:false,vertical:true)
+                Text(RoomDocumentCard.size(bytes) + " · " + source)
+                    .font(.caption).foregroundStyle(UniColor.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            if !type.isAccessibilitySize {
+                Image(systemName:"chevron.forward").font(.caption.weight(.medium))
+                    .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal,14).padding(.vertical,13)
+        .frame(maxWidth:type.isAccessibilitySize ? .infinity : 275,alignment:.leading)
+        .background(UniColor.surface,in:RoundedRectangle(cornerRadius:15,style:.continuous))
+        .contentShape(Rectangle()).accessibilityElement(children:.combine)
+    }
+}
+
+struct RoomDocumentCard: View {
+    let line: RoomLine
+
+    static func size(_ value: Int) -> String {
+        if value < 1_000 { return "\(max(value,0)) 字节" }
+        return ByteCountFormatter.string(fromByteCount:Int64(value),countStyle:.file)
+    }
+
+    var body: some View {
+        ChatFileLabel(name:line.fileName ?? "群文件",mime:line.contentType,bytes:line.sizeBytes,source:"群文件")
+            .accessibilityHint("打开群文件")
     }
 }
 
@@ -152,6 +217,56 @@ private enum ChatDocument {
     }
 }
 
+private struct ChatTextFile: View {
+    let document: ChatDocument
+    let count: Int
+    let bodyText: String
+    @Environment(\.dynamicTypeSize) private var type
+
+    private var attribution: String {
+        switch document {
+        case .room(let row): return row.author.name + " 发送的群文件"
+        case .direct: return "私信文件"
+        }
+    }
+
+    private var metadata: String {
+        let stamp: String
+        switch document {
+        case .room(let row): stamp = MessageTimeline.label(row.sentAt)
+        case .direct(let row): stamp = MessageTimeline.label(row.createdAt)
+        }
+        let format = document.mime == "text/markdown" ? "Markdown" : "纯文本"
+        return [format,RoomDocumentCard.size(count),stamp].filter { !$0.isEmpty }.joined(separator:" · ")
+    }
+
+    var body: some View {
+        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:10))
+            : AnyLayout(HStackLayout(spacing:15))
+        ScrollView {
+            VStack(alignment:.leading,spacing:22) {
+                layout {
+                    ChatFileGlyph(mime:document.mime,height:52)
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(verbatim:attribution).font(.headline).foregroundStyle(UniColor.ink)
+                        Text(verbatim:metadata).font(.subheadline).foregroundStyle(UniColor.secondary)
+                    }
+                }
+                .accessibilityElement(children:.combine)
+                .accessibilityIdentifier("chat.file.preview")
+                Divider()
+                // Keep untrusted Markdown literal, selectable and free of active links.
+                Text(verbatim:bodyText).font(.body).lineSpacing(9)
+                    .foregroundStyle(UniColor.inkSoft).textSelection(.enabled)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+            }
+            .frame(maxWidth:630,alignment:.leading).padding(.horizontal,22).padding(.vertical,24)
+            .frame(maxWidth:.infinity)
+        }
+        .background(UniColor.surface)
+    }
+}
+
 struct RoomFileViewer: View {
     private let group: Int64?
     private let direct: Int64?
@@ -187,11 +302,8 @@ struct RoomFileViewer: View {
                 RoomZoom(image:photo)
             } else if pdf, let bytes {
                 RoomPDF(bytes:bytes)
-            } else if let text {
-                ScrollView {
-                    Text(verbatim:text).frame(maxWidth:.infinity,alignment:.leading)
-                        .textSelection(.enabled).lineSpacing(6).padding()
-                }
+            } else if let text, let line, let bytes {
+                ChatTextFile(document:line,count:bytes.count,bodyText:text)
             } else if line != nil && bytes != nil {
                 UniFeedback("无法预览这份文件",systemImage:"doc.questionmark",description:Text("可以保存到文件后打开"))
             } else { UniBusy() }

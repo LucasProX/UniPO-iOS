@@ -89,6 +89,7 @@ struct SchoolHome: View {
             destination(target)
                 .environment(auth)
                 .toolbar(.visible, for: .navigationBar)
+                .toolbar(.hidden, for: .tabBar)
         }
         .task(id: scope) {
             #if DEBUG && UNIPO_PERSONAL
