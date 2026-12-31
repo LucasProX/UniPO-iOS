@@ -25,6 +25,12 @@ final class TrialRestoreTests: XCTestCase {
             $0["content"] = "期末周，图书馆门口的三位监考老师都到齐了。你们觉得哪位最严格？"
             $0["labels"] = ["青岚猫猫图鉴"]
         }
+        old.change("posts",id:109) {
+            $0["title"] = "今天的晚霞"
+            $0["content"] = "下课走到操场，刚好赶上了今天最后一班日落。"
+            $0["images"] = ["sample:sunset"]
+            $0["labels"] = ["摄影"]
+        }
         old.change("comments",id:201) {
             $0["authorId"] = 1
             $0["content"] = "中间那位，已经盯着我写完两页了。"
@@ -43,6 +49,24 @@ final class TrialRestoreTests: XCTestCase {
             $0["title"] = "小满同学想和你面交"
         }
         return old
+    }
+
+    func testMorningCommutePreservesChangedPhotosAndPersonalHeaders() throws {
+        for changed in [false,true] {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at:dir) }
+            let old = previousClass(dir)
+            old.change("people",id:6) { $0["backgroundUrl"] = "/api/media/101073/content" }
+            old.change("people",id:9) { $0["backgroundUrl"] = nil }
+            if changed { old.change("posts",id:109) { $0["images"] = ["sample:rain"] } }
+            try old.save()
+            let restored = TrialCampus(directory:dir)
+            let daily = try XCTUnwrap(restored.visiblePost(109))
+            XCTAssertEqual(daily["images"] as? [String], [changed ? "sample:rain" : "sample:gold"])
+            XCTAssertEqual(daily.localText("title"), changed ? "今天的晚霞" : "早八唯一的好处")
+            XCTAssertEqual(restored.person(6).localText("backgroundUrl"),"/api/media/101073/content")
+            XCTAssertNil(restored.person(9)["backgroundUrl"])
+        }
     }
 
     func testClassmatesUpgradeFillsOnlyUntouchedSamplesAndDoesNotRepeat() throws {

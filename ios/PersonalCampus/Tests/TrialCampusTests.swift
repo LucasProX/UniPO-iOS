@@ -32,6 +32,16 @@ final class TrialCampusTests: XCTestCase {
             event.filter { ["id","title","location","coverUrl"].contains($0.key) }
         }
         XCTAssertEqual(posts.count,12)
+        let commute = try XCTUnwrap(campus.visiblePost(109))
+        let topic = try XCTUnwrap(campus.trFind("trialTopics",822))
+        let eveningID = try XCTUnwrap(topic.trIDs("imageIds").first)
+        XCTAssertEqual(commute.localID("authorId"),7)
+        XCTAssertEqual(topic.localID("authorId"),2)
+        XCTAssertEqual(commute["images"] as? [String],["sample:gold"])
+        XCTAssertEqual(campus.trPhoto(eveningID),"sample:sunset")
+        XCTAssertEqual(topic.localID("fileId"),832)
+        XCTAssertNotEqual(campus.person(6).localText("backgroundUrl"),campus.person(9).localText("backgroundUrl"))
+        XCTAssertNil(campus.person(1)["backgroundUrl"])
         XCTAssertEqual(lines.count,4)
         XCTAssertEqual(events.count,8)
         #if os(Windows)

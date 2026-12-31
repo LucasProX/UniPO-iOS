@@ -534,6 +534,12 @@ final class TrialJourneyTests: XCTestCase {
         requireProfile(app,id:9,name:"佳佳")
         require(button(app, containing:"表白墙工作台"))
         openSelector(app)
+        // Keep the active reviewer at the top while inspecting students without
+        // a desk. The light screenshot already shows the unfiltered roster.
+        tap(app.buttons["普通同学"])
+        XCTAssertTrue(app.buttons["trial.choose.6"].waitForNonExistence(timeout:8))
+        for id in 12...18 { require(app.buttons["trial.choose.\(id)"]) }
+        require(app.buttons["trial.choose.1"])
         capture(app,"trial-23-identities-dark",anchor:app.buttons["trial.choose.9"])
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.51))
         edge.press(forDuration: 0.06, thenDragTo:app.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.51)))

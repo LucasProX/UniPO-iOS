@@ -30,7 +30,7 @@ extension TrialCampus {
             likes:4,extras:["wall":helper("FOUND","二食堂一楼","校园卡")])
         add(110,3,.question,"计科大一能报四级吗","室友说得等大二，可我高中同学在隔壁学校已经报上了。咱学校在哪看啊",
             board:"major",likes:26,extras:["guide":"cet4","guideTitle":"大学英语四级","wall":helper("QUESTION")])
-        add(109,7,.daily,"还好今天走回来的","下课看大家都在拍才回头看了一眼",["sunset"],likes:87)
+        add(109,7,.daily,"早八唯一的好处","七点二十的校车，窗户擦了半天才拍清楚",["gold"],likes:87)
         add(108,6,.club,"周六下午还有两个空位","图书馆二楼帮大家改实习简历。上次有同学带了份空的来，最后也写满了一页，没写完的也可以来",["laptop"],
             board:"major",likes:49,extras:["guide":"internship","guideTitle":"第一次实习怎么准备"])
         add(107,5,.daily,"二食堂这个面有人吃过吗","加个蛋刚好十块。阿姨说微辣，我现在喝完一整瓶冰水了",["food"],likes:33)
@@ -95,11 +95,14 @@ extension TrialCampus {
             } else {
                 guard let (title,body) = prior[id], let index = posts.firstIndex(where: { $0.localID() == id }) else { continue }
                 let old = posts[index]
+                // The old daily post shared a sunset with the photography circle.
+                // A different photo, even with the original text, belongs to the user.
+                let beforeImages = id == 109 ? ["sample:sunset"] : sample["images"] as? [String]
                 guard old.localID("authorId") == owner, old.localText("status") == "published",
                       old["editedAt"] == nil, old.localText("title") == title, old.localText("content") == body,
-                      old["images"] as? [String] == sample["images"] as? [String],
+                      old["images"] as? [String] == beforeImages,
                       old.localText("board") == sample.localText("board"), old.localText("lane") == sample.localText("lane") else { continue }
-                posts[index].trCopy(sample, ["title","content","author"])
+                posts[index].trCopy(sample, ["title","content","author","images"])
                 if (id == 111 && old["labels"] as? [String] == ["青岚猫猫图鉴"]) ||
                     (id == 109 && old["labels"] as? [String] == ["摄影"]) {
                     posts[index]["labels"] = nil

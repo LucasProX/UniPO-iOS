@@ -31,10 +31,13 @@ extension TrialCampus {
             (18,"404",2,1,"旱鸭子 学游泳中"),
             (99,"新同学",1,1,"")
         ]
+        // A few people chose their own header. Others kept the campus default.
+        // These only apply at first creation, never when restoring a profile.
+        let covers: [Int64:String] = [5:"coffee", 6:"city", 9:"pink", 14:"paint", 16:"rain", 18:"ocean"]
         return students.map { id,name,college,year,bio in
             let school = colleges[college - 1], uid = "QY10\(id)"
             let photo = id == 4 ? "uni" : id == 99 ? "bud" : "pfp\(id)"
-            let row: TrialRow = [
+            var row: TrialRow = [
                 "id":id,"uid":uid,"publicUid":uid,"nickname":name,"avatarUrl":"sample:" + photo,
                 "schoolId":1,"school":"青岚大学","collegeId":college,"college":school.0,"majorId":college,
                 "major":school.1,"grade":["","大一","大二","大三","大四"][year],
@@ -43,6 +46,7 @@ extension TrialCampus {
                 "coins":id > 11 ? 0 : 32,"entryYear":trialYear + 1 - year,"onboardingCompleted":true,
                 "bio":bio,"showGrade":true,"online":false,"createdAt":iso(-86400 * 132)
             ]
+            if let cover = covers[id] { row["backgroundUrl"] = "sample:" + cover }
             return row
         }
     }

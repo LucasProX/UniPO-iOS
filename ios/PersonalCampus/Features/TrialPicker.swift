@@ -47,7 +47,11 @@ struct TrialPicker: View {
     private var visible: [TrialIdentity] {
         let priority: [Int64] = [1,6,9,12,5,10,11,99,4,2,3,7,8,13,14,15,16,17,18]
         return roster.filter { $0.id != currentID && lane.includes($0) }.sorted {
-            (priority.firstIndex(of:$0.id) ?? 100) < (priority.firstIndex(of:$1.id) ?? 100)
+            if lane == .students {
+                if $0.invitations != $1.invitations { return $0.invitations > $1.invitations }
+                return $0.id < $1.id
+            }
+            return (priority.firstIndex(of:$0.id) ?? 100) < (priority.firstIndex(of:$1.id) ?? 100)
         }
     }
 
