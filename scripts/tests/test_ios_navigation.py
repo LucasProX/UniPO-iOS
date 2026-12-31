@@ -335,7 +335,18 @@ class PagePresentationTests(unittest.TestCase):
                        "trial-61-publish-dark", "trial-64-pin", "trial-65-write-post", "trial-66-write-letter",
                        "trial-67-write-sale", "market.editor.gift", "compose.editor.submit", "放弃本次修改"):
             self.assertIn(detail, test)
+        switch = test.split("private func checkDisplaySwitch(", 1)[1].split("private func requireEnabled(", 1)[0]
+        self.assertIn('back(app, "我的名片", returningTo: passport)', switch)
+        self.assertIn('XCTAssertFalse(header.matching(identifier: "student.level.QY101").firstMatch.exists)', switch)
+        self.assertEqual(test.count("requireOwnerMarks(app)"), 2)
         self.assertIn('back(app, "话题详情", returningTo: topics)', test)
+        self.assertIn('"market.tile.save.801", "取消收藏"', test)
+        self.assertIn("item.frame.intersects(savedTile.frame)", test)
+        self.assertIn('XCTAssertEqual(marketBack.identifier, "BackButton")', test)
+        pop = test.split('private func back(', 1)[1].split('private func checkPost(', 1)[0]
+        self.assertEqual(pop.count('tap('), 1)
+        self.assertIn('bar.waitForNonExistence', pop)
+        self.assertIn('require(destination)', pop)
         self.assertIn('app.buttons["circle.thread.origin.812"]', test)
         self.assertIn("tap(origin)", test)
         self.assertIn('fromCircle: true', (FEATURES / "ChannelSpace.swift").read_text(encoding="utf-8-sig"))

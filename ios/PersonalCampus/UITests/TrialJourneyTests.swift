@@ -72,6 +72,23 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertTrue(rank.waitForNonExistence(timeout: 12), "隐藏等级后，公开名片预览仍显示等级")
         require(pin)
         XCTAssertTrue(pin.label.contains("初见签到徽章"))
+        requireEnabled(control)
+
+        // Wait for the fresh pin before checking the absence of a level. An
+        // unloaded profile must not count as a successful privacy change.
+        let passport = app.buttons["profile.passport"]
+        back(app, "展示设置", returningTo: app.buttons["passport.calendar"])
+        back(app, "我的名片", returningTo: passport)
+        let header = app.descendants(matching: .any)
+        require(header.matching(identifier: "student.pin.QY101.pin_dawn_tiny").firstMatch)
+        XCTAssertFalse(header.matching(identifier: "student.level.QY101").firstMatch.exists)
+        tap(passport)
+        let settings = app.buttons["passport.preferences"]
+        requireEnabled(settings)
+        tap(settings)
+        requirePage(app, "展示设置")
+        require(pin)
+        XCTAssertFalse(rank.exists)
         flip()
         requireOwnerMarks(preview)
         requireEnabled(control)
@@ -177,7 +194,11 @@ final class TrialJourneyTests: XCTestCase {
     private func back(_ app: XCUIApplication, _ title: String, returningTo destination:XCUIElement) {
         let bar = app.navigationBars[title]
         requirePage(app, title)
-        tap(bar.buttons.firstMatch)
+        let backButton = bar.buttons.firstMatch
+        requireEnabled(backButton)
+        // A visible toolbar can precede its owner's content on return.
+        // Send one tap, never another during or after the pop transition.
+        tap(backButton)
         guard bar.waitForNonExistence(timeout: 14) else {
             let tree = app.debugDescription
             XCTFail("点返回后仍停在 \(title)\n\(tree.prefix(9500))")
@@ -296,7 +317,21 @@ final class TrialJourneyTests: XCTestCase {
         require(saved)
         back(app, "物品详情", returningTo: item)
         checkSellerAndFavorites(app)
+        // A restored toolbar item alone cannot prove that the original market
+        // grid is ready, or that the favorite survived all four back actions.
+        let savedTile = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "market.tile.save.801", "取消收藏")).firstMatch
+        requireEnabled(item)
+        requireEnabled(savedTile)
+        XCTAssertTrue(item.isHittable && savedTile.isHittable)
+        XCTAssertTrue(item.frame.intersects(savedTile.frame))
+        let marketBack = app.navigationBars["跳蚤市场"].buttons.firstMatch
+        requireEnabled(marketBack)
+        XCTAssertEqual(marketBack.identifier, "BackButton")
+        XCTAssertLessThan(marketBack.frame.midX, app.frame.midX)
         back(app, "跳蚤市场", returningTo: market)
+        XCTAssertTrue(app.tabBars.buttons["探索"].isSelected)
+        XCTAssertTrue(market.isHittable)
         let circles = app.buttons["explore.service_circle"]
         tap(circles)
         let circle = app.buttons["circle.entry.812"]
@@ -951,6 +986,7 @@ final class TrialJourneyTests: XCTestCase {
         tap(app.buttons["passport.badge.close"])
         XCTAssertTrue(badgeName.waitForNonExistence(timeout: 8))
         back(app, "我的名片", returningTo: passport)
+        requireOwnerMarks(app)
     }
 
     @MainActor

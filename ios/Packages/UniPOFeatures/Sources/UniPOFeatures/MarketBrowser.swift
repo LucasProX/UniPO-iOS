@@ -93,7 +93,9 @@ struct MarketBrowser: View {
                                     .accessibilityIdentifier("market.listing.\(item.id)")
                                 }
                                 if !item.mine && (item.active || item.favorite) {
-                                    SaveListing(item:item, onImage:true) { saveError = $0 }.padding(2)
+                                    SaveListing(item:item, onImage:true) { saveError = $0 }
+                                        .accessibilityIdentifier("market.tile.save.\(item.id)")
+                                        .padding(2)
                                 }
                             }
                         }
