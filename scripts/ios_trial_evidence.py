@@ -12,10 +12,10 @@ import time
 
 if __package__:
     from .export_guest_screenshots import _allowed_method, checked_image
-    from .ios_personal import ROOT, require, stage
+    from .ios_personal import ROOT, product, require, stage
 else:
     from export_guest_screenshots import _allowed_method, checked_image
-    from ios_personal import ROOT, require, stage
+    from ios_personal import ROOT, product, require, stage
 
 CAPTURE_NAME = re.compile(r"(?<![a-z0-9])trial-\d{2}-[a-z]+(?:-[a-z]+)*(?![a-z0-9-])")
 
@@ -39,7 +39,8 @@ PHOTOS = ("trial-01-home.png", "trial-02-profile.png", "trial-03-identities.png"
           "trial-54-history.png", "trial-55-notices.png", "trial-56-notice-detail.png",
           "trial-57-growth.png", "trial-58-grades.png", "trial-59-tools-privacy.png",
           "trial-60-publish-help.png", "trial-61-publish-dark.png", "trial-62-settings-dark.png",
-          "trial-63-study-route.png", "trial-64-pin.png")
+          "trial-63-study-route.png", "trial-64-pin.png",
+          "trial-65-write-post.png", "trial-66-write-letter.png", "trial-67-write-sale.png")
 
 
 def confirmed_journey(lines: list[str]) -> str:
@@ -158,6 +159,21 @@ def run_journey(command, project, log, *, timeout=39 * 60):
         return subprocess.CompletedProcess(command, child.returncode)
 
 
+def navigation_sdk(app: Path) -> str:
+    """Check the exact main app produced by this simulator run, before accepting its screenshots."""
+    require(app.is_dir() and not app.is_symlink(), "Missing personal simulator app")
+    info = product._plist(app, "Info.plist")
+    product.check_navigation_design(info)
+    sdk = info.get("DTSDKName")
+    require(info.get("CFBundleExecutable") == "UniPO"
+            and info.get("CFBundleIdentifier") == product.TARGETS["debug"][1]
+            and info.get("UNIPO_PERSONAL_CAMPUS") is True
+            and info.get("DTPlatformName") == "iphonesimulator"
+            and isinstance(sdk, str) and re.fullmatch(r"iphonesimulator(?:2[6-9]|[3-9][0-9])(?:\.[0-9]+)*", sdk),
+            "Expected the personal app built with iOS Simulator SDK 26 or newer")
+    return sdk
+
+
 def run(output: Path):
     from capture_ios_samples import fresh_iphone, select_iphone
     require(sys.platform == "darwin" and not output.exists() and not output.is_symlink(),
@@ -197,6 +213,8 @@ def run(output: Path):
                             print(str(failure.get("failureText", ""))[:12400], flush=True)
                 status.check_returncode()
             print(confirmed_journey(details), flush=True)
+            app = path / "DerivedData/Build/Products/Debug-iphonesimulator/UniPO.app"
+            print("UniPO-Trial-Navigation", navigation_sdk(app), "UIDesignRequiresCompatibility=off", flush=True)
         folder = path / "attachments"
         subprocess.run(["xcrun", "xcresulttool", "export", "attachments",
                         "--path", str(result), "--output-path", str(folder)], check=True)

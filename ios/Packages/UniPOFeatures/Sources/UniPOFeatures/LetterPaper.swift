@@ -134,6 +134,7 @@ struct LetterPaper: View {
                     }
                     TextEditor(text:$content).frame(minHeight:160).scrollContentBackground(.hidden)
                         .accessibilityLabel("信件正文").accessibilityHint(stamp.prompt)
+                        .accessibilityIdentifier("compose.letter.body")
                 }.lineSpacing(5)
                 HStack(alignment:.firstTextBaseline,spacing:10) {
                     Label(author,systemImage:"pencil").font(.footnote.weight(.medium)).lineLimit(2)

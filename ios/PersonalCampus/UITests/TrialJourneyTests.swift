@@ -631,6 +631,7 @@ final class TrialJourneyTests: XCTestCase {
         require(app.buttons["推荐菜品"])
         require(app.buttons["补充地点"])
         XCTAssertTrue(app.buttons["问同学"].waitForNonExistence(timeout: 5))
+        checkEditors(app, post: write, letter: letter, sale: sale)
         tap(cancel)
         XCTAssertTrue(cancel.waitForNonExistence(timeout:8))
         require(market)
@@ -638,6 +639,57 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertTrue(market.isHittable && explore.isHittable && explore.isSelected)
         XCTAssertFalse(publish.isSelected)
         XCTAssertFalse(app.tabBars.buttons["校园"].isSelected)
+    }
+
+    // Verify the actual secondary editors. No photo picker, camera, account
+    // credentials or submission are needed to inspect a new draft.
+    @MainActor
+    private func checkEditors(_ app: XCUIApplication, post: XCUIElement, letter: XCUIElement, sale: XCUIElement) {
+        let elements = app.descendants(matching: .any)
+        for isLetter in [false, true] {
+            tap(isLetter ? letter : post)
+            let nav = app.navigationBars[isLetter ? "校园来信" : "发一条校园 PO"]
+            require(nav)
+            let field = elements.matching(identifier: isLetter ? "compose.letter.body" : "compose.post.body").firstMatch
+            require(field)
+            let submit = app.buttons["compose.editor.submit"]
+            require(submit)
+            XCTAssertFalse(submit.isEnabled)
+            XCTAssertEqual(submit.label, isLetter ? "投递" : "发布")
+            let card = app.buttons["compose.card"]
+            if isLetter {
+                XCTAssertFalse(card.exists)
+                capture(app, "trial-66-write-letter", anchor: field)
+            } else {
+                require(card)
+                capture(app, "trial-65-write-post", anchor: field)
+            }
+            tap(app.buttons["compose.editor.exit"])
+            XCTAssertTrue(nav.waitForNonExistence(timeout: 8))
+            require(sale)
+        }
+
+        tap(sale)
+        let nav = app.navigationBars["卖闲置"]
+        require(nav)
+        let gift = app.switches.matching(identifier: "market.editor.gift").firstMatch
+        requireEnabled(gift)
+        XCTAssertFalse(nav.buttons["关闭"].exists, "编辑器只能保留一个取消动作")
+        let draft = app.buttons["market.editor.save"]
+        let submit = app.buttons["market.editor.submit"]
+        require(draft)
+        require(submit)
+        XCTAssertFalse(draft.isEnabled || submit.isEnabled)
+        capture(app, "trial-67-write-sale", anchor: gift)
+        tap(gift)
+        requireEnabled(draft)
+        XCTAssertFalse(submit.isEnabled)
+        tap(app.buttons["market.editor.cancel"])
+        require(app.buttons["保存草稿并退出"])
+        tap(app.buttons["放弃本次修改"])
+        XCTAssertTrue(nav.waitForNonExistence(timeout: 8))
+        require(post)
+        XCTAssertTrue(post.isHittable)
     }
 
     // Follow a single real lesson from the grid to the agenda, then cancel

@@ -20,6 +20,10 @@ enum CampusDestination: Hashable, Identifiable {
         case .tools: ToolsHubView()
         case .activities: ActivityListView()
         case .search: SearchView()
+        case .sell:
+            // The editor owns cancellation while a sale is in flight. If the
+            // school gate replaces it, SchoolSheet still offers a way out.
+            SchoolSheet { CampusGate { MarketEditor(ownSheet: true) } }
         case .link(.post(let id)): PostByID(id: id, pushed: false)
         case .link(.activity(let id)): NavigationStack { ActivityDetailView(activityID: id) }
         case .link(.tool(let name)):

@@ -92,6 +92,13 @@ def _privacy(app):
             raise ValueError(f"Missing privacy reason for {category}")
 
 
+def check_navigation_design(info: dict) -> None:
+    # The flag can also be injected via generated build settings after staging.
+    # Only an absent key or an actual Boolean false allows the current design.
+    if info.get("UIDesignRequiresCompatibility", False) is not False:
+        raise ValueError("Legacy navigation design or invalid compatibility setting")
+
+
 def verify_product(app: Path, project: Path, *, target: str) -> dict:
     """Return a JSON-safe receipt for an isolated simulator build, or raise ValueError."""
     if target not in TARGETS:
@@ -104,6 +111,7 @@ def verify_product(app: Path, project: Path, *, target: str) -> dict:
         raise ValueError(f"Unexpected {name}.PRODUCT_BUNDLE_IDENTIFIER in project.yml")
 
     info = _plist(app, "Info.plist")
+    check_navigation_design(info)
     expected = {
         "CFBundleIdentifier": bundle,
         "CFBundleShortVersionString": version,

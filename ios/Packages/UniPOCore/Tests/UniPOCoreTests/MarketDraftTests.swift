@@ -3,6 +3,37 @@ import XCTest
 @testable import UniPOCore
 
 final class MarketDraftTests: XCTestCase {
+    func testDiscardDoesNotReplaceStoredPhotosAndChangedDraftSurvivesLateReceipt() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory:true)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let store = MarketDraftStore(folder:folder)
+        let server = try XCTUnwrap(URL(string:"https://school.invalid/api/v1"))
+        let space = PrivateNotebook.Space(owner:7,school:6,server:server)
+        var original = MarketDraft(nil)
+        original.title = "自行车"
+        original.images = [.init(jpeg:Data([1])), .init(jpeg:Data([2]))]
+        let baseline = try await store.save(original,in:space,previous:nil)
+        var input = baseline
+        input.images.swapAt(0,1)
+        input.images[0].uploaded = 41
+        input.title = "折叠车"
+        // A picker result or partial upload only changes this presentation.
+        let reopened = try await store.read(space)
+        XCTAssertEqual(reopened,baseline)
+        XCTAssertNil(reopened?.images.first?.uploaded)
+        XCTAssertEqual(reopened?.images.first?.jpeg,Data([1]))
+        let saved = try await store.save(input,in:space,previous:baseline.version)
+        XCTAssertNotEqual(saved.key,baseline.key)
+        XCTAssertEqual(saved.images, input.images)
+        do { try await store.remove(space,version:baseline.version); XCTFail() }
+        catch CocoaError.fileWriteFileExists {}
+        let afterReceipt = try await store.read(space)
+        XCTAssertEqual(afterReceipt,saved)
+        let retry = try await store.save(saved,in:space,previous:saved.version)
+        XCTAssertEqual(retry.key,saved.key)
+        XCTAssertEqual(retry.images,saved.images)
+    }
+
     func testLegacyDraftAndLateReceiptStayInOriginalSchoolAndRevision() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer { try? FileManager.default.removeItem(at:folder) }

@@ -228,6 +228,106 @@ final class ComposeDraftStoreTests: XCTestCase {
         XCTAssertEqual(store.load(owner:7,scope:"2.major")?.title,"原有专业草稿")
     }
 
+    @MainActor func testClearedDraftBoxSelectionCannotOpenBlankOrConsumeAReplacement() async throws {
+        let store = ComposeDraftStore(defaults:defaults,environment:"test")
+        let profile = try student()
+        let entries: [(String,ComposeBoard)] = [
+            ("2.letter",.school), (ComposeBoard.college.firstPostScope(profile,lane:.daily),.college),
+            ("2.first.major.18.DAILY",.major)
+        ]
+        for (scope,board) in entries {
+            var saved = draft(title:board.title)
+            saved.board = board.rawValue
+            saved.boardTarget = board == .major ? 18 : board.target(profile)
+            saved.tags = board == .school ? [LetterStamp.topic,"感谢"] : ["日常"]
+            let first = try XCTUnwrap(store.replace(saved,owner:7,school:2,scope:scope,previous:nil))
+            let selection = ComposeDraftStore.Selection(scope:scope,revision:first)
+            let opening = try store.open(selection,owner:7,school:2)
+            XCTAssertEqual(opening.saved?.0,saved)
+            try store.replace(nil,owner:7,school:2,scope:scope,previous:opening.saved?.1)
+            XCTAssertThrowsError(try store.open(selection,owner:7,school:2))
+            XCTAssertNil(try store.snapshot(owner:7,school:2,scope:scope))
+            let newer = try XCTUnwrap(store.replace(saved,owner:7,school:2,scope:scope,previous:nil))
+            XCTAssertNotEqual(newer,first)
+            XCTAssertThrowsError(try store.open(selection,owner:7,school:2))
+            XCTAssertThrowsError(try store.replace(nil,owner:7,school:2,scope:scope,previous:first))
+            XCTAssertEqual(try store.snapshot(owner:7,school:2,scope:scope)?.1,newer)
+        }
+    }
+
+    @MainActor func testOrdinaryPostInLetterSlotIsNeverRelabelledOrOverwritten() async throws {
+        let store = ComposeDraftStore(defaults:defaults,environment:"test")
+        let key = "2.cG9zdA==.." + Data(LetterStamp.topic.utf8).base64EncodedString()
+        var ordinary = ComposeDraft(board:"school",title:"普通 PO",content:"日常文字",tags:["日常"],
+                                    images:["saved.jpg"],link:nil,labelText:"表白墙")
+        ordinary.boardTarget = 2
+        ordinary.submissionKey = UUID().uuidString
+        let previous = try XCTUnwrap(store.replace(ordinary,owner:7,school:2,scope:key,previous:nil))
+        let opening = try store.openEntry(owner:7,school:2,scope:key,firstBoard:nil,target:2,letter:true)
+        XCTAssertNil(opening.saved)
+        XCTAssertTrue(opening.preservedDifferentDraft)
+        XCTAssertNotEqual(opening.scope,key)
+        let letter = ComposeDraft(board:"school",title:"致朋友",content:"谢谢",tags:[LetterStamp.topic,"感谢"],
+                                  images:[],link:nil,labelText:"")
+        let revision = try XCTUnwrap(store.replace(letter,owner:7,school:2,scope:opening.scope,previous:nil))
+        let again = try store.openEntry(owner:7,school:2,scope:key,firstBoard:nil,target:2,letter:true)
+        XCTAssertEqual(again.saved?.0,letter)
+        XCTAssertEqual(again.saved?.1,revision)
+        let original = try store.open(.init(scope:key,revision:previous),owner:7,school:2)
+        XCTAssertEqual(original.saved?.0,ordinary)
+        try store.replace(nil,owner:7,school:2,scope:key,previous:previous)
+        let remaining = try store.openEntry(owner:7,school:2,scope:key,firstBoard:nil,target:2,letter:true)
+        XCTAssertEqual(remaining.scope,opening.scope)
+        XCTAssertEqual(remaining.saved?.1,revision)
+        XCTAssertFalse(remaining.preservedDifferentDraft)
+    }
+
+    @MainActor func testFirstPostEntryProtectsBoardAndTargetButKeepsCompatibleOlderDrafts() async throws {
+        let store = ComposeDraftStore(defaults:defaults,environment:"test")
+        let key = ComposeBoard.college.firstPostScope(try student(),lane:.daily)
+        var value = draft()
+        value.board = "school"
+        value.boardTarget = 2
+        value.tags = ["日常"]
+        for index in 0...2 {
+            if index == 1 { value.board = "college"; value.boardTarget = 99 }
+            if index == 2 { value.boardTarget = 17; value.tags = [LetterStamp.topic] }
+            store.save(value,owner:7,scope:key)
+            let entry = try store.openEntry(owner:7,school:2,scope:key,firstBoard:.college,target:17,letter:false)
+            XCTAssertTrue(entry.preservedDifferentDraft)
+            XCTAssertNil(entry.saved)
+            XCTAssertEqual(try store.snapshot(owner:7,school:2,scope:key)?.0,value)
+        }
+        var legacy = draft()
+        legacy.tags = ["求助"]
+        store.save(legacy,owner:7,scope:key)
+        let entry = try store.openEntry(owner:7,school:2,scope:key,firstBoard:.college,target:17,letter:false)
+        XCTAssertEqual(entry.saved?.0,legacy)
+        XCTAssertEqual(entry.scope,key)
+        XCTAssertFalse(entry.preservedDifferentDraft)
+        let general = try store.openEntry(owner:7,school:2,scope:key,firstBoard:nil,target:2,letter:false)
+        XCTAssertEqual(general.saved?.0,legacy)
+    }
+
+    @MainActor func testRecoverLegacySelectionOnlyReopensTheVerifiedCopy() async throws {
+        let store = ComposeDraftStore(defaults:defaults,environment:"test")
+        let old = ComposeDraft(board:"school",title:"旧来信",content:"愿一切顺利",tags:[LetterStamp.topic,"祝福"],
+                               images:[],link:nil,labelText:"")
+        store.save(old,owner:7)
+        let version = try XCTUnwrap(store.legacy(owner:7)).revision
+        let restored = try store.recoverLegacySelection(revision:version,profile:student(),school:2,board:.school,target:2)
+        XCTAssertEqual(try store.open(restored,owner:7,school:2).saved?.0.tags,old.tags)
+        XCTAssertThrowsError(try store.open(restored,owner:7,school:3))
+        XCTAssertThrowsError(try store.open(restored,owner:8,school:2))
+        XCTAssertThrowsError(try store.openEntry(owner:8,school:2,scope:restored.scope,firstBoard:nil,target:2,letter:true))
+        let selected = try store.openEntry(owner:7,school:2,scope:restored.scope,firstBoard:nil,target:2,letter:true)
+        XCTAssertEqual(selected.saved?.1,restored.revision)
+        XCTAssertEqual(selected.scope,restored.scope)
+        let other = try store.openEntry(owner:7,school:2,scope:restored.scope,firstBoard:nil,target:2,letter:false)
+        XCTAssertNil(other.saved)
+        XCTAssertNotEqual(other.scope,restored.scope)
+    }
+
     func testInitialPublicationDestinationAndExactDraftResumption() throws {
         func profile(_ major:Int) throws -> UserProfile {
             let raw = #"{"id":7,"publicUid":"u7","nickname":"新生","role":"USER","level":1,"schoolId":2,"collegeId":17,"majorId":\#(major)}"#

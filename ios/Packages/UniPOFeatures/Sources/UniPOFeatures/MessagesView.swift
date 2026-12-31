@@ -24,7 +24,7 @@ struct MessagesView: View {
 
     @State private var pendingOpen: Int64?
     @State private var initialSource: MessageSource?
-    @State private var initialOwner: Int64?
+    @State private var initialOwner: TeamViewer?
     @State private var messageDraft: UUID?
     @State private var browseDrafts = false
     @State private var route: CampusDestination?
@@ -145,7 +145,7 @@ struct MessagesView: View {
             .onChange(of:selected?.id != nil || activeRoom != nil, initial:true) { previous, open in
                 onThreadChange?(open)
                 if previous && !open && scenePhase == .active {
-                    Task { await store.loadConversations(); await reloadRooms() }
+                    Task { await store.refreshConversationList(); await reloadRooms() }
                 }
             }
             .task(id: identityKey) { await bootstrap() }
@@ -156,6 +156,8 @@ struct MessagesView: View {
                 lookupSelection = nil
                 store.select(nil)
                 initialSource = nil
+                messageDraft = nil
+                initialOwner = TeamViewer(auth)
                 pendingOpen = id
                 Task { await bootstrap() }
             }
@@ -206,14 +208,14 @@ struct MessagesView: View {
                 guard scenePhase == .active else { return }
                 Task {
                     if selected != nil { await store.refreshReceipts() }
-                    else { await store.loadConversations() }
+                    else { await store.refreshConversationList() }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for:.campusDirectChanged)) { _ in
                 guard scenePhase == .active else { return }
                 Task {
                     if let selected { await store.loadMessages(selected.id) }
-                    else { await store.loadConversations() }
+                    else { await store.refreshConversationList() }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for:.campusRoomsChanged)) { _ in
@@ -274,7 +276,10 @@ struct MessagesView: View {
         },set:{ target in
             guard target == nil, scenePhase != .background else { return }
             if activeRoom != nil { activeRoom = nil }
-            else { store.select(nil) }
+            else if let current = selected?.id {
+                if pendingOpen == current { overrideRequestedConversation() }
+                store.select(nil)
+            }
         })
     }
 
@@ -283,6 +288,7 @@ struct MessagesView: View {
         guard scenePhase == .active, selected == nil, activeRoom == nil else { return }
         if let lookupSelection, lookupSelection.viewer == TeamViewer(auth) {
             origin = nil
+            initialOwner = lookupSelection.viewer
             pendingOpen = lookupSelection.id
             initialSource = nil
             messageDraft = nil
@@ -463,7 +469,7 @@ struct MessagesView: View {
         .listStyle(.plain)
         .scrollContentBackground(embedded ? .hidden : .automatic)
         .background(embedded ? UniColor.surface : Color.clear)
-        .refreshable { await store.loadConversations(); await reloadRooms() }
+        .refreshable { await store.refreshConversationList(); await reloadRooms() }
     }
 
     private func directRow(_ conversation: ConversationView) -> some View {
@@ -663,20 +669,20 @@ struct MessagesView: View {
     }
 
     private func bootstrap() async {
-        guard scenePhase == .active else { return }
+        guard scenePhase == .active, !Task.isCancelled else { return }
         store.synchronize(with: auth)
-        let userID = auth.profile?.id
-        let revision = auth.authenticationRevision
-        guard let userID else {
-            if !auth.isSessionRecoveryPending { pendingOpen = nil; initialSource = nil }
+        let viewer = TeamViewer(auth)
+        guard viewer.user != nil else {
+            if !auth.isSessionRecoveryPending { overrideRequestedConversation() }
             return
         }
-        if let initialOwner, initialOwner != userID { pendingOpen = nil; initialSource = nil; messageDraft = nil }
-        initialOwner = userID
+        if let initialOwner, initialOwner != viewer { overrideRequestedConversation() }
+        initialOwner = viewer
+        let requested = pendingOpen
         store.refreshDrafts()
-        await store.loadConversations(initialConversationID: pendingOpen)
-        guard scenePhase == .active, auth.profile?.id == userID, auth.authenticationRevision == revision, !Task.isCancelled else { return }
-        if let id = pendingOpen, selected?.id == id {
+        await store.loadConversations(initialConversationID: requested)
+        guard scenePhase == .active, TeamViewer(auth) == viewer, !Task.isCancelled else { return }
+        if let requested, pendingOpen == requested, selected?.id == requested {
             if initialSource != nil || messageDraft != nil { store.openDraft(source:initialSource,id:messageDraft) }
             messageDraft = nil
             initialSource = nil
@@ -693,7 +699,7 @@ struct MessagesView: View {
             await store.loadMessages(selected.id)
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-send-test"), !Task.isCancelled, scenePhase == .active,
-               auth.profile?.id == userID, auth.authenticationRevision == revision, store.selected?.id == selected.id,
+               TeamViewer(auth) == viewer, store.selected?.id == selected.id,
                store.draftSource == nil, store.draft.isEmpty, store.draftFile == nil, store.replyToId == nil,
                store.pendingMessages.isEmpty, store.priceReview == nil {
                 store.draft = "iOS 自动测试消息"
@@ -701,7 +707,7 @@ struct MessagesView: View {
             }
             #endif
         }
-        guard scenePhase == .active, auth.profile?.id == userID, auth.authenticationRevision == revision, !Task.isCancelled else { return }
+        guard scenePhase == .active, TeamViewer(auth) == viewer, !Task.isCancelled else { return }
         if selected == nil { await reloadRooms() }
     }
 

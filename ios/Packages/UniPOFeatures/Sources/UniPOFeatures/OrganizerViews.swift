@@ -631,9 +631,11 @@ struct EditActivityView: View {
 // MARK: - 通知
 
 struct NotificationsView: View {
+    let badge: Int?
     var onPageChange: (Bool) -> Void = { _ in }
     @State private var loadedFor: String?
-    private var scope: String { "\(auth.authenticationRevision)-\(auth.profile?.id ?? 0)-\(onlyUnread)" }
+    @State private var loadedBadge: Int?
+    private var scope: String { "\(auth.authenticationRevision)-\(auth.profile?.id ?? 0)-\(auth.profile?.schoolId ?? 0)-\(onlyUnread)" }
     @Environment(AuthStore.self) private var auth
     @State private var items: [AppNotification] = []
     @State private var next: String?
@@ -647,6 +649,10 @@ struct NotificationsView: View {
     @State private var notice: AppNotification?
     @State private var teamInvites = false
     @State private var operationError: String?
+
+    private var visibleBadge: Int? {
+        route == nil && !teamInvites && notice == nil ? badge : nil
+    }
 
     var body: some View {
         VStack(spacing: 2) {
@@ -681,9 +687,13 @@ struct NotificationsView: View {
             .listStyle(.plain).scrollContentBackground(.hidden)
             .refreshable { await load() }
         }
-        .task(id: scope) {
+        // A count change refreshes just the list. Keep the path and any open
+        // destination alive, and keep pagination after our own read receipt.
+        .task(id: "\(scope):\(visibleBadge ?? -1)") {
+            guard !Task.isCancelled else { return }
             if loadedFor != scope {
                 loadedFor = scope
+                loadedBadge = nil
                 route = nil
                 teamInvites = false
                 notice = nil
@@ -691,7 +701,9 @@ struct NotificationsView: View {
                 next = nil
                 loaded = false
             }
-            if !loaded { await load() }
+            guard let visibleBadge else { return }
+            if loaded, unread == visibleBadge { loadedBadge = visibleBadge }
+            else if !loaded || loadedBadge != visibleBadge { await load() }
         }
         .onChange(of: route != nil || teamInvites || notice != nil, initial: true) { _, open in
             onPageChange(open)
@@ -739,17 +751,18 @@ struct NotificationsView: View {
 
     private func open(_ item: AppNotification) {
         if !item.read {
-            let revision = auth.authenticationRevision
+            let viewer = TeamViewer(auth)
             Task {
+                guard viewer == TeamViewer(auth) else { return }
                 do {
                     let count = try await APIClient.shared.readNotification(id: item.id)
-                    guard auth.authenticationRevision == revision else { return }
+                    guard viewer == TeamViewer(auth) else { return }
                     unread = min(count, max(0, unread - 1))
                     if onlyUnread { items.removeAll { $0.id == item.id } }
                     else if let index = items.firstIndex(where: { $0.id == item.id }) { items[index].read = true }
                     NotificationCenter.default.post(name: .unipoNotificationsRead, object: nil)
                 } catch {
-                    if auth.authenticationRevision == revision { operationError = "未能标记已读，请稍后重试" }
+                    if viewer == TeamViewer(auth) { operationError = "未能标记已读，请稍后重试" }
                 }
             }
         }
@@ -774,23 +787,26 @@ struct NotificationsView: View {
     private func readAll() {
         guard !working else { return }
         working = true
-        let revision = auth.authenticationRevision
+        let viewer = TeamViewer(auth)
         Task {
             defer { working = false }
+            guard viewer == TeamViewer(auth) else { return }
             do {
                 _ = try await APIClient.shared.readAllNotifications()
-                guard revision == auth.authenticationRevision else { return }
+                guard viewer == TeamViewer(auth) else { return }
                 NotificationCenter.default.post(name: .unipoNotificationsRead, object: nil)
                 await load()
             } catch {
-                if revision == auth.authenticationRevision { operationError = error.localizedDescription }
+                if viewer == TeamViewer(auth) { operationError = error.localizedDescription }
             }
         }
     }
 
     private func load(more: Bool = false) async {
         if more && (request != nil || next == nil) { return }
-        let version = UUID(), revision = auth.authenticationRevision
+        guard auth.isAuthenticated, !Task.isCancelled else { return }
+        let version = UUID(), viewer = TeamViewer(auth)
+        let requestedBadge = badge
         let cursor = more ? next : nil
         let unreadFilter = onlyUnread
         request = version
@@ -799,7 +815,7 @@ struct NotificationsView: View {
         defer { if request == version { request = nil } }
         do {
             let result = try await APIClient.shared.notifications(cursor: cursor, onlyUnread: unreadFilter)
-            guard request == version, auth.authenticationRevision == revision,
+            guard request == version, viewer == TeamViewer(auth),
                   unreadFilter == onlyUnread, !Task.isCancelled else { return }
             if result.hasMore && (result.nextCursor == nil || result.nextCursor == cursor) {
                 throw URLError(.cannotParseResponse)
@@ -808,9 +824,10 @@ struct NotificationsView: View {
             items = ((more ? items : []) + result.items).filter { ids.insert($0.id).inserted }
             unread = result.unreadCount
             next = result.hasMore ? result.nextCursor : nil
+            if !more { loadedBadge = requestedBadge }
             loaded = true
         } catch {
-            if request == version && auth.authenticationRevision == revision && !Task.isCancelled {
+            if request == version && viewer == TeamViewer(auth) && !Task.isCancelled {
                 errorMessage = (error as? LocalizedError)?.errorDescription ?? "通知加载失败"
             }
         }

@@ -150,6 +150,7 @@ public final class MessagesStore {
     private var outgoing: [PendingMessage] = []
     private var listRequest: UUID?
     private var navigationRevision = UUID()
+    private var openingNavigation: UUID?
     private var threadGeneration = UUID()
     private var threadRequest: UUID?
     private var historyRequest: UUID?
@@ -287,6 +288,7 @@ public final class MessagesStore {
     public func removeUnavailablePeer(_ uid: String) {
         guard hasVerifiedIdentity, !uid.isEmpty else { return }
         listRequest = nil
+        openingNavigation = nil
         isLoading = false
         isLoadingMoreConversations = false
         var removed = Set(conversations.filter { $0.peer.uid == uid }.map(\.id))
@@ -396,36 +398,51 @@ public final class MessagesStore {
         }
     }
 
+    /// A live event must neither consume a suspended selection nor supersede
+    /// the list/exact lookup owned by the foreground conversation opener.
+    public func refreshConversationList() async {
+        guard pendingConversationID == nil, openingNavigation != navigationRevision else { return }
+        await loadConversations()
+    }
+
     public func loadConversations(initialConversationID: Int64? = nil) async {
-        guard let identity, isCurrent(identity) else { return }
+        guard let identity, isCurrent(identity), !Task.isCancelled else { return }
         let request = UUID()
         let navigation = navigationRevision
+        let destination = selected == nil ? (pendingConversationID ?? initialConversationID) : nil
+        openingNavigation = destination == nil ? nil : navigation
         listRequest = request
         isLoading = true
         isLoadingMoreConversations = false
         conversationError = nil
         conversationPageError = nil
-        defer { if listRequest == request { isLoading = false; listRequest = nil } }
+        defer {
+            if listRequest == request {
+                isLoading = false
+                listRequest = nil
+                openingNavigation = nil
+            }
+        }
         do {
             let page = try await api.conversationPage(cursor: nil, limit: 20)
-            guard isCurrent(identity), listRequest == request else { return }
+            guard isCurrent(identity), listRequest == request, !Task.isCancelled else { return }
             try validateCursor(page.nextCursor, hasMore: page.hasMore, previous: nil)
             conversations = uniqueConversations(page.items)
             conversationCursor = page.nextCursor
             hasMoreConversations = page.hasMore
-            if navigation == navigationRevision, selected == nil, let id = pendingConversationID ?? initialConversationID {
+            if navigation == navigationRevision, selected == nil, let id = destination {
                 if let match = conversations.first(where: { $0.id == id }) {
                     select(match)
                 } else {
                     let match = try await api.conversation(id: id)
-                    guard isCurrent(identity), listRequest == request, navigation == navigationRevision,
+                    guard isCurrent(identity), listRequest == request, navigation == navigationRevision, !Task.isCancelled,
                           selected == nil else { return }
                     guard match.id == id else { throw URLError(.cannotParseResponse) }
                     select(match)
                 }
             }
         } catch {
-            guard isCurrent(identity), listRequest == request, navigation == navigationRevision else { return }
+            guard isCurrent(identity), listRequest == request, navigation == navigationRevision, !Task.isCancelled else { return }
             conversationError = description(error, fallback: "会话加载失败，请重试")
         }
     }
@@ -733,7 +750,7 @@ public final class MessagesStore {
                 clearAcknowledgedDraft(item)
                 scrollToBottomRevision += 1
             }
-            await loadConversations()
+            await refreshConversationList()
         } catch {
             guard let index = activeAttempt(item,identity) else { return }
             if explicitSource?.type == "MARKET", case APIError.server("SOURCE_PRICE_CHANGED",_,409) = error {
@@ -939,6 +956,7 @@ public final class MessagesStore {
         pendingConversationID = nil
         pendingPeer = nil
         listRequest = nil
+        openingNavigation = nil
         conversationCursor = nil
         hasMoreConversations = false
         isLoading = false

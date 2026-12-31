@@ -125,7 +125,8 @@ struct ProfileDrafts: View {
                 switch draft.id {
                 case .message(let dialog,let id,_): MessagesView(initialConversationId:dialog,draftID:id)
                 case .experience(let slug,let question,_,_): ReopenStory(slug:slug,question:question)
-                case .post(let scope,_): ComposeSheet(resumeScope:scope)
+                case .post(let scope,let revision):
+                    ComposeSheet(resume:.init(scope:scope,revision:revision))
                 case .legacyPost(let revision):
                     RecoverLegacyPost(revision:revision,preferred:draft.board,owner:loadedFor)
                 case .comment(let post,_,_): CampusDestination.link(.post(post)).destination
@@ -445,7 +446,7 @@ private struct RecoverLegacyPost: View {
     @Environment(\.dismiss) private var dismiss
     @State private var campus: AcademicCalendar?
     @State private var failure: String?
-    @State private var scope: String?
+    @State private var recovered: ComposeDraftStore.Selection?
     @State private var retry = 0
     private var identity: String { "\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0)" }
 
@@ -453,8 +454,8 @@ private struct RecoverLegacyPost: View {
         Group {
             if owner != identity || phase == .background {
                 Color.clear
-            } else if let scope {
-                ComposeSheet(resumeScope:scope)
+            } else if let recovered {
+                ComposeSheet(resume:recovered)
             } else {
                 NavigationStack {
                     Group {
@@ -518,9 +519,9 @@ private struct RecoverLegacyPost: View {
 
     private func recover(board:ComposeBoard,school:Int64,target:Int64) {
         guard phase == .active, owner == identity, let profile = auth.profile,
-              campus?.schoolId == school, scope == nil else { return }
+               campus?.schoolId == school, recovered == nil else { return }
         do {
-            scope = try ComposeDraftStore.shared.recoverLegacy(revision:revision,profile:profile,
+            recovered = try ComposeDraftStore.shared.recoverLegacySelection(revision:revision,profile:profile,
                 school:school,board:board,target:target)
         } catch { failure = error.localizedDescription }
     }

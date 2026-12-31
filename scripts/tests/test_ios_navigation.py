@@ -106,7 +106,13 @@ class PagePresentationTests(unittest.TestCase):
             self.assertIn(requirement, branches)
         self.assertNotRegex(branches, r"\b(?:UITabBar|DockBar|withDock|tabRoot)\b|\.glassEffect\(")
         self.assertNotIn(".toolbar(.hidden,for:.tabBar)", branches.replace(" ", ""))
-        self.assertNotIn("UIRequiresDesignCompatibility", (IOS / "project.yml").read_text(encoding="utf-8-sig"))
+        for source in ("project.yml", "DebugInfo.plist", "UniPO/Resources/Info.plist"):
+            with self.subTest(source=source):
+                self.assertNotIn("UIDesignRequiresCompatibility", (IOS / source).read_text(encoding="utf-8-sig"))
+        for path, source in app_sources():
+            with self.subTest(source=path.name):
+                self.assertNotRegex(source, r"\.toolbarBackground\([^)]*for:\s*\.(?:tabBar|navigationBar)\b")
+                self.assertNotRegex(source, r"\b(?:UINavigationBar|UITabBar)\.appearance\(")
 
     def test_native_switches_and_custom_filters_have_distinct_roles(self):
         # Real switch semantics are required for VoiceOver and the motion test.
@@ -291,7 +297,7 @@ class PagePresentationTests(unittest.TestCase):
         self.assertLess(extra.index('choose(app,id:11,'), extra.index("checkMoments(app,school:school)"))
         self.assertLess(extra.index('"light"'), extra.index("checkMoments(app,school:school)"))
         catalogue = capture_names()
-        self.assertEqual(len(catalogue), 64)
+        self.assertEqual(len(catalogue), 67)
         self.assertEqual(catalogue[24:29], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png",
                                          "trial-28-options.png", "trial-29-letter-wall.png"))
         wall = contents.split("tap(mailbox)", 1)[1].split('back(app, "表白墙"', 1)[0]
@@ -316,12 +322,13 @@ class PagePresentationTests(unittest.TestCase):
 
     def test_deeper_journey_shows_content_and_preserves_source_identity(self):
         test = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
-        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,65)])
+        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,68)])
         self.assertEqual(test.count("app.screenshot()"), 1)
         for detail in ("group.info.members", "group.info.files", "chat.file.preview", "circle.file.832",
                        "market.saved.801", "course.editor.name", "activity.roster.summary", "passport.level",
                        "collection.post.108", "history.item.闲置", "bulletin.detail.title", "grades.summary",
-                       "trial-61-publish-dark", "trial-64-pin"):
+                       "trial-61-publish-dark", "trial-64-pin", "trial-65-write-post", "trial-66-write-letter",
+                       "trial-67-write-sale", "market.editor.gift", "compose.editor.submit", "放弃本次修改"):
             self.assertIn(detail, test)
         for action in ('tap(app.buttons["通过"])', 'tap(app.buttons["领取"])', 'tap(app.buttons["确认预约"])'):
             self.assertNotIn(action, test)

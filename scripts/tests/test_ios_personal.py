@@ -111,6 +111,7 @@ class PersonalIPATests(unittest.TestCase):
             ("CFBundleSupportedPlatforms", ["iPhoneSimulator"]),
             ("CFBundleSupportedPlatforms", ["iPhoneOS", "iPhoneSimulator"]),
             ("MinimumOSVersion", "16.0"), ("UIDeviceFamily", [1, 2]),
+            ("UIDesignRequiresCompatibility", True), ("UIDesignRequiresCompatibility", "YES"),
         ])
 
     def test_local_campus_is_exact_and_no_production_deep_link_is_registered(self):

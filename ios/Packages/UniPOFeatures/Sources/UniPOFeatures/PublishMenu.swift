@@ -56,6 +56,7 @@ struct PublishMenu: View {
             }
         }
         .frame(maxWidth:650).frame(maxWidth:.infinity)
+        .accessibilityHidden(route != nil)
         .background(UniColor.surface.ignoresSafeArea())
         .tint(UniColor.link)
         .buttonStyle(TactileButton())
@@ -297,12 +298,16 @@ private struct PublishTile: View {
             .foregroundStyle(text).multilineTextAlignment(.leading)
             .padding(16).frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
             .background(alignment: .bottomTrailing) {
-                Image(letter ? "publish_letter" : "publish_po").renderingMode(.original)
-                    .resizable().scaledToFit().frame(width: size, height: size)
-                    .rotationEffect(.degrees(ready || reduce ? 0 : (letter ? 10 : -12)))
-                    .offset(x: 0, y: ready || reduce ? 2 : 21)
-                    .animation(reduce ? nil : UniMotion.transition.delay(letter ? 0.04 : 0), value: ready)
-                    .accessibilityHidden(true)
+                GeometryReader { bounds in
+                    let side = min(size, max(46, bounds.size.width - 82))
+                    Image(letter ? "publish_letter" : "publish_po").renderingMode(.original)
+                        .resizable().scaledToFit().frame(width: side, height: side)
+                        .rotationEffect(.degrees(ready || reduce ? 0 : (letter ? 10 : -12)))
+                        .offset(x: 0, y: ready || reduce ? 2 : 21)
+                        .animation(reduce ? nil : UniMotion.transition.delay(letter ? 0.04 : 0), value: ready)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .accessibilityHidden(true)
+                }
             }
             .background(RadialGradient(colors: [accent.opacity(0.31), Color.clear],
                                        center: .bottomTrailing, startRadius: 0, endRadius: 154))

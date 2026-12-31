@@ -93,9 +93,8 @@ struct AvatarCropView: View {
                         .foregroundStyle(.white)
                 }
             }
-            .toolbarBackground(Color.black, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            // The canvas already extends under the bar. A second opaque layer
+            // would cover the system's navigation material on iOS 26.
             .tint(.white)
         }
         .preferredColorScheme(.dark)

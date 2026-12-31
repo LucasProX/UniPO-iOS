@@ -103,6 +103,7 @@ def verify_ipa(ipa: Path, project: Path) -> dict:
                             "DTPlatformName": "iphoneos", "UIDeviceFamily": [1], "MinimumOSVersion": "17.0",
                             "API_BASE_URL": LOCAL_URL, "UNIPO_PERSONAL_CAMPUS": True}
                 require(isinstance(info, dict), "Invalid Info.plist")
+                product.check_navigation_design(info)
                 for key, value in expected.items():
                     require(info.get(key) == value and type(info.get(key)) is type(value), f"Unexpected device setting {key}")
                 require("CFBundleURLTypes" not in info and "UNIPO_PASSWORD_LOGIN" not in info,
@@ -223,6 +224,7 @@ def stage(project, scratch):
     personal_sources(project, scratch)
     (scratch / "project.yml").write_text(start + marker + debug + "    dependencies:\n" + finish, encoding="utf-8")
     plist = product._plist(project, "DebugInfo.plist")
+    product.check_navigation_design(plist)
     plist.pop("CFBundleURLTypes", None)  # No competition with a regular install for unipo:// links.
     plist["CFBundleDisplayName"] = LABEL
     plist["UNIPO_PERSONAL_CAMPUS"] = True

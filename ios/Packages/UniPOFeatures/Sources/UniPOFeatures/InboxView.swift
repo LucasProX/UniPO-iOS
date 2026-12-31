@@ -5,6 +5,8 @@ import UniPOUI
 /// 会话混排，群名册独立打开。私信详情独占页面。
 struct InboxView: View {
     @Environment(AuthStore.self) private var auth
+    @Environment(\.campusContentVisible) private var paneVisible
+    @Environment(\.scenePhase) private var phase
     let initialConversationId: Int64?
     var reactions = 0
     var alerts = 0
@@ -18,6 +20,11 @@ struct InboxView: View {
     // Only the reader's filter survives a section change. Messages and rooms
     // still belong to MessagesView and are loaded again when it returns.
     @State private var unreadViewer: TeamViewer?
+
+    private var showsInbox: Bool {
+        paneVisible && phase == .active && contacts == nil && directory == nil &&
+            auth.isAuthenticated && !auth.isSessionRecoveryPending
+    }
 
     enum Section: String, CaseIterable, Identifiable {
         case messages = "会话"
@@ -37,9 +44,9 @@ struct InboxView: View {
                     VStack(spacing: 0) {
                         header
                         if section == .notices {
-                            InteractionNoticesView(onPageChange: onThreadChange)
+                            InteractionNoticesView(badge: showsInbox ? reactions : nil, onPageChange: onThreadChange)
                         } else {
-                            NotificationsView(onPageChange: onThreadChange)
+                            NotificationsView(badge: showsInbox ? alerts : nil, onPageChange: onThreadChange)
                         }
                     }
                     .navigationBarTitleDisplayMode(.inline)
@@ -165,6 +172,7 @@ struct InboxHeader: View {
 
 /// 别人对我的 PO 和评论的点赞、收藏、评论、回复。
 struct InteractionNoticesView: View {
+    let badge: Int?
     var onPageChange: (Bool) -> Void = { _ in }
     @Environment(AuthStore.self) private var auth
     @State private var notices: [InteractionNoticeView] = []
@@ -175,8 +183,11 @@ struct InteractionNoticesView: View {
     @State private var onlyUnread = false
     @State private var generation = UUID()
     @State private var reading = Set<String>()
-    @Environment(\.scenePhase) private var phase
     private var unread: [InteractionNoticeView] { notices.filter { $0.unread == true } }
+    private var refreshKey: String? {
+        guard let badge, selectedPost == nil else { return nil }
+        return "\(auth.authenticationRevision):\(auth.profile?.schoolId ?? 0):\(badge)"
+    }
 
     var body: some View {
         List {
@@ -216,8 +227,8 @@ struct InteractionNoticesView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .refreshable { await load() }
-        .task(id: "\(auth.authenticationRevision):\(phase == .active)") {
-            if phase == .active { await load() }
+        .task(id: refreshKey) {
+            if refreshKey != nil { await load() }
         }
         .onChange(of: auth.authenticationRevision) { _,_ in
             notices = []; selectedPost = nil; reading = []; focused = nil; onlyUnread = false
@@ -281,8 +292,8 @@ struct InteractionNoticesView: View {
     }
 
     private func load() async {
-        guard let userID = auth.profile?.id else { return }
-        let version = auth.authenticationRevision
+        let viewer = TeamViewer(auth)
+        guard viewer.user != nil, !Task.isCancelled else { return }
         let request = UUID()
         generation = request
         isLoading = true
@@ -290,10 +301,10 @@ struct InteractionNoticesView: View {
         defer { if generation == request { isLoading = false } }
         do {
             let result = try await APIClient.shared.interactionNotices()
-            guard !Task.isCancelled, generation == request, version == auth.authenticationRevision, auth.profile?.id == userID else { return }
+            guard !Task.isCancelled, generation == request, viewer == TeamViewer(auth) else { return }
             notices = result
         } catch {
-            guard !Task.isCancelled, generation == request, version == auth.authenticationRevision, auth.profile?.id == userID else { return }
+            guard !Task.isCancelled, generation == request, viewer == TeamViewer(auth) else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? "互动加载失败，请重试"
         }
     }
@@ -302,17 +313,17 @@ struct InteractionNoticesView: View {
         let rows = batch.filter { !reading.contains($0.listID) && $0.unread == true }
         guard !rows.isEmpty, auth.isAuthenticated else { return }
         let keys = Set(rows.map(\.listID))
-        let viewer = auth.authenticationRevision
+        let viewer = TeamViewer(auth)
         reading.formUnion(keys)
-        defer { if viewer == auth.authenticationRevision { reading.subtract(keys) } }
+        defer { if viewer == TeamViewer(auth) { reading.subtract(keys) } }
         do {
             _ = try await APIClient.shared.readInteractions(rows)
-            guard viewer == auth.authenticationRevision else { return }
+            guard viewer == TeamViewer(auth) else { return }
             acknowledge(keys)
             NotificationCenter.default.post(name: .unipoNotificationsRead, object: nil)
-            if isLoading { await load() }
+            if isLoading, refreshKey != nil { await load() }
         } catch {
-            if viewer == auth.authenticationRevision {
+            if viewer == TeamViewer(auth) {
                 errorMessage = "未能同步已读进度"
             }
         }

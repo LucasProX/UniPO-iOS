@@ -144,6 +144,65 @@ public final class ComposeDraftStore {
         fileprivate let bytes: Data
     }
 
+    /// A tap in the draft box selects both an entry and the exact content shown there.
+    public struct Selection {
+        public let scope: String
+        public let revision: Revision
+
+        public init(scope: String, revision: Revision) {
+            self.scope = scope
+            self.revision = revision
+        }
+    }
+
+    public struct Opening {
+        public let scope: String
+        public let saved: (ComposeDraft, Revision)?
+        public let preservedDifferentDraft: Bool
+    }
+
+    /// Explicit selection never falls back to a blank or to a newer draft in the same slot.
+    @MainActor public func open(_ selection: Selection, owner: Int64, school: Int64) throws -> Opening {
+        guard let saved = try snapshot(owner: owner, school: school, scope: selection.scope),
+              saved.1 == selection.revision else {
+            throw ToolIssue("这份草稿已变化或已移除，请返回草稿箱重新查看。")
+        }
+        return Opening(scope: selection.scope, saved: saved, preservedDifferentDraft: false)
+    }
+
+    /// Older versions could save a regular PO in the letter slot, or a school post
+    /// in a first-post slot for another board. Never convert or move that content.
+    /// General PO entries still support a board deliberately chosen by the author.
+    @MainActor public func openEntry(owner: Int64, school: Int64, scope: String, firstBoard: ComposeBoard?,
+                                     target: Int64?, letter: Bool) throws -> Opening {
+        func compatible(_ value: ComposeDraft) -> Bool {
+            guard let board = ComposeBoard(rawValue: value.board),
+                  value.tags.contains(LetterStamp.topic) == letter else { return false }
+            if letter && board != .school { return false }
+            if board == .school, let previous = value.boardTarget, previous != school { return false }
+            if let firstBoard {
+                guard firstBoard == board else { return false }
+                // A missing target on an older college/major draft is confirmed in the editor.
+                if let previous = value.boardTarget, previous != target { return false }
+            }
+            return true
+        }
+        let primary = try snapshot(owner: owner, school: school, scope: scope)
+        if let primary, compatible(primary.0) {
+            return Opening(scope: scope, saved: primary, preservedDifferentDraft: false)
+        }
+        // A stable alternate survives both reopening the composer and removal of
+        // the mismatched item in the draft box. It cannot collide with Base64 fields.
+        let alternate = scope + (letter ? ".new-letter" : ".new-post")
+        let saved = try snapshot(owner: owner, school: school, scope: alternate)
+        if let saved, !compatible(saved.0) {
+            throw ToolIssue("这个入口有不同类型的旧稿，请在草稿箱中核对或另存一份。")
+        }
+        let useAlternate = primary != nil || saved != nil
+        return Opening(scope: useAlternate ? alternate : scope, saved: saved,
+                       preservedDifferentDraft: primary != nil)
+    }
+
     /// Before school-specific drafts the app kept a single key. Never call
     /// load(owner:) just to check its presence: that API can clear other keys.
     /// The draft list shows no unscoped title, text or image before confirmation.
@@ -174,6 +233,11 @@ public final class ComposeDraftStore {
     /// consume the old bytes after reading back the exact new revision.
     @MainActor public func recoverLegacy(revision:Revision,profile:UserProfile,
                                           school:Int64,board:ComposeBoard,target:Int64) throws -> String {
+        try recoverLegacySelection(revision:revision,profile:profile,school:school,board:board,target:target).scope
+    }
+
+    @MainActor public func recoverLegacySelection(revision:Revision,profile:UserProfile,
+                                                   school:Int64,board:ComposeBoard,target:Int64) throws -> Selection {
         guard school > 0, profile.schoolId == school, board.target(profile) == target else {
             throw ToolIssue("学校或发布范围有变化，请重新核对。")
         }
@@ -191,7 +255,7 @@ public final class ComposeDraftStore {
             throw ToolIssue("未能核对新草稿，旧稿仍然保留。")
         }
         try removeLegacy(owner:profile.id,revision:revision)
-        return scope
+        return Selection(scope:scope,revision:saved)
     }
 
     @MainActor public func snapshot(owner:Int64,school:Int64,scope:String) throws -> (ComposeDraft,Revision)? {

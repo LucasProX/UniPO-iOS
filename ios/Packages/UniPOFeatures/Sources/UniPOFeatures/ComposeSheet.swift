@@ -7,10 +7,11 @@ import UniPOUI
 struct ComposeSheet: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     /// 从活动（签到后）或主线任务进入时带上的关联；用户可以去掉。
     var initialLink: PostLink? = nil
     var initialTitle: String = ""
-    var resumeScope: String? = nil
+    var resume: ComposeDraftStore.Selection? = nil
     var firstBoard: ComposeBoard? = nil
     /// 从标签页进入时预填的标签（F09）。
     var initialTags: [String] = []
@@ -58,6 +59,8 @@ struct ComposeSheet: View {
     @State private var lastSaved: ComposeDraft?
     @State private var draftRevision: ComposeDraftStore.Revision?
     @State private var draftFailure: String?
+    @State private var resumeIssue: String?
+    @State private var preservedDifferentDraft = false
     @State private var separateCopy = false
     @State private var confirmExit = false
     @State private var confirmClear = false
@@ -82,7 +85,7 @@ struct ComposeSheet: View {
     }
     private var draftScope: String {
         if let boundDraftScope { return boundDraftScope }
-        if let resumeScope, resumeScope.hasPrefix("\(auth.profile?.schoolId ?? 0).") { return resumeScope }
+        if let resume { return resume.scope }
         if let firstBoard { return firstBoard.firstPostScope(auth.profile, lane:CampusLane.legacy(initialTags.first) ?? .daily) }
         let source: String
         switch initialLink {
@@ -103,13 +106,17 @@ struct ComposeSheet: View {
     private var keepsOriginalCard: Bool { editing?.attachment != nil && !detached }
 
     private var canPublish: Bool {
-        !completed && !auth.isSessionRecoveryPending && scene == .active && draftFailure == nil && (editing != nil || (target != nil && !needsTargetConfirmation)) &&
+        !completed && resumeIssue == nil && !letterNeedsSchool && !auth.isSessionRecoveryPending &&
+        scene == .active && draftFailure == nil && (editing != nil || (target != nil && !needsTargetConfirmation)) &&
         draftOwner == auth.profile?.id && draftSchool == auth.profile?.schoolId &&
         !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         (keepsOriginalCard || attachmentURL == nil || (preview?.url == attachmentURL && cardIssue == nil))
     }
 
     private var isLetter: Bool { tags.first == LetterStamp.topic }
+    private var letterNeedsSchool: Bool {
+        usesDraft && isLetter && (destination != .school || needsTargetConfirmation)
+    }
     private var stamp: LetterStamp {
         tags.dropFirst().first.flatMap(LetterStamp.init(rawValue:)) ?? initialStamp ?? .heart
     }
@@ -163,6 +170,9 @@ struct ComposeSheet: View {
             Group {
                 if scene == .background || (linkInitialized && (draftOwner != auth.profile?.id || draftSchool != auth.profile?.schoolId)) {
                     UniColor.paper.ignoresSafeArea()
+                } else if let resumeIssue {
+                    UniFeedback("无法继续编辑这份草稿",systemImage:"doc.text.magnifyingglass",
+                                description:Text(resumeIssue))
                 } else if auth.isAuthenticated {
                     editor.disabled(isSubmitting || heldForReview)
                 } else {
@@ -201,9 +211,21 @@ struct ComposeSheet: View {
                 if link == nil { wall = WallInput.make(tag: tags.first, found: initialWallType == "FOUND") }
                 originalInput = draft
                 lastSaved = draft
-                guard let owner = draftOwner, let school = draftSchool else { return }
+                guard let owner = draftOwner, let school = draftSchool else {
+                    if resume != nil { resumeIssue = "学校或账号已变化，请返回草稿箱重新查看。" }
+                    return
+                }
                 do {
-                    guard let (saved,revision) = try ComposeDraftStore.shared.snapshot(owner:owner,school:school,scope:draftScope) else { return }
+                    let opening: ComposeDraftStore.Opening
+                    if let resume {
+                        opening = try ComposeDraftStore.shared.open(resume,owner:owner,school:school)
+                    } else {
+                        opening = try ComposeDraftStore.shared.openEntry(owner:owner,school:school,scope:draftScope,
+                            firstBoard:firstBoard,target:intendedTarget,letter:isLetter)
+                    }
+                    boundDraftScope = opening.scope
+                    preservedDifferentDraft = opening.preservedDifferentDraft
+                    guard let (saved,revision) = opening.saved else { return }
                     draftRevision = revision
                     board = saved.board
                     intendedTarget = saved.boardTarget ?? (board == "school" ? school : nil)
@@ -223,7 +245,10 @@ struct ComposeSheet: View {
                     }
                     restoredDraft = true
                     lastSaved = draft
-                } catch { draftFailure = error.localizedDescription }
+                } catch {
+                    if resume != nil { resumeIssue = error.localizedDescription }
+                    else { draftFailure = error.localizedDescription }
+                }
             }
             .onChange(of: draft) { _, value in persist(value) }
             .onChange(of: scene) { _, phase in
@@ -303,6 +328,8 @@ struct ComposeSheet: View {
             .confirmationDialog("清空这份草稿？",isPresented:$confirmClear,titleVisibility:.visible) {
                 Button("清空",role:.destructive) { clearDraft() }
                 Button("继续编辑",role:.cancel) {}
+            } message: {
+                Text(leaveAfterClear ? "清空后将退出编辑，其他草稿会保留。" : "仅清空当前草稿，可以继续在这里写。")
             }
             .navigationBarTitleDisplayMode(.inline)
             .alert("已提交审核", isPresented: $heldForReview) {
@@ -318,6 +345,7 @@ struct ComposeSheet: View {
                         persist(draft)
                         if needsExitConfirmation { confirmExit = true } else { dismiss() }
                     }.disabled(isSubmitting)
+                    .accessibilityIdentifier("compose.editor.exit")
                 }
                 UniTopItem(placement: .topBarTrailing) {
                     Button {
@@ -331,6 +359,7 @@ struct ComposeSheet: View {
                     }
                     .tint(canPublish ? UniColor.link : UniColor.tertiary)
                     .disabled(!auth.isAuthenticated || !canPublish || isSubmitting || isUploading)
+                    .accessibilityIdentifier("compose.editor.submit")
                 }
             }
         }
@@ -345,6 +374,10 @@ struct ComposeSheet: View {
                         if let destination { changeDestination(destination,forceCopy:true) }
                     }.frame(minHeight:44)
                 }
+                if preservedDifferentDraft {
+                    Label("原入口中有一份类型或范围不同的旧稿，已保留在草稿箱。",systemImage:"tray")
+                        .font(.footnote).foregroundStyle(UniColor.secondary)
+                }
                 if separateCopy {
                     Label("已另存一份，原稿仍在草稿箱。",systemImage:"doc.on.doc")
                         .font(.footnote).foregroundStyle(UniColor.secondary)
@@ -352,9 +385,10 @@ struct ComposeSheet: View {
                 if restoredDraft {
                     HStack(spacing: 8) {
                         Image(systemName: "doc.text").uniFont(12, weight: .semibold)
-                        Text("已恢复\(destination?.title ?? "校园") PO 草稿").uniFont(12, weight: .semibold)
+                        Text(isLetter ? "已恢复校园来信草稿" : "已恢复\(destination?.title ?? "校园") PO 草稿")
+                            .uniFont(12, weight: .semibold)
                         Spacer(minLength: 4)
-                        Button("清空") { confirmClear = true }.disabled(isUploading)
+                        Button("清空") { confirmClear = true }.disabled(isUploading || draftFailure != nil)
                             .uniFont(12, weight: .semibold)
                             .frame(minHeight: 32)
                     }
@@ -384,7 +418,12 @@ struct ComposeSheet: View {
                     .padding(.leading, 12)
                     .background(UniColor.blue.opacity(0.08), in: Capsule())
                 }
-                if !isLetter { boardChoice }
+                if letterNeedsSchool {
+                    Button { changeDestination(.school,forceCopy:true) } label: {
+                        Label("原稿范围与校园来信不符，另存为本校来信",systemImage:"doc.on.doc")
+                            .font(.subheadline).frame(minHeight:44)
+                    }
+                } else if !isLetter { boardChoice }
 
                 wallFields
 
@@ -392,59 +431,92 @@ struct ComposeSheet: View {
                     LetterPaper(title: $title, content: $content,
                                 stamp: Binding(get: { stamp }, set: { setStamp($0) }), author: auth.profile?.nickname ?? "")
                 } else {
-                TextField("加一个标题（选填）", text: $title)
-                    .uniFont(20, weight: .bold)
-                    .padding(.vertical, 8)
-
-                Divider()
-
-                ZStack(alignment: .topLeading) {
-                    if content.isEmpty {
-                        Text(WallInput.prompt(tags.first)).uniFont(16).foregroundStyle(.tertiary)
-                            .padding(.vertical, 8).padding(.horizontal, 5).allowsHitTesting(false)
-                    }
-                    TextEditor(text: $content)
-                        .uniFont(16)
-                        .frame(minHeight: wall == nil ? 164 : 112)
-                        .scrollContentBackground(.hidden)
+                    postBody
                 }
-                }
+
                 attachmentPreview
-                imageStrip
+                if !imageURLs.isEmpty || isUploading { imageStrip }
 
                 if let errorMessage {
                     Text(errorMessage)
-                        .uniFont(12, weight: .semibold)
-                        .foregroundStyle(UniColor.danger)
+                        .font(.footnote).foregroundStyle(UniColor.danger)
                 }
 
-                if content.isEmpty, wall == nil, tags.first != "表白墙" {
-                    Button {
-                        content = template
-                    } label: {
-                        Label("用经验模板写：问题、做法、结果、适合谁", systemImage: "list.bullet.rectangle")
-                            .uniFont(12, weight: .semibold)
-                            .foregroundStyle(UniColor.blue)
-                            .frame(minHeight: 44, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                }
-
+                writingTools
+                UniInsetRule()
                 tagEditor
-
-                if link == nil, !isLetter || attachmentURL != nil || keepsOriginalCard {
-                    Button { pickingLink = true } label: {
-                        Label(attachmentURL == nil && !keepsOriginalCard ? "添加站内卡片" : "更换卡片", systemImage: "link")
-                            .uniFont(13, weight: .semibold)
-                            .foregroundStyle(UniColor.blue)
-                            .frame(minHeight: 44, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("选择闲置、投票、圈内资料、成长指南、活动或任务")
-                }
             }
-            .padding(18)
+            .padding(.horizontal, 18).padding(.top, 9).padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(UniColor.surface)
+    }
+
+    private var postBody: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            TextField("加一个标题（选填）", text: $title, axis: .vertical)
+                .uniFont(20, weight: .bold).lineLimit(1...3)
+                .frame(minHeight: 44)
+                .accessibilityLabel("PO 标题（选填）")
+            UniInsetRule()
+            ZStack(alignment: .topLeading) {
+                if content.isEmpty {
+                    Text(WallInput.prompt(tags.first)).uniFont(16)
+                        .foregroundStyle(UniColor.tertiary)
+                        .padding(.vertical, 8).padding(.horizontal, 5).allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                TextEditor(text: $content).uniFont(16)
+                    .frame(minHeight: wall == nil ? 174 : 112)
+                    .scrollContentBackground(.hidden)
+                    .accessibilityLabel("PO 正文")
+                    .accessibilityHint(WallInput.prompt(tags.first))
+                    .accessibilityIdentifier("compose.post.body")
+            }
+        }
+    }
+
+    // Keep insertion controls together, at the end of the writing area.
+    // The original upload queue still owns every selection and its identity.
+    private var writingTools: some View {
+        let stack = typeSize >= .xLarge
+        let layout = stack ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                           : AnyLayout(HStackLayout(spacing: 9))
+        return layout {
+            if imageURLs.isEmpty && !isUploading {
+                PhotosPicker(selection: $pickerItems, maxSelectionCount: maxImages,
+                             selectionBehavior: .ordered, matching: .images) {
+                    toolLabel("照片", "photo")
+                }
+                .accessibilityLabel("添加图片，最多 \(maxImages) 张")
+                .accessibilityIdentifier("compose.photos")
+            }
+            if link == nil, !isLetter || attachmentURL != nil || keepsOriginalCard {
+                Button { pickingLink = true } label: {
+                    toolLabel(attachmentURL == nil && !keepsOriginalCard ? "站内卡片" : "更换卡片",
+                              "rectangle.on.rectangle")
+                }
+                .accessibilityLabel(attachmentURL == nil && !keepsOriginalCard ? "添加站内卡片" : "更换卡片")
+                .accessibilityHint("选择闲置、投票、圈内资料、成长指南、活动或任务")
+                .accessibilityIdentifier("compose.card")
+            }
+            if content.isEmpty, wall == nil, !isLetter {
+                Button { content = template } label: { toolLabel("经验模板", "text.badge.plus") }
+                    .accessibilityHint("插入问题、做法、结果和适合的人")
+            }
+        }
+        .buttonStyle(TactileButton())
+    }
+
+    private func toolLabel(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).foregroundStyle(UniColor.link).accessibilityHidden(true)
+            Text(title).foregroundStyle(UniColor.inkSoft)
+        }
+        .font(.footnote.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 10).padding(.vertical, 8).frame(minHeight: 36)
+        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .frame(minHeight: 44).contentShape(Rectangle())
     }
 
     @ViewBuilder private var boardChoice: some View {
@@ -576,7 +648,7 @@ struct ComposeSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 9) {
                 Image(systemName: "number").font(.subheadline).foregroundStyle(.secondary)
-                TextField("自定义标签（选填，空格分隔）", text: $tagDraft, axis: .vertical)
+                TextField("加标签，用空格分开（选填）", text: $tagDraft, axis: .vertical)
                     .lineLimit(1...5).font(.subheadline).autocorrectionDisabled()
             }
             if let warning = CampusLabels.issue(labels) {
@@ -771,7 +843,7 @@ struct ComposeSheet: View {
     }
 
     private func persist(_ value:ComposeDraft) {
-        guard usesDraft, linkInitialized, !completed, !isSubmitting, lastSaved != value,
+        guard usesDraft, linkInitialized, !completed, resumeIssue == nil, !isSubmitting, lastSaved != value,
               let owner = draftOwner, let school = draftSchool, auth.profile?.id == owner,
               auth.profile?.schoolId == school, draftFailure == nil else { return }
         var saved = value
@@ -803,7 +875,7 @@ struct ComposeSheet: View {
                 legacySubmissionTags = nil
                 submissionKey = UUID().uuidString
             } catch { draftFailure = error.localizedDescription; return }
-        } else if firstBoard != nil || resumeScope != nil {
+        } else if firstBoard != nil || resume != nil {
             boundDraftScope = "\(school).copy.\(UUID().uuidString)"
         }
         board = next.rawValue
@@ -813,13 +885,24 @@ struct ComposeSheet: View {
         lastSaved = draft
     }
 
+    // The draft box and copied drafts have no fresh-entry defaults. Reusing
+    // their storage key for an empty school PO would silently change its kind.
+    private var leaveAfterClear: Bool { resume != nil || separateCopy }
+
     private func clearDraft() {
-        guard let owner = draftOwner, let school = draftSchool, auth.profile?.id == owner,
+        guard usesDraft, !completed, !isSubmitting, !isUploading, scene == .active,
+              resumeIssue == nil, draftFailure == nil,
+              let owner = draftOwner, let school = draftSchool, auth.profile?.id == owner,
               auth.profile?.schoolId == school else { return }
         do {
             try ComposeDraftStore.shared.replace(nil,owner:owner,school:school,scope:draftScope,previous:draftRevision)
         } catch { draftFailure = error.localizedDescription; return }
         draftRevision = nil
+        if leaveAfterClear {
+            completed = true
+            dismiss()
+            return
+        }
         separateCopy = false
         board = firstBoard?.rawValue ?? "school"
         intendedTarget = target
@@ -828,6 +911,9 @@ struct ComposeSheet: View {
         imageURLs = []
         restoredDraft = false
         submittedDraft = nil
+        submissionKey = UUID().uuidString
+        confirmingLetter = false
+        errorMessage = nil
         let start = values(for: initialTags)
         tags = start.lane
         tagDraft = start.text

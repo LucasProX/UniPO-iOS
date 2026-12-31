@@ -55,9 +55,11 @@ final class MessagesStoreTests: XCTestCase {
         let exact = Gate<Int64, ConversationView>()
         let thread = Gate<Query, MessagePage>()
         let send = Gate<(Int64, String, String, SourceIntent?, Int64?), MessageView>()
+        var immediateList: ConversationPage?
 
         func conversationPage(cursor: String?, limit: Int) async throws -> ConversationPage {
-            try await list.invoke(cursor)
+            if let immediateList { return immediateList }
+            return try await list.invoke(cursor)
         }
         func conversation(id: Int64) async throws -> ConversationView { try await exact.invoke(id) }
         func messagePage(conversationId: Int64, cursor: String?, afterId: Int64?, limit: Int) async throws -> MessagePage {
@@ -1150,6 +1152,77 @@ final class MessagesStoreTests: XCTestCase {
         await load.value
         XCTAssertEqual(store.selected?.id, 99)
         XCTAssertEqual(api.list.calls.count, 1)
+    }
+
+    func testReconnectionRefreshCannotReplaceAnOpeningConversation() async {
+        let api = API()
+        let store = MessagesStore(api: api)
+        store.synchronize(userID: 1, revision: 1, recoveryPending: false)
+        let open = Task { await store.loadConversations(initialConversationID: 99) }
+        await api.list.wait()
+        api.immediateList = conversationPage([conversation(11)])
+        // A ready event delivers both receipts and message updates.
+        await store.refreshConversationList()
+        await store.refreshConversationList()
+        XCTAssertTrue(store.conversations.isEmpty)
+        api.list.calls[0].completion.resume(returning: conversationPage([conversation(99)]))
+        await open.value
+        XCTAssertEqual(store.selected?.id, 99)
+        store.select(nil)
+        await store.refreshConversationList()
+        XCTAssertEqual(store.conversations.map(\.id), [11])
+        XCTAssertNil(store.selected)
+    }
+
+    func testLiveRefreshRespectsExactLookupUntilTheUserPicksAGroup() async {
+        let api = API()
+        let store = MessagesStore(api: api)
+        store.synchronize(userID: 1, revision: 1, recoveryPending: false)
+        api.immediateList = conversationPage([conversation(11)])
+        let open = Task { await store.loadConversations(initialConversationID: 99) }
+        await api.exact.wait()
+        api.immediateList = conversationPage([conversation(99)])
+        await store.refreshConversationList()
+        XCTAssertEqual(store.conversations.map(\.id), [11])
+        store.select(nil)
+        await store.refreshConversationList()
+        XCTAssertEqual(store.conversations.map(\.id), [99])
+        api.exact.calls[0].completion.resume(returning: conversation(99))
+        await open.value
+        XCTAssertNil(store.selected)
+        XCTAssertFalse(store.isLoading)
+    }
+
+    func testPassiveEventsNeverConsumeTheSuspendedDraftDestination() async {
+        let api = API()
+        let store = MessagesStore(api: api)
+        store.synchronize(userID: 1, revision: 1, recoveryPending: false, school: 8)
+        store.select(conversation(11))
+        store.draft = "保留这段未发的回复"
+        store.suspend()
+        store.synchronize(userID: 1, revision: 1, recoveryPending: false, school: 8)
+        api.immediateList = conversationPage([conversation(11)])
+        await store.refreshConversationList()
+        XCTAssertNil(store.selected)
+        await store.loadConversations()
+        XCTAssertEqual(store.selected?.id, 11)
+        XCTAssertEqual(store.draft, "保留这段未发的回复")
+    }
+
+    func testCancelledOpenDoesNotRestoreItsTargetOrHoldTheNewList() async {
+        let api = API()
+        let store = MessagesStore(api: api)
+        store.synchronize(userID: 1, revision: 1, recoveryPending: false)
+        let open = Task { await store.loadConversations(initialConversationID: 99) }
+        await api.list.wait()
+        open.cancel()
+        api.list.calls[0].completion.resume(returning: conversationPage([conversation(99)]))
+        await open.value
+        XCTAssertNil(store.selected)
+        XCTAssertTrue(store.conversations.isEmpty)
+        api.immediateList = conversationPage([conversation(11)])
+        await store.refreshConversationList()
+        XCTAssertEqual(store.conversations.map(\.id), [11])
     }
 
     func testPickingAGroupBeforeTheListReturnsCancelsJustTheDirectDestination() async {

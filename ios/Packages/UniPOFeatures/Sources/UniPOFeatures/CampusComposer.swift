@@ -33,6 +33,8 @@ struct CampusComposer: View {
     @State private var previewing = false
     @State private var local: PublicationCopy.Record?
     @State private var baseline: PollCopy?
+    @State private var opened: PollCopy?
+    @State private var confirmExit = false
     @State private var needsPhoto = false
     @State private var copyWarning: String?
     @State private var deadlineAdjusted = false
@@ -65,8 +67,12 @@ struct CampusComposer: View {
     }
 
     private func restore() {
-        guard page == nil, let ticket = CampusEditorSession(auth) else { return }
+        guard page == nil else { return }
+        guard let ticket = CampusEditorSession(auth) else { dismiss(); return }
         page = ticket
+        // Include restored fields and any automatic deadline correction. A
+        // preview pop must not turn the current edits into the opening state.
+        defer { opened = copy }
         guard kind == .poll else { return }
         let space = ticket.space
         do {
@@ -95,9 +101,12 @@ struct CampusComposer: View {
 
     private func persist(_ next:PollCopy) {
         guard kind == .poll,let baseline,!saving,!submitted,copyWarning == nil,active,let space = page?.space,
-              next != baseline else { return }
+              next == copy, next != baseline else { return }
         do {
             if !next.hasContent {
+                // Deleting the last character while revising a recovered
+                // draft is not a request to remove that draft from the shelf.
+                guard !restored else { return }
                 if let local { try PrivateNotebook.shared.remove(local,space:space,shelf:.publications) }
                 local = nil
             } else if local?.value != .poll(next) {
@@ -105,6 +114,36 @@ struct CampusComposer: View {
             }
             self.baseline = next
         } catch { copyWarning = "本机草稿已更新或存储空间不足。当前修改尚未保存。" }
+    }
+
+    private var needsExitConfirmation: Bool {
+        guard active, !submitted, let opened else { return false }
+        switch kind {
+        case .poll:
+            guard copy != opened || jpeg != nil else { return false }
+            return resubmission != nil || copyWarning != nil || (restored && !copy.hasContent)
+                || (jpeg != nil && draft.imageId == nil)
+        case .cat, .dish, .place:
+            return draft.category != opened.form.category || !draft.title.isEmpty || !draft.body.isEmpty
+                || !subtitle.isEmpty || !price.isEmpty || wait != 5 || point != nil || jpeg != nil
+        default: return false
+        }
+    }
+
+    private var exitMessage: String {
+        guard kind == .poll else { return "这次填写的内容和照片不会保存。" }
+        if copyWarning != nil { return "最近的修改未能保存。退出后，草稿箱里已有的内容会保留。" }
+        if local == nil { return "这次修改没有存入草稿，原投票不会改变。" }
+        if !copy.hasContent { return "当前内容为空，退出会保留上次保存的草稿。" }
+        if jpeg != nil && draft.imageId == nil { return "文字和选项已保存。新选的封面尚未上传，下次需要重新选择。" }
+        return "修改已存入草稿箱，可以稍后继续编辑。原投票不会改变。"
+    }
+
+    private func requestExit() {
+        guard !saving, !processing else { return }
+        persist(copy)
+        if needsExitConfirmation { confirmExit = true }
+        else { page = nil; dismiss() }
     }
 
     private var titlePrompt: String {
@@ -229,9 +268,10 @@ struct CampusComposer: View {
             .navigationTitle(kind == .poll && !draft.quickPoll ? "征集作品" : kind.createLabel)
             .navigationBarTitleDisplayMode(.inline)
             .disabled(saving)
-            .interactiveDismissDisabled(saving)
             .toolbar {
-                UniTopItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
+                UniTopItem(placement: .cancellationAction) {
+                    Button("取消") { requestExit() }.disabled(saving || processing)
+                }
                 UniTopItem(placement: .confirmationAction) {
                     if saving { UniBusy() }
                     else if draft.quickPoll {
@@ -247,12 +287,24 @@ struct CampusComposer: View {
                 Button("好") {}
             } message: { Text(issue ?? "") }
         }
+        .interactiveDismissDisabled(saving || processing || needsExitConfirmation)
+        .confirmationDialog("退出编辑？", isPresented: $confirmExit, titleVisibility: .visible) {
+            if kind == .poll, local != nil {
+                Button("保留已存草稿并退出") { page = nil; dismiss() }
+            } else {
+                Button("放弃未保存的修改", role: .destructive) { page = nil; dismiss() }
+            }
+            Button("继续编辑", role: .cancel) {}
+        } message: { Text(exitMessage) }
         // This belongs to the sheet. Pushing the live preview hides the form,
         // but must keep this same editor alive until the whole stack leaves.
         .onDisappear { page = nil }
-        .onChange(of: auth.authenticationRevision) { _, _ in
+        .onChange(of: TeamViewer(auth)) { _, _ in
             guard page != nil else { return }
             page = nil
+            photo = nil
+            confirmExit = false
+            issue = nil
             dismiss()
         }
     }
@@ -393,17 +445,16 @@ struct CampusComposer: View {
             }
             if jpeg != nil || draft.imageId != nil {
                 Button("移除照片", role: .destructive) { photo = nil; self.jpeg = nil; draft.imageId = nil; needsPhoto = false }
+                    .disabled(processing)
             }
             PhotosPicker(selection: $photo, matching: .images) {
                 Label(processing ? "处理照片中…" : "从相册选择照片", systemImage: "photo")
             }
             .disabled(processing)
             .onChange(of: photo) { _, item in
-                guard let item else { return }
+                guard let item, let ticket = page, active, !saving else { return }
                 processing = true
-                jpeg = nil
-                draft.imageId = nil
-                Task { await prepare(item) }
+                Task { await prepare(item, ticket: ticket) }
             }
         } footer: {
             Text("照片将重新编码，移除原始位置元数据。上传前请检查背景、姓名和门牌。")
@@ -411,14 +462,15 @@ struct CampusComposer: View {
         }
     }
 
-    @MainActor private func prepare(_ selected: PhotosPickerItem) async {
-        guard let ticket = page, active, selected == photo else { return }
-        defer { if ticket.isActive(page,in:auth), selected == photo || photo == nil { processing = false } }
-        let bytes = try? await selected.loadTransferable(type: Data.self)
+    @MainActor private func prepare(_ selected: PhotosPickerItem, ticket: CampusEditorSession) async {
         guard ticket.isActive(page,in:auth), selected == photo else { return }
+        defer {
+            if ticket.isActive(page,in:auth), selected == photo { processing = false; photo = nil }
+        }
+        let bytes = try? await selected.loadTransferable(type: Data.self)
+        guard !Task.isCancelled, ticket.isActive(page,in:auth), selected == photo else { return }
         guard let data = bytes,
               let source = UIImage(data: data), source.size.width > 0, source.size.height > 0 else {
-            photo = nil
             issue = "无法读取这张照片，请重新选择。"
             return
         }
@@ -429,10 +481,16 @@ struct CampusComposer: View {
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             source.draw(in: CGRect(origin: .zero, size: size))
         }
-        guard selected == photo, ticket.isActive(page,in:auth) else { return }
-        jpeg = image.jpegData(compressionQuality: 0.84)
-        if jpeg != nil { needsPhoto = false }
-        if jpeg == nil { issue = "照片转换失败，请换一张。"; photo = nil }
+        guard let replacement = image.jpegData(compressionQuality: 0.84) else {
+            issue = "照片转换失败，请换一张。"
+            return
+        }
+        // Commit only after conversion. A failed or stale selection must
+        // never clear a recovered image ID or a previous local selection.
+        guard !Task.isCancelled, selected == photo, ticket.isActive(page,in:auth) else { return }
+        jpeg = replacement
+        draft.imageId = nil
+        needsPhoto = false
     }
 
     @MainActor private func submit() async {
