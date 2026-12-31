@@ -313,5 +313,6 @@ private struct PublishTile: View {
         .buttonStyle(TactileButton(scale: 0.967))
         .accessibilityLabel(letter ? "表白墙" : "发 PO")
         .accessibilityHint(letter ? "写封来信" : "发布图文动态")
+        .accessibilityIdentifier(letter ? "publish.letter" : "publish.post")
     }
 }

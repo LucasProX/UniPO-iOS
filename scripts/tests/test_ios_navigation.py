@@ -300,9 +300,16 @@ class PagePresentationTests(unittest.TestCase):
             self.assertIn(expected, wall)
         for expected in ['"campus.post.119"', '"campus.post.119.photo.0"', '"campus.post.119.photo.1"',
                          '"campus.post.119.comments"', "第二张是不是旧图书馆背后", "下午三点去，树影会刚好落在窗上",
-                         'comments.value as? String,"2"', 'app.buttons["取消发布"]', 'app.buttons["发 PO"]',
+                         'comments.value as? String,"2"', 'app.buttons["取消发布"]', 'app.buttons["publish.post"]',
+                         'app.buttons["publish.letter"]', 'XCTAssertEqual(write.label, "发 PO")',
+                         'XCTAssertEqual(letter.label, "表白墙")',
                          'app.buttons["inbox.room.861"]', "周六摄影路线", "那我带三脚架"]:
             self.assertIn(expected, contents)
+        self.assertNotIn('app.buttons["表白墙"]', contents)
+        self.assertIn('.accessibilityIdentifier(letter ? "publish.letter" : "publish.post")',
+                      (FEATURES / "PublishMenu.swift").read_text(encoding="utf-8-sig"))
+        self.assertIn(".accessibilityHidden(showCompose || auth.loginRequested)",
+                      (FEATURES / "RootView.swift").read_text(encoding="utf-8-sig"))
         dismissed = contents.split("tap(cancel)", 1)[1]
         self.assertIn("explore.isSelected", dismissed)
         self.assertIn("XCTAssertFalse(publish.isSelected)", dismissed)

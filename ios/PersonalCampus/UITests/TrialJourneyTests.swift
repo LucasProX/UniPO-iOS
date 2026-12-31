@@ -602,18 +602,20 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertFalse(publish.isSelected)
         tap(publish)
         let cancel = app.buttons["取消发布"]
-        let write = app.buttons["发 PO"]
+        let write = app.buttons["publish.post"]
         require(cancel)
         require(write)
         require(app.buttons["草稿箱"])
         require(app.buttons["圈内话题"])
-        let letter = app.buttons["表白墙"]
+        let letter = app.buttons["publish.letter"]
         let sale = app.buttons["发闲置"]
         let story = app.buttons["分享经验"]
         require(letter)
         require(sale)
         require(story)
-        XCTAssertTrue(write.isHittable && cancel.isHittable)
+        XCTAssertEqual(write.label, "发 PO")
+        XCTAssertEqual(letter.label, "表白墙")
+        XCTAssertTrue(write.isHittable && letter.isHittable && cancel.isHittable)
         XCTAssertLessThan(write.frame.midX, letter.frame.midX)
         XCTAssertEqual(write.frame.midY, letter.frame.midY, accuracy: 3)
         XCTAssertGreaterThan(sale.frame.minY, write.frame.maxY)
@@ -981,9 +983,13 @@ final class TrialJourneyTests: XCTestCase {
         tap(publishTab)
         let cancelPublish = app.buttons["取消发布"]
         require(cancelPublish)
-        require(app.buttons["发 PO"])
+        require(app.buttons["publish.post"])
         require(app.buttons["圈内话题"])
-        capture(app, "trial-61-publish-dark", anchor: app.buttons["表白墙"])
+        let letterTile = app.buttons["publish.letter"]
+        require(letterTile)
+        XCTAssertEqual(letterTile.label, "表白墙")
+        XCTAssertTrue(letterTile.isHittable)
+        capture(app, "trial-61-publish-dark", anchor: letterTile)
         tap(cancelPublish)
         XCTAssertTrue(cancelPublish.waitForNonExistence(timeout: 8))
         require(school)

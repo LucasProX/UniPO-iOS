@@ -181,6 +181,9 @@ public struct RootView: View {
 
     private var sessionPages: some View {
         observedPages
+            // Keep VoiceOver on the foreground editor while the previous tab
+            // remains mounted behind the full-screen presentation.
+            .accessibilityHidden(showCompose || auth.loginRequested)
             .fullScreenCover(isPresented: $showCompose, onDismiss: resolveCourseShortcut) {
                 PublishMenu()
                     .environment(auth)
