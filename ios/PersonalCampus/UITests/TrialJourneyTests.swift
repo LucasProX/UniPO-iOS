@@ -150,12 +150,12 @@ final class TrialJourneyTests: XCTestCase {
         let detail = app.navigationBars["PO 详情"]
         requirePage(app, "PO 详情")
         require(app.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS %@", "图书馆的三位监考老师")).firstMatch)
+            format: "label CONTAINS %@", "图二你下来")).firstMatch)
         XCTAssertFalse(app.staticTexts["同学分享 · 具体要求以原文为准"].exists)
         let child = app.descendants(matching:.any).matching(NSPredicate(
-            format:"label CONTAINS %@", "它只接受小鱼干交卷")).firstMatch
+            format:"label CONTAINS %@", "我，腿麻了")).firstMatch
         let reply = app.descendants(matching:.any).matching(NSPredicate(
-            format:"label CONTAINS %@", "难怪我交的答题卡")).firstMatch
+            format:"label CONTAINS %@", "笑死 我上周也蹲过它")).firstMatch
         XCTAssertFalse(child.exists)
         let expand = button(app,containing:"展开 2 条回复")
         tap(expand)
@@ -273,9 +273,9 @@ final class TrialJourneyTests: XCTestCase {
         require(app.buttons["direct.reply.892"])
         XCTAssertFalse(app.buttons["direct.inquiry.892"].exists)
         XCTAssertFalse(app.buttons["direct.inquiry.893"].exists)
-        requirePage(app,"小满同学")
+        requirePage(app,"77")
         capture(app,"trial-21-direct",anchor:book)
-        back(app,"小满同学",returningTo:group)
+        back(app,"77",returningTo:group)
         tap(group)
         let file = app.descendants(matching:.any).matching(NSPredicate(
             format:"label CONTAINS %@", "周六摄影路线")).firstMatch
@@ -401,7 +401,7 @@ final class TrialJourneyTests: XCTestCase {
                                                       "campus.school", "青岚大学")).firstMatch
         require(school)
         let firstPost = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "图书馆的三位监考老师")).firstMatch
+            .matching(NSPredicate(format: "label CONTAINS %@", "图二你下来")).firstMatch
         require(firstPost)
         XCTAssertTrue(app.buttons["campus.timetable"].isHittable)
         requireMarks(app, inRoom:false)
@@ -444,7 +444,7 @@ final class TrialJourneyTests: XCTestCase {
         checkConversations(app)
 
         tap(app.tabBars.buttons["我的"])
-        requireProfile(app, id: 1, name: "林屿")
+        requireProfile(app, id: 1, name: "zzy")
         let invitation = button(app, containing: "任职邀请")
         require(invitation)
         XCTAssertFalse(button(app, containing: "工作台").exists)
@@ -457,7 +457,7 @@ final class TrialJourneyTests: XCTestCase {
         openSelector(app)
         capture(app, "trial-03-identities", anchor: app.buttons["trial.choose.1"])
 
-        choose(app, id: 9, name: "南风")
+        choose(app, id: 9, name: "佳佳")
         let reviewer = button(app, containing: "表白墙工作台")
         require(reviewer)
         require(app.buttons["审来信"])
@@ -484,7 +484,7 @@ final class TrialJourneyTests: XCTestCase {
         tap(app.tabBars.buttons["我的"])
         require(reviewer)
         openSelector(app)
-        choose(app, id: 6, name: "阿遥")
+        choose(app, id: 6, name: "周骏")
         let leader = button(app, containing: "社团工作台")
         require(leader)
         require(app.buttons["审报名"])
@@ -500,7 +500,7 @@ final class TrialJourneyTests: XCTestCase {
         back(app, "社团工作台", returningTo: app.buttons["trial.identities"])
 
         openSelector(app)
-        choose(app, id: 1, name: "林屿")
+        choose(app, id: 1, name: "zzy")
         require(invitation)
         XCTAssertFalse(leader.exists)
         XCTAssertFalse(reviewer.exists)
@@ -529,16 +529,16 @@ final class TrialJourneyTests: XCTestCase {
         capture(app,"trial-10-dark",anchor:entry)
         tap(school)
         require(app.buttons["trial.choose.1"])
-        choose(app, id: 9, name: "南风", onHome:true)
+        choose(app, id: 9, name: "佳佳", onHome:true)
         tap(app.tabBars.buttons["我的"])
-        requireProfile(app,id:9,name:"南风")
+        requireProfile(app,id:9,name:"佳佳")
         require(button(app, containing:"表白墙工作台"))
         openSelector(app)
         capture(app,"trial-23-identities-dark",anchor:app.buttons["trial.choose.9"])
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.003, dy: 0.51))
         edge.press(forDuration: 0.06, thenDragTo:app.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.51)))
         XCTAssertTrue(app.navigationBars["切换身份"].waitForNonExistence(timeout: 8))
-        requireProfile(app, id:9, name:"南风")
+        requireProfile(app, id:9, name:"佳佳")
         tap(app.buttons["审来信"])
         requirePage(app,"表白墙审核")
         capture(app,"trial-24-letters-dark",anchor:app.buttons["领取"].firstMatch)
@@ -547,15 +547,15 @@ final class TrialJourneyTests: XCTestCase {
         // member can reopen the photography group without joining or sending.
         back(app,"表白墙审核",returningTo:app.buttons["trial.identities"])
         openSelector(app)
-        choose(app,id:1,name:"林屿")
+        choose(app,id:1,name:"zzy")
         checkDarkRoom(app)
 
         // Scroll a fresh student's feed. Seen markers and browsing history
         // belong to this identity, never to the original light/dark journey.
         tap(app.tabBars.buttons["我的"])
-        requireProfile(app,id:1,name:"林屿")
+        requireProfile(app,id:1,name:"zzy")
         openSelector(app)
-        choose(app,id:11,name:"陆川")
+        choose(app,id:11,name:"陈卓")
         app.terminate()
         app.launchArguments = ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN",
                                "-campus.interface.appearance","light"]

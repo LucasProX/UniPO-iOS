@@ -9,47 +9,101 @@ extension TrialCampus {
         return c.component(.year,from:Date()) - (c.component(.month,from:Date()) < 9 ? 1 : 0)
     }
 
-    func seedPeople() {
-        let students: [(Int64,String,String,Int,Int,String)] = [
-            (1,"林屿","ocean",1,1,"在写代码，也在收集日落。"),
-            (2,"小满同学","flower",2,2,"周末拿相机散步，有空就去猫社。"),
-            (3,"十七号球衣","basket",1,1,"周四晚上固定打球，新手友好。"),
-            (4,"青岚小站","uni",3,3,"体验校园维护员 · 活动与内容审核"),
-            (5,"椰青冰美式","coffee",4,2,"不定期更新食堂探店。"),
-            (6,"阿遥","dog",1,3,"一起做点有意思的小项目。"),
-            (7,"海风来信","lake",3,2,"读书，旅行，听现场。"),
-            (8,"山茶今天早睡吗","grey",2,1,"分享设计和猫。"),
-            (9,"南风","sunset",3,2,"我喜欢写信，也喜欢收信。"),
-            (10,"向青","pink",2,3,"一起逛展，聊设计。"),
-            (11,"陆川","forest",1,2,"做一点小而有用的事。"),
-            (99,"新同学","bud",1,1,"")
+    private var sampleStudents: [TrialRow] {
+        let students: [(Int64,String,Int,Int,String)] = [
+            (1,"zzy",1,1,"常年静音"),
+            (2,"77",2,2,"收个二手闪光灯"),
+            (3,"阿哲",1,1,"有事直接戳我"),
+            (4,"青岚小站",3,3,"体验校园维护员 · 活动与内容审核"),
+            (5,"我先吃了",4,2,""),
+            (6,"周骏",1,3,"社团的事直接私信就行"),
+            (7,"momo",3,2,""),
+            (8,"小徐ovo",2,1,"头像是我家狗"),
+            (9,"佳佳",3,2,"有时候消息刷不到 可以再发一次"),
+            (10,"akira_",2,3,"24视传"),
+            (11,"陈卓",1,2,""),
+            (12,"🍊",4,1,""),
+            (13,"小新没蜡笔",3,3,"出闲置 面交都行"),
+            (14,"cc.",2,2,""),
+            (15,"刘宇航",1,4,""),
+            (16,"AAA专业修伞小王",3,2,"不会修伞"),
+            (17,"睡了吗",4,3,""),
+            (18,"404",2,1,"旱鸭子 学游泳中"),
+            (99,"新同学",1,1,"")
         ]
-        var result = [TrialRow]()
-        for (id,name,photo,college,year,bio) in students {
+        return students.map { id,name,college,year,bio in
             let school = colleges[college - 1], uid = "QY10\(id)"
+            let photo = id == 4 ? "uni" : id == 99 ? "bud" : "pfp\(id)"
             let row: TrialRow = [
                 "id":id,"uid":uid,"publicUid":uid,"nickname":name,"avatarUrl":"sample:" + photo,
                 "schoolId":1,"school":"青岚大学","collegeId":college,"college":school.0,"majorId":college,
                 "major":school.1,"grade":["","大一","大二","大三","大四"][year],
                 "role":id == 4 ? "ADMIN":"USER","status":"active","level":id == 99 ? 1 : year+2,
                 "levelTitle":id == 99 ? "初来乍到":"校园探索者","xp":id == 99 ? 0 : 165,
-                "coins":id == 99 ? 0 : 32,"entryYear":trialYear + 1 - year,"onboardingCompleted":true,
+                "coins":id > 11 ? 0 : 32,"entryYear":trialYear + 1 - year,"onboardingCompleted":true,
                 "bio":bio,"showGrade":true,"online":false,"createdAt":iso(-86400 * 132)
             ]
-            result.append(row)
+            return row
         }
-        state["people"] = result
+    }
+
+    func seedPeople() {
+        state["people"] = sampleStudents
         state["follows"] = ["1:2","1:6","1:7","2:1","2:6","6:1","7:2","10:6","9:1","9:5"]
+    }
+
+    func isCampusSample(_ id: Int64) -> Bool {
+        let user = person(id)
+        return ((1...18).contains(id) || id == 99) &&
+            user.localText("uid") == "QY10\(id)" && user.localText("publicUid") == "QY10\(id)" &&
+            user.localID("schoolId") == 1 && user.localText("school") == "青岚大学" &&
+            user.localText("role") == (id == 4 ? "ADMIN" : "USER") && user.localText("status") == "active"
+    }
+
+    /// Old profiles were mutable before there was an edit marker. Only replace
+    /// the exact bundled trio. Never re-create a missing original identity.
+    func upgradeTrialClassmates() -> Set<Int64> {
+        let original: [Int64:(String,String,String)] = [
+            1:("林屿","ocean","在写代码，也在收集日落。"),
+            2:("小满同学","flower","周末拿相机散步，有空就去猫社。"),
+            3:("十七号球衣","basket","周四晚上固定打球，新手友好。"),
+            5:("椰青冰美式","coffee","不定期更新食堂探店。"),
+            6:("阿遥","dog","一起做点有意思的小项目。"),
+            7:("海风来信","lake","读书，旅行，听现场。"),
+            8:("山茶今天早睡吗","grey","分享设计和猫。"),
+            9:("南风","sunset","我喜欢写信，也喜欢收信。"),
+            10:("向青","pink","一起逛展，聊设计。"),
+            11:("陆川","forest","做一点小而有用的事。")
+        ]
+        var users = rows("people")
+        var added = Set<Int64>()
+        for sample in sampleStudents {
+            let id = sample.localID(), uid = sample.localText("uid")
+            if let i = users.firstIndex(where: { $0.localID() == id }) {
+                let user = users[i]
+                guard let (name,photo,bio) = original[id], isCampusSample(id),
+                      user["nickname"] as? String == name, user["bio"] as? String == bio,
+                      user["avatarUrl"] as? String == "sample:" + photo else { continue }
+                users[i].trCopy(sample, ["nickname","bio","avatarUrl"])
+            } else if (12...18).contains(id),
+                      !users.contains(where: { $0.localText("uid").uppercased() == uid || $0.localText("publicUid").uppercased() == uid }) {
+                users.append(sample)
+                added.insert(id)
+            }
+        }
+        state["people"] = users
+        return added
     }
 
     /// Only untouched sample accounts get the same historic days as the Android tour.
     /// Never award XP again, reset someone's choices, or opt them into a later appointment.
-    func upgradeTrialPassports() {
-        guard !state.localFlag("trialPassportHistory") else { return }
+    func upgradeTrialPassports(adding classmates: Set<Int64> = []) {
+        let first = !state.localFlag("trialPassportHistory")
+        guard first || !classmates.isEmpty else { return }
         let history: [Int64:Int] = [1:6,2:34,3:15,5:100,6:8,10:19]
         let calendar = ActivityTime.calendar
         let today = calendar.startOfDay(for:Date())
-        for user in rows("people") {
+        for user in rows("people") where first || classmates.contains(user.localID()) {
             let id = user.localID()
             guard user.localText("uid") == "QY10\(id)", user.localID("schoolId") == 1,
                   user["selectedPin"] == nil, user["selectedGrant"] == nil, user["showLevel"] == nil,

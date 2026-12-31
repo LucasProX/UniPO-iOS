@@ -140,6 +140,7 @@ def scene_files(project):
         camera2 camera4 campus cat city coding coffee courtyard dog eastcourt eventgallery eventresume
         flower food food2 forest gold grey guitar keyboard kitten lake lakewalk laptop library
         nightstall note ocean orange paint phones phones2 pink quietfloor rain shoe sleepy sunset uni
+        pfp1 pfp2 pfp3 pfp5 pfp6 pfp7 pfp8 pfp9 pfp10 pfp11 pfp12 pfp13 pfp14 pfp15 pfp16 pfp17 pfp18
         """.split())
     require({item.stem for item in images} == expected and len(images) == len(expected),
             "Incorrect catalogue of bundled scenes")

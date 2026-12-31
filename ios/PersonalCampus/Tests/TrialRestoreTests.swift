@@ -3,6 +3,129 @@ import XCTest
 @testable import UniPOCore
 
 final class TrialRestoreTests: XCTestCase {
+    private func previousClass(_ directory: URL) -> TrialCampus {
+        let old = TrialCampus(directory:directory)
+        old.state["trialClassmates1"] = nil
+        old.state["people"] = old.rows("people").filter { !(12...18).contains($0.localID()) }
+        old.state["posts"] = old.rows("posts").filter { $0.localID() != 123 }
+        old.state["comments"] = old.rows("comments").filter { !(206...213).contains($0.localID()) }
+        for id in 12...18 { old.state["checks:\(id)"] = nil }
+        old.change("people",id:1) {
+            $0["nickname"] = "林屿"
+            $0["avatarUrl"] = "sample:ocean"
+            $0["bio"] = "在写代码，也在收集日落。"
+        }
+        old.change("people",id:2) {
+            $0["nickname"] = "小满同学"
+            $0["avatarUrl"] = "sample:flower"
+            $0["bio"] = "周末拿相机散步，有空就去猫社。"
+        }
+        old.change("posts",id:111) {
+            $0["title"] = "图书馆的三位监考老师"
+            $0["content"] = "期末周，图书馆门口的三位监考老师都到齐了。你们觉得哪位最严格？"
+            $0["labels"] = ["青岚猫猫图鉴"]
+        }
+        old.change("comments",id:201) {
+            $0["authorId"] = 1
+            $0["content"] = "中间那位，已经盯着我写完两页了。"
+        }
+        old.change("comments",id:203) { $0["authorId"] = 6 }
+        old.change("trialLines",id:877) { $0["content"] = "那我带三脚架，咱们在湖边会合。" }
+        old.change("trialDirect",id:891) { $0["content"] = "你的高数还在吗？想连错题本一起收。" }
+        old.change("trialRooms",id:861) { room in
+            var notice = room.trMap("notice")
+            notice["authorId"] = nil
+            notice["author"] = "小满同学"
+            room["notice"] = notice
+        }
+        old.change("trialNotifications",id:894) {
+            $0["actorId"] = nil
+            $0["title"] = "小满同学想和你面交"
+        }
+        return old
+    }
+
+    func testClassmatesUpgradeFillsOnlyUntouchedSamplesAndDoesNotRepeat() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let old = previousClass(dir)
+        _ = try old.activate(6)
+        old.change("people",id:1) { $0["bio"] = "这条是我填的" }
+        old.change("people",id:2) { $0["showLevel"] = false; $0["selectedPin"] = "NONE" }
+        old.change("comments",id:204) { $0["status"] = "deleted" }
+        old.change("posts",id:110) { $0["editedAt"] = old.iso(); $0["title"] = "改过的标题" }
+        old.change("posts",id:109) { $0["status"] = "deleted" }
+        old.change("trialLines",id:872) { $0["withdrawn"] = true; $0["content"] = "" }
+        old.change("trialDirect",id:892) { $0["content"] = "单独约好了" }
+        old.state["seen:6"] = ["P:111"]
+        try old.save()
+
+        let c = TrialCampus(directory:dir)
+        XCTAssertEqual(c.who,6)
+        XCTAssertTrue(c.state.localFlag("trialClassmates1"))
+        XCTAssertEqual(c.roster().count,19)
+        XCTAssertEqual(c.person(1).localText("bio"),"这条是我填的")
+        XCTAssertEqual(c.person(1).localText("avatarUrl"),"sample:ocean")
+        XCTAssertEqual(c.person(2).localText("nickname"),"77")
+        XCTAssertEqual(c.person(2).localText("avatarUrl"),"sample:pfp2")
+        XCTAssertEqual(c.person(2).localText("selectedPin"),"NONE")
+        XCTAssertFalse(c.person(2).localFlag("showLevel"))
+        XCTAssertEqual(c.state["seen:6"] as? [String],["P:111"])
+        XCTAssertEqual(c.visiblePost(111)?.localText("title"),"图二你下来")
+        XCTAssertNil(c.visiblePost(111)?["labels"])
+        XCTAssertEqual(c.visiblePost(110)?.localText("title"),"改过的标题")
+        XCTAssertNil(c.visiblePost(109))
+        XCTAssertEqual(c.visiblePost(123)?.localID("authorId"),17)
+        XCTAssertEqual(c.trFind("comments",201)?.localID("authorId"),1)
+        XCTAssertEqual(c.trFind("comments",201)?.localText("content"),"所以最后谁先走的")
+        XCTAssertFalse(c.visibleComments(111).contains { $0.localID() == 204 })
+        XCTAssertEqual(c.trFind("trialLines",872)?.localText("content"),"")
+        XCTAssertEqual(c.trFind("trialLines",877)?.localText("content"),"那我带三脚架，谁有手机夹")
+        XCTAssertEqual(c.trFind("trialDirect",891)?.localText("content"),"高数还在吗 错题本也一起出吗")
+        XCTAssertEqual(c.trFind("trialDirect",892)?.localText("content"),"单独约好了")
+        let viewer = try c.activate(1)
+        let detail: RoomDetail = try c.perform(.init("groups/861"),token:viewer.token)
+        XCTAssertEqual(detail.notice?.author,"77")
+        let notices: AppNotificationPage = try c.perform(.init("notifications"),token:viewer.token)
+        XCTAssertEqual(notices.items.first(where:{ $0.id == 894 })?.title,"77想和你面交")
+        c.state["posts"] = c.rows("posts").filter { $0.localID() != 123 }
+        c.state["comments"] = c.rows("comments").filter { $0.localID() != 206 }
+        c.change("people",id:2) { $0["nickname"] = "自己取的" }
+        try c.save()
+        let again = TrialCampus(directory:dir)
+        XCTAssertEqual(again.person(2).localText("nickname"),"自己取的")
+        XCTAssertNil(again.visiblePost(123))
+        XCTAssertNil(again.trFind("comments",206))
+        XCTAssertEqual(again.roster().count,19)
+    }
+
+    func testClassmatesUpgradeRespectsExistingIdsAndOtherAccounts() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let old = previousClass(dir)
+        var existing = old.person(3)
+        existing["id"] = 17
+        existing["uid"] = "QY1016"
+        existing["publicUid"] = "QY1016"
+        existing["nickname"] = "本机原有的用户"
+        old.state["people"] = old.rows("people") + [existing]
+        old.change("people",id:2) { $0["avatarUrl"] = "/api/media/100333/content" }
+        old.change("people",id:1) { $0["uid"] = "other"; $0["publicUid"] = "other" }
+        try old.save()
+        let foreign = TrialCampus(directory:dir)
+        XCTAssertEqual(foreign.person(1).localText("nickname"),"林屿")
+        XCTAssertTrue(foreign.person(12).isEmpty)
+        XCTAssertFalse(foreign.state.localFlag("trialClassmates1"))
+        _ = try foreign.activate(3)
+        let c = TrialCampus(directory:dir)
+        XCTAssertEqual(c.person(1).localText("nickname"),"林屿")
+        XCTAssertEqual(c.person(2).localText("avatarUrl"),"/api/media/100333/content")
+        XCTAssertEqual(c.person(17).localText("nickname"),"本机原有的用户")
+        XCTAssertNil(c.visiblePost(123))
+        XCTAssertTrue(c.person(16).isEmpty)
+        XCTAssertEqual(c.roster().filter { $0.uid == "QY1016" }.count,1)
+    }
+
     func testUnreadableCampusStaysClosedUntilActivationCanReadTheOriginalFile() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:dir) }

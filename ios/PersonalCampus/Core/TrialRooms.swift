@@ -364,7 +364,7 @@ extension TrialCampus {
         var members = photo.trMap("seats")
         members["9"] = ["role": "APPLIED", "version": 1, "note": "想跟大家学拍人像。"] as TrialRow
         photo["seats"] = members
-        photo["notice"] = ["content": "周六四点西门见，带手机就好。", "author": author(2).trText("nickname"),
+        photo["notice"] = ["content": "周六四点西门见，带手机就好。", "authorId": 2,
                            "publishedAt": iso(-7300), "version": 1] as TrialRow
         var programming = room(862, "代码研习社 · 课设互评", "每周三一起看看彼此的小项目。", "STUDY", 1, [1, 3, 6, 9])
         var seats = programming.trMap("seats")
@@ -372,6 +372,10 @@ extension TrialCampus {
         programming["seats"] = seats
         state["trialRooms"] = [photo, programming,
             room(863, "东场三对三", "每周四约球，不定期看球。", "SPORT", 3, [3, 7, 10])]
+        state["trialLines"] = starterRoomLines()
+    }
+
+    func starterRoomLines() -> [TrialRow] {
         func line(_ id: Int64, _ group: Int64, _ user: Int64, _ text: String, _ more: TrialRow = [:]) -> TrialRow {
             var value: TrialRow = ["id": id, "groupId": group, "authorId": user, "content": text,
                                    "kind": "TEXT", "sentAt": iso(-Double(879 - id) * 300)]
@@ -382,14 +386,14 @@ extension TrialCampus {
         let poll: TrialRow = ["mode": "ONE", "minutes": 0, "endsAt": iso(86400),
                               "options": [["label": "小程序"], ["label": "数据可视化"], ["label": "小游戏"]],
                               "ballots": ["6": ["version": 1, "choices": [2]] as TrialRow]]
-        state["trialLines"] = [
-            line(877, 861, 2, "那我带三脚架，咱们在湖边会合。", ["replyTo": 876, "emoji": ["7": "HEART"]]),
-            line(876, 861, 1, "我带反光板，有人带三脚架吗？"),
-            line(875, 861, 7, "周六的路线整理好了。", ["kind": "FILE", "fileName": "周六摄影路线.md",
+        return [
+            line(877, 861, 2, "那我带三脚架，谁有手机夹", ["replyTo": 876, "emoji": ["7": "HEART"]]),
+            line(876, 861, 1, "有人带架子吗 想拍个合照"),
+            line(875, 861, 7, "你直接来银杏道吧，四点半到那儿", ["kind": "FILE", "fileName": "周六摄影路线.md",
                 "contentType": "text/markdown", "sizeBytes": note.count, "blob": note.base64EncodedString()]),
             line(874, 862, 6, "下次互评想先看什么？", ["kind": "POLL", "poll": poll]),
             line(873, 862, 3, "我可以带投影转接头。"),
-            line(872, 861, 8, "这周试试蓝调时刻的人像吧！")
+            line(872, 861, 8, "周六几点啊 我四点才下课")
         ]
     }
 
@@ -466,6 +470,9 @@ extension TrialCampus {
         }
         var notice = room.trMap("notice")
         if !notice.isEmpty {
+            if let writer = notice.removeValue(forKey:"authorId") as? NSNumber {
+                notice["author"] = trialVisibleStudent(writer.int64Value)?["nickname"] ?? "群成员"
+            }
             let version = notice.trNum("version")
             notice["acknowledged"] = me.trNum("readNotice") >= version
             notice["acknowledgedCount"] = trRoomPeople(room).filter { trJoinedRoom(room, $0) && trSeat(room, $0).trNum("readNotice") >= version }.count
@@ -589,7 +596,7 @@ extension TrialCampus {
                 if b.trYes("clearAvatar") { room["avatarUrl"] = nil }
             } else if action == "announcement" {
                 let notice: TrialRow = ["content": b.trText("content"), "version": room.trNum("version") + 1,
-                                        "author": author(who).trText("nickname"), "publishedAt": iso()]
+                                        "authorId": who, "publishedAt": iso()]
                 room["notice"] = b.trText("content").isEmpty ? nil : notice
             } else { room["pin"] = b["messageId"] }
             room["version"] = room.trNum("version") + 1

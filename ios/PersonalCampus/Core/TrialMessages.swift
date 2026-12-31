@@ -8,6 +8,17 @@ extension TrialCampus {
             ["id": id, "users": [a, b], "updatedAt": iso(-7200)]
         }
         state["trialThreads"] = [pair(881, 1, 2), pair(882, 1, 6), pair(883, 1, 3), pair(884, 2, 8)]
+        state["trialDirect"] = starterDirectMessages()
+        state["trialNotifications"] = [
+            ["id": 894, "userId": 1, "actorId": 2, "title": "有人想和你面交", "body": "高数上下册，附错题笔记",
+             "category": "SYSTEM", "type": "MARKET_MEET", "target": "unipo://market/802/meetings",
+             "createdAt": iso(-420), "read": false],
+            ["id": 895, "userId": 1, "title": "图书馆的三位监考员，选谁？", "body": "校园猫咪投票进行中。",
+             "category": "SYSTEM", "type": "SYSTEM", "target": "unipo://entry/841", "createdAt": iso(-5400), "read": true]
+        ] as [TrialRow]
+    }
+
+    private func starterDirectMessages() -> [TrialRow] {
         func line(_ id: Int64, _ chat: Int64, _ from: Int64, _ to: Int64, _ text: String,
                   _ minutes: Int, _ source: TrialRow? = nil, read: Bool = true, reply: Int64? = nil) -> TrialRow {
             var value: TrialRow = ["id": id, "conversationId": chat, "senderId": from, "receiverId": to,
@@ -17,22 +28,56 @@ extension TrialCampus {
             return value
         }
         let book: TrialRow = ["type": "MARKET", "id": 802, "priceCents": 1800, "title": "高数上下册，附错题笔记"]
-        state["trialDirect"] = [
-            line(893, 881, 2, 1, "我下课就过去，北区一食堂门口见！", 4, read: false),
-            line(892, 881, 1, 2, "在的，书和笔记都带给你。", 6, book, reply: 891),
-            line(891, 881, 2, 1, "你的高数还在吗？想连错题本一起收。", 9, book),
-            line(890, 882, 6, 1, "带上简历来就好。把你在项目里改的那一部分标出来。", 32),
-            line(889, 882, 1, 6, "周六改简历还能报名吗？", 40, ["type": "POST", "id": 108, "title": "实习简历别等到投递前一天才写"]),
-            line(888, 883, 3, 1, "东场还差一位，晚上来投篮吗？", 84, read: false),
-            line(887, 884, 8, 2, "你拍的那只橘猫今天又坐在同一个位置。", 99)
+        return [
+            line(893, 881, 2, 1, "好嘞 那明天下课一食堂门口见", 4, read: false),
+            line(892, 881, 1, 2, "在，18 两本，笔记送你", 6, book, reply: 891),
+            line(891, 881, 2, 1, "高数还在吗 错题本也一起出吗", 9, book),
+            line(890, 882, 6, 1, "能，给你留一个。带电脑来直接改吧", 32),
+            line(889, 882, 1, 6, "周六改简历还能报名吗？", 40, ["type": "POST", "id": 108]),
+            line(888, 883, 3, 1, "晚上来东场吗 差一个", 84, read: false),
+            line(887, 884, 8, 2, "刚看见你拍的那只猫了，还在那面墙上", 99)
         ]
-        state["trialNotifications"] = [
-            ["id": 894, "userId": 1, "title": "小满同学想和你面交", "body": "高数上下册，附错题笔记",
-             "category": "SYSTEM", "type": "MARKET_MEET", "target": "unipo://market/802/meetings",
-             "createdAt": iso(-420), "read": false],
-            ["id": 895, "userId": 1, "title": "图书馆的三位监考员，选谁？", "body": "校园猫咪投票进行中。",
-             "category": "SYSTEM", "type": "SYSTEM", "target": "unipo://entry/841", "createdAt": iso(-5400), "read": true]
-        ] as [TrialRow]
+    }
+
+    func upgradeStudentMessages() {
+        let previous: [Int64:String] = [
+            872:"这周试试蓝调时刻的人像吧！", 875:"周六的路线整理好了。",
+            876:"我带反光板，有人带三脚架吗？", 877:"那我带三脚架，咱们在湖边会合。",
+            887:"你拍的那只橘猫今天又坐在同一个位置。", 888:"东场还差一位，晚上来投篮吗？",
+            890:"带上简历来就好。把你在项目里改的那一部分标出来。",
+            891:"你的高数还在吗？想连错题本一起收。", 892:"在的，书和笔记都带给你。", 893:"我下课就过去，北区一食堂门口见！"
+        ]
+        func update(_ table: String, _ samples: [TrialRow], identifying keys: [String]) {
+            for sample in samples {
+                guard let text = previous[sample.localID()] else { continue }
+                change(table,id:sample.localID()) { old in
+                    guard old.localText("content") == text, old["editedAt"] == nil, !old.localFlag("withdrawn"),
+                          old.localText("kind") == sample.localText("kind"),
+                          keys.allSatisfy({ old.localID($0) == sample.localID($0) }) else { return }
+                    old["content"] = sample["content"]
+                }
+            }
+        }
+        update("trialLines", starterRoomLines().filter { isCampusSample($0.localID("authorId")) },
+               identifying:["groupId","authorId","replyTo"])
+        update("trialDirect", starterDirectMessages().filter {
+            isCampusSample($0.localID("senderId")) && isCampusSample($0.localID("receiverId"))
+        }, identifying:["conversationId","senderId","receiverId","replyToId"])
+        guard isCampusSample(2) else { return }
+        change("trialRooms",id:861) { room in
+            var notice = room.trMap("notice")
+            guard notice.localID("version") == 1, notice.localText("author") == "小满同学",
+                  notice.localText("content") == "周六四点西门见，带手机就好。" else { return }
+            notice["author"] = nil
+            notice["authorId"] = 2
+            room["notice"] = notice
+        }
+        change("trialNotifications",id:894) { item in
+            guard item.localID("userId") == 1, item.localText("type") == "MARKET_MEET",
+                  item.localText("title") == "小满同学想和你面交" else { return }
+            item["title"] = "有人想和你面交"
+            item["actorId"] = 2
+        }
     }
 
     func notify(_ user: Int64, title: String, text: String) {
@@ -55,7 +100,14 @@ extension TrialCampus {
             }
             state["trialNotifications"] = records
         }
-        let mine = records.filter { $0.trNum("userId") == who }
+        let mine = records.filter { $0.trNum("userId") == who }.map { row -> TrialRow in
+            var view = row
+            if row.trText("type") == "MARKET_MEET", let actor = view.removeValue(forKey:"actorId") as? NSNumber,
+               let buyer = trialVisibleStudent(actor.int64Value) {
+                view["title"] = buyer.trText("nickname") + "想和你面交"
+            }
+            return view
+        }
         let unread = mine.filter { !$0.trYes("read") }
         if r.parts.count > 1 { return unread.count }
         var result = page(r.query["onlyUnread"] == "true" ? unread : mine, r)

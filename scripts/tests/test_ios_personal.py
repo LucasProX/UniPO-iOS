@@ -187,7 +187,7 @@ class PersonalIPATests(unittest.TestCase):
         self.assertIn("TrialJourneyTests.swift", spec)
         self.assertIn('CURRENT_PROJECT_VERSION: "' + PERSONAL_BUILD + '"', spec)
         self.assertNotIn("CFBundleURLTypes", plistlib.loads((dest / "DebugInfo.plist").read_bytes()))
-        self.assertEqual(len(list((dest / "TrialScenes").glob("*.webp"))), 53)
+        self.assertEqual(len(list((dest / "TrialScenes").glob("*.webp"))), 70)
         for name in ("UniPOCore", "UniPOUI", "UniPOFeatures"):
             self.assertIn('define("UNIPO_PERSONAL", .when(configuration: .debug))',
                           (dest / "Packages" / name / "Package.swift").read_text(encoding="utf-8"))

@@ -20,7 +20,7 @@ final class TrialCampusTests: XCTestCase {
         }
         XCTAssertEqual(people.first(where: { $0.localID() == 2 })?.localText("badge"), "LUNA")
         XCTAssertEqual(people.first(where: { $0.localID() == 3 })?.localText("badge"), "WEEK")
-        let posts = try [111,110,119,109,118,117,116,115,114,113,112].map { raw -> TrialRow in
+        let posts = try [111,123,110,119,109,118,117,116,115,114,113,112].map { raw -> TrialRow in
             let row = try XCTUnwrap(campus.visiblePost(Int64(raw)))
             return row.filter { ["id","title","authorId","content","images","labels","guideTitle","tags",
                                  "commentCount","shareCount","likeCount","favoriteCount"].contains($0.key) }
@@ -31,7 +31,7 @@ final class TrialCampusTests: XCTestCase {
         let events = campus.rows("trialEvents").map { event in
             event.filter { ["id","title","location","coverUrl"].contains($0.key) }
         }
-        XCTAssertEqual(posts.count,11)
+        XCTAssertEqual(posts.count,12)
         XCTAssertEqual(lines.count,4)
         XCTAssertEqual(events.count,8)
         #if os(Windows)
@@ -151,14 +151,26 @@ final class TrialCampusTests: XCTestCase {
     func testFreshInstallAndIdentityPermissionsUseRealResponseModels() throws {
         let c = TrialCampus(directory:nil)
         let first = try c.activate()
-        XCTAssertEqual(first.user.nickname,"林屿")
+        XCTAssertEqual(first.user.nickname,"zzy")
         XCTAssertTrue(first.user.onboardingCompleted == true)
         let roster = c.roster()
-        XCTAssertEqual(Set(roster.map(\.id)).count,12)
+        XCTAssertEqual(Set(roster.map(\.id)),Set(Array(Int64(1)...18) + [99]))
+        XCTAssertEqual(Set(roster.map(\.uid)).count,19)
+        XCTAssertEqual(roster.first(where:{$0.id == 4})?.photo,"sample:uni")
+        XCTAssertEqual(roster.first(where:{$0.id == 99})?.photo,"sample:bud")
+        XCTAssertEqual(roster.first(where:{$0.id == 99})?.name,"新同学")
         XCTAssertEqual(roster.first(where:{$0.id == 1})?.desk,"")
         XCTAssertEqual(roster.first(where:{$0.id == 6})?.desk,"社团工作台")
         XCTAssertEqual(roster.first(where:{$0.id == 9})?.desk,"表白墙工作台")
         for entry in roster {
+            if entry.id != 4 && entry.id != 99 {
+                XCTAssertEqual(entry.photo,"sample:pfp\(entry.id)")
+                XCTAssertGreaterThan(try TrialMedia.scene("pfp\(entry.id)").0.count,100)
+            }
+            if (12...18).contains(entry.id) {
+                XCTAssertFalse(entry.active)
+                XCTAssertEqual(entry.invitations,0)
+            }
             let auth = try c.activate(entry.id)
             let me: UserProfile = try c.perform(.init("users/me"),token:auth.token)
             XCTAssertEqual(me.id,entry.id)
@@ -169,6 +181,43 @@ final class TrialCampusTests: XCTestCase {
             let posts:PostPage = try c.perform(.init("posts/site"),token:auth.token)
             XCTAssertTrue(posts.items.contains(where:{$0.id == 111}))
         }
+    }
+
+    func testStudentNamesFollowTheCurrentPublicProfileAcrossPostsRoomsAndMessages() throws {
+        let campus = TrialCampus(directory:nil)
+        let student = try campus.activate(2)
+        let _: UserProfile = try campus.perform(.init("users/me","PUT",[],
+            ["nickname":"换了个名字","avatarUrl":"sample:lake"]),token:student.token)
+        let viewer = try campus.activate(1)
+        let feed: PostPage = try campus.perform(.init("posts/site"),token:viewer.token)
+        XCTAssertEqual(Array(feed.items.prefix(4).map(\.id)),[111,123,110,119])
+        let first = try XCTUnwrap(feed.items.first)
+        XCTAssertEqual(first.title,"图二你下来")
+        XCTAssertEqual(first.author.nickname,"换了个名字")
+        XCTAssertEqual(first.author.avatarUrl,"sample:lake")
+        let main: PostCommentPage = try campus.perform(.init("posts/111/comments/page"),token:viewer.token)
+        let root = try XCTUnwrap(main.items.first)
+        XCTAssertEqual(root.comment.author.nickname,"🍊")
+        XCTAssertEqual(root.childCount,2)
+        let replies: PostCommentPage = try campus.perform(.init("posts/111/comments/page","GET",
+            [URLQueryItem(name:"rootId",value:String(root.id))]),token:viewer.token)
+        XCTAssertEqual(replies.items.map(\.id),[202,203])
+        XCTAssertEqual(replies.items.first?.comment.author.avatarUrl,"sample:lake")
+        XCTAssertEqual(replies.items.last?.replyToName,"换了个名字")
+        let group: RoomDetail = try campus.perform(.init("groups/861"),token:viewer.token)
+        XCTAssertEqual(group.notice?.author,"换了个名字")
+        let line: RoomLine = try campus.perform(.init("groups/861/messages/877"),token:viewer.token)
+        XCTAssertEqual(line.author.nickname,"换了个名字")
+        XCTAssertEqual(line.author.avatarUrl,"sample:lake")
+        XCTAssertEqual(line.visibleReply?.author,"zzy")
+        let chat: ConversationView = try campus.perform(.init("messages/conversations/881"),token:viewer.token)
+        XCTAssertEqual(chat.peer.nickname,"换了个名字")
+        XCTAssertEqual(chat.peer.avatarUrl,"sample:lake")
+        let notifications: AppNotificationPage = try campus.perform(.init("notifications"),token:viewer.token)
+        XCTAssertEqual(notifications.items.first(where:{$0.id == 894})?.title,"换了个名字想和你面交")
+        let _: [String:Bool] = try campus.perform(.init("users/QY102/block","POST"),token:viewer.token)
+        let restricted: AppNotificationPage = try campus.perform(.init("notifications"),token:viewer.token)
+        XCTAssertEqual(restricted.items.first(where:{$0.id == 894})?.title,"有人想和你面交")
     }
 
     func testSavedPostsAndSwitchingBackRejectStaleRequests() throws {

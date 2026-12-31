@@ -74,6 +74,7 @@ final class TrialCampus: @unchecked Sendable {
             upgradeTrialPassports()
             seedStudies()
             addCampusMoments()
+            state["trialClassmates1"] = true
             try save()
         } catch {
             // Never present fresh identities, posts or photos for an unreadable
@@ -102,10 +103,17 @@ final class TrialCampus: @unchecked Sendable {
         }
         state = saved
         storageFailure = false
+        let classmates = !state.localFlag("trialClassmates1") && isCampusSample(who)
         if !state.localFlag("trialPassportHistory") || !state.localFlag("photoEdition2")
-            || !state.localFlag("letterEdition1") {
-            upgradeTrialPassports()
+            || !state.localFlag("letterEdition1") || classmates {
+            let added = classmates ? upgradeTrialClassmates() : Set<Int64>()
+            upgradeTrialPassports(adding:added)
             addCampusMoments()
+            if classmates {
+                upgradeStudentPosts(adding:added)
+                upgradeStudentMessages()
+                state["trialClassmates1"] = true
+            }
             // A failed atomic save leaves the prior file intact. The next write
             // or launch can safely retry without appending duplicates.
             try? save()

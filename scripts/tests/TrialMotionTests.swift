@@ -239,7 +239,7 @@ final class TrialMotionTests: XCTestCase {
         let expand = app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "展开 2 条回复")).firstMatch
         press(expand)
         let reply = app.descendants(matching:.any).matching(NSPredicate(
-            format:"label CONTAINS %@", "它只接受小鱼干交卷")).firstMatch
+            format:"label CONTAINS %@", "我，腿麻了")).firstMatch
         XCTAssertTrue(reply.availableInTour(within:8))
         press(app.buttons.matching(NSPredicate(format:"label CONTAINS %@", "收起回复")).firstMatch)
         edgeBack(app,from:"PO 详情")
@@ -303,7 +303,7 @@ final class TrialMotionTests: XCTestCase {
         XCTAssertTrue(context.availableInTour(within:8))
         XCTAssertTrue(book.availableInTour(within:8))
         press(context.buttons["定位原消息"])
-        let originalText = "你的高数还在吗？想连错题本一起收。"
+        let originalText = "高数还在吗 错题本也一起出吗"
         let original = app.descendants(matching:.any).matching(NSPredicate(
             format:"label == %@ OR value == %@",originalText,originalText)).firstMatch
         XCTAssertTrue(original.availableInTour(within:8))
@@ -311,7 +311,7 @@ final class TrialMotionTests: XCTestCase {
         press(context.buttons["关闭"])
         XCTAssertTrue(context.waitForNonExistence(timeout:8))
         XCTAssertTrue(inquiry.availableInTour(within:8))
-        press(app.navigationBars["小满同学"].buttons.firstMatch)
+        press(app.navigationBars["77"].buttons.firstMatch)
         press(app.buttons["inbox.room.861"])
         let route = app.descendants(matching:.any).matching(NSPredicate(
             format:"label CONTAINS %@", "周六摄影路线")).firstMatch

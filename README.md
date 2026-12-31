@@ -4,14 +4,24 @@
 
 ## 体验青岚大学
 
-运行个人体验工程即可使用本机校园，无需注册。点左上角的校名切换身份。林屿可以浏览和投稿，南风负责表白墙审核，阿遥可以处理活动报名。各角色的作品和收藏保存在这台设备上。
+运行个人体验工程即可使用本机校园，无需注册。点左上角的校名切换身份。普通同学 zzy 可以浏览和投稿，佳佳负责表白墙审核，周骏可以处理社团活动报名。各角色的作品和收藏保存在这台设备上。
 
-本仓库只提供 iOS 客户端与个人体验版的编译、验收代码。构建不连接线上学校，不需要真实账号、Apple 签名材料或服务器凭据。模拟器截图使用虚构校园数据。iPhoneOS 产物为未签名的 Debug 包，使用前需自行完成设备签名。仓库不提供 TestFlight 分发。
+本仓库只提供 iOS 客户端与个人体验版的编译、验收代码。构建不连接线上学校，不需要真实账号、Apple 签名材料或服务器凭据。模拟器截图使用虚构校园数据。仓库不提供 TestFlight 分发。
 
 校园内的人名、事件与发言均为虚构。照片用于情境展示，摄影作品版权归原摄影者。
 在「我的 → 设置 → 关于 → 图片来源」可查看出处。完整清单在
 [TrialPhotoCredits.swift](ios/PersonalCampus/Features/TrialPhotoCredits.swift)，
-使用条件见 [Unsplash License](https://unsplash.com/license)。
+照片使用条件见 [Unsplash License](https://unsplash.com/license)。另有三幅同学头像取自芝加哥艺术博物馆标记为[公版的作品](https://api.artic.edu/docs/#images)。
+
+## 查看云端原生截图
+
+仓库所有者向 `main` 推送涉及 iOS 源码或验收脚本的变更后，默认只在专用 iPhone 模拟器运行应用和测试。打开 Actions 中成功的「UniPO iOS previews」运行，下载 `UniPO-iPhone-Preview-Evidence`，解压即可查看 PNG 原图。每张图片的校验值记录在同次作业的 `UniPO-Trial-PNG` 行。制品保留两天。
+
+普通推送不会编译或上传真机包。提交说明以 `[motion] ` 开头时，单独录制交互并保留 `UniPO-iPhone-Motion`，不会生成截图集或 IPA。
+
+只有明确需要真机安装包时，仓库所有者才在「Run workflow」选 `main` 分支，勾选 `build_ipa`，在 `confirm_main` 中输入小写 `main`。同次模拟器测试通过后，工作流会另行编译、验包并保存 `UniPO-iPhone-Unsigned`。它是未签名的 Debug 包，需要自行签装。
+
+## 本地准备
 
 准备 Xcode 26、iOS 26 的 iPhone 模拟器、XcodeGen 和 Python 3.12。在仓库根目录运行以下命令。
 

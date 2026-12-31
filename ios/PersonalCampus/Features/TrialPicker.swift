@@ -45,7 +45,7 @@ struct TrialPicker: View {
     private var currentID: Int64? { auth.usingTrialCampus ? auth.profile?.id : nil }
     private var current: TrialIdentity? { roster.first { $0.id == currentID } }
     private var visible: [TrialIdentity] {
-        let priority: [Int64] = [1,6,9,5,10,11,4,99,2,3,7,8]
+        let priority: [Int64] = [1,6,9,12,5,10,11,99,4,2,3,7,8,13,14,15,16,17,18]
         return roster.filter { $0.id != currentID && lane.includes($0) }.sorted {
             (priority.firstIndex(of:$0.id) ?? 100) < (priority.firstIndex(of:$1.id) ?? 100)
         }

@@ -18,6 +18,29 @@ struct TrialPhotoCredits: View {
         }
     }
 
+    private static let portraits: [Photo] = [
+        Photo("pfp1", "路过自动贩卖机", "Andrew Lvov", "https://unsplash.com/photos/man-with-headphones-walks-past-a-vending-machine-ObOtW68nbG8"),
+        Photo("pfp3", "夜里的站台", "Jivan Garcha", "https://unsplash.com/photos/person-waiting-at-a-bus-stop-at-night-bhYGAwhuQLE"),
+        Photo("pfp5", "海边背影", "Ashford Marx", "https://unsplash.com/photos/woman-with-windblown-hair-on-a-misty-beach-Z5nT83EhBiE"),
+        Photo("pfp6", "帽子和围巾", "Jose P. Ortiz", "https://unsplash.com/photos/man-in-black-hoodie-wearing-black-knit-cap-znsWtJWYtzQ"),
+        Photo("pfp7", "猫的近照", "Y YF", "https://unsplash.com/photos/a-close-up-of-a-cat-with-a-surprised-look-on-its-face-GcmIIj-ohSk"),
+        Photo("pfp8", "凑过来的小狗", "H Wonder", "https://unsplash.com/photos/a-black-and-white-dog-looking-up-at-the-camera-mt9WJWSKfO0"),
+        Photo("pfp9", "镜头对面", "Jorge César", "https://unsplash.com/photos/woman-in-black-dress-holding-camera-hfNfIwmccv8"),
+        Photo("pfp10", "夜樱下的伞", "Gene Brutty", "https://unsplash.com/photos/two-people-standing-under-an-umbrella-in-the-rain-vi75RzFMS-Y"),
+        Photo("pfp11", "墙上的星星", "Doon _MUC", "https://unsplash.com/photos/gritty-star-graffiti-on-a-textured-white-wall-6X_N4p7ZYdI"),
+        Photo("pfp12", "小黄鸭", "engin akyurt", "https://unsplash.com/photos/a-fuzzy-yellow-duckling-stands-in-the-sun-xm0P98kCNb4"),
+        Photo("pfp14", "倒着的毛绒熊", "Alicia Christin Gerald", "https://unsplash.com/photos/a-close-up-of-a-stuffed-teddy-bear-lying-down-cZjmH2UDa98"),
+        Photo("pfp15", "篮框和天空", "Haberdoedas", "https://unsplash.com/photos/a-basketball-hoop-against-a-clear-blue-sky-nhHcltTVcxM"),
+        Photo("pfp17", "戴墨镜的猫", "Jonatan Balderas Cabañas", "https://unsplash.com/photos/a-black-and-white-cat-wearing-glasses-looking-at-the-camera-MFkhLgaMzP4"),
+        Photo("pfp18", "车窗外的灯光", "Ramon Buçard", "https://unsplash.com/photos/nighttime-tokyo-city-scene-with-a-blurred-train-7K04cwLvQp4")
+    ]
+
+    private static let artwork: [Photo] = [
+        Photo("pfp2", "兔子肖像", "Yabu Chosui", "https://www.artic.edu/artworks/42068"),
+        Photo("pfp13", "捞金鱼的猫", "Isoda Koryusai", "https://www.artic.edu/artworks/21177"),
+        Photo("pfp16", "自画像", "Vincent van Gogh", "https://www.artic.edu/artworks/80607")
+    ]
+
     private static let featured: [Photo] = [
         Photo("coding", "项目自习", "Dawit", "https://unsplash.com/photos/laptop-displaying-code-on-a-desk-dTmj5aXbKp4"),
         Photo("courtyard", "教学楼倒影", "BB Lu", "https://unsplash.com/photos/modern-buildings-and-trees-reflected-in-calm-water-iCwXMexsIYo"),
@@ -81,7 +104,7 @@ struct TrialPhotoCredits: View {
         UniDirectory {
             VStack(alignment: .leading, spacing: 12) {
                 Text("谢谢镜头背后的每个人").uniFont(21, weight: .bold)
-                Text("青岚大学的故事是虚构的。这里使用的照片来自 Unsplash，版权归摄影师所有。画面中的学校和人物没有参与这些帖子的发布。")
+                Text("青岚大学里的昵称和发言都是虚构的。照片来自 Unsplash，版权归摄影师。另有三幅头像选自芝加哥艺术博物馆的公版馆藏。图中人物与作者没有在这里发布这些内容。")
                     .uniFont(14).lineSpacing(4).foregroundStyle(UniColor.secondary)
                 if let license = URL(string: "https://unsplash.com/license") {
                     Link(destination: license) {
@@ -92,6 +115,8 @@ struct TrialPhotoCredits: View {
                 }
             }
             Section("本期校园故事") { sources(Self.featured) }
+            Section("同学头像 · 摄影") { sources(Self.portraits) }
+            Section("同学头像 · 芝加哥艺术博物馆") { sources(Self.artwork) }
             Section("其他照片") { sources(Self.original) }
         }
         .navigationTitle("图片来源")
@@ -117,7 +142,7 @@ struct TrialPhotoCredits: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(TactileButton(scale: 0.99))
-                .accessibilityHint("打开外部照片来源")
+                .accessibilityHint("打开作品来源")
             }
         }
     }

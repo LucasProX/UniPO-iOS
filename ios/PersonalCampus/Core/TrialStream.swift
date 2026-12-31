@@ -2,11 +2,17 @@ import Foundation
 
 extension TrialCampus {
     func seedStream() {
+        state["posts"] = starterPosts()
+        state["comments"] = starterComments()
+        state["saved:108:1"] = true
+    }
+
+    private func starterPosts() -> [TrialRow] {
         var posts = [TrialRow]()
         func add(_ id: Int64, _ owner: Int64, _ lane: CampusLane, _ title: String, _ text: String,
                  _ images: [String] = [], board: String = "school", likes: Int = 0,
                  extras: TrialRow = [:]) {
-            let date = iso(-Double(112-id)*360)
+            let date = iso(id == 123 ? -480 : -Double(112-id)*360)
             var row: TrialRow = ["id":id,"authorId":owner,"board":board,"sourceType":"student","title":title,
                         "content":text,"images":images.map{"sample:"+$0},"tags":[lane.title],"lane":lane.rawValue,
                         "status":"published","createdAt":date,"publishedAt":date,"likeCount":likes,
@@ -18,29 +24,110 @@ extension TrialCampus {
             ["kind":kind,"place":place,"category":category,"state":"OPEN","capacity":capacity,"joined":0,"waiting":0,
              "moment":iso(kind == "BUDDY" ? 72000:-1800),"version":1]
         }
-        add(111,2,.fun,"图书馆的三位监考老师","期末周，图书馆门口的三位监考老师都到齐了。你们觉得哪位最严格？",
-            ["orange","grey","kitten"],likes:128,extras:["labels":["青岚猫猫图鉴"]])
-        add(110,3,.question,"大一可以报四级吗？","计科大一，有人说第一年不能报，也有人说能报。在哪能查到我们学校的规定？",
+        add(111,2,.fun,"图二你下来","我在墙底下蹲了十分钟，它就这么看了我十分钟",
+            ["sleepy","blackcat","calico"],likes:128)
+        add(123,17,.item,"谁的校园卡落在二食堂了","刚捡到，交给一楼卖馄饨的阿姨了",
+            likes:4,extras:["wall":helper("FOUND","二食堂一楼","校园卡")])
+        add(110,3,.question,"计科大一能报四级吗","室友说得等大二，可我高中同学在隔壁学校已经报上了。咱学校在哪看啊",
             board:"major",likes:26,extras:["guide":"cet4","guideTitle":"大学英语四级","wall":helper("QUESTION")])
-        add(109,7,.daily,"今天的晚霞","下课走到操场，刚好赶上了今天最后一班日落。",["sunset"],likes:87,extras:["labels":["摄影"]])
-        add(108,6,.club,"实习简历别等到投递前一天才写","面试官追问得最多的，是项目里哪一处是我改的、改完快了多少。周六在图书馆一起改简历。",["laptop"],
+        add(109,7,.daily,"还好今天走回来的","下课看大家都在拍才回头看了一眼",["sunset"],likes:87)
+        add(108,6,.club,"周六下午还有两个空位","图书馆二楼帮大家改实习简历。上次有同学带了份空的来，最后也写满了一页，没写完的也可以来",["laptop"],
             board:"major",likes:49,extras:["guide":"internship","guideTitle":"第一次实习怎么准备"])
-        add(107,5,.daily,"二食堂新开的面档","加一个溏心蛋刚好十块，十一点半之前不用排队。",["food"],likes:33)
+        add(107,5,.daily,"二食堂这个面有人吃过吗","加个蛋刚好十块。阿姨说微辣，我现在喝完一整瓶冰水了",["food"],likes:33)
         add(106,8,.letter,"致艺术楼门口的蓝伞同学","谢谢你把我丢在长椅上的速写本送回了门卫室。希望你也遇见好天气。",likes:63,extras:["tags":["表白墙","感谢"]])
-        add(105,3,.buddy,"明晚八点，东场还缺两位","半场三对三，带个球就行，新手也欢迎。",["basket"],likes:15,extras:["wall":helper("BUDDY","东区篮球场","运动",2)])
-        add(104,6,.club,"算法分享会的资料已经整理好","欢迎加入代码研习社，每周三一起做项目。",board:"college",likes:39)
-        add(103,10,.item,"设计楼门口捡到一串钥匙","已经交到一楼值班室，请带着钥匙扣的特征来认领。",likes:11,extras:["wall":helper("FOUND","设计楼一楼","钥匙")])
-        add(102,11,.other,"期末自习室开放时间","图书馆二楼延时到晚上十一点。离开时记得带走自己的东西。",board:"college",likes:18)
-        add(101,1,.daily,"我的第一份课表","终于把上课地点和周次都理清楚了。",likes:5)
+        add(105,3,.buddy,"明晚东场三打三 缺俩","八点，靠看台那个半场。球我带",["basket"],likes:15,extras:["wall":helper("BUDDY","东区篮球场","运动",2)])
+        add(104,6,.club,"昨晚讲的那道题","最后十分钟没听到的看群文件，补了个不递归的写法",board:"college",likes:39)
+        add(103,10,.item,"设计楼门口捡到一串钥匙","放一楼值班室了，去拿的时候跟叔叔说下挂件长啥样",likes:11,extras:["wall":helper("FOUND","设计楼一楼","钥匙")])
+        add(102,11,.other,"图书馆二楼今晚开到十一点","刚问过前台了，十点以后从南门出",board:"college",likes:18)
+        add(101,1,.daily,"有没有人也跑错过楼","博学楼和博雅楼到底是谁起的名啊",likes:5)
+        return posts
+    }
+
+    private func starterComments() -> [TrialRow] {
+        func comment(_ id: Int64, _ post: Int64, _ owner: Int64, _ text: String, _ age: TimeInterval,
+                     _ likes: Int, parent: Int64? = nil) -> TrialRow {
+            var row: TrialRow = ["id":id,"postId":post,"authorId":owner,"rootId":parent == nil ? id : 201,
+                                 "content":text,"createdAt":iso(-age),"likeCount":likes,"status":"published"]
+            row["parentId"] = parent
+            return row
+        }
+        return [
+            comment(201,111,12,"所以最后谁先走的",260,26),
+            comment(202,111,2,"我，腿麻了",180,13,parent:201),
+            comment(203,111,16,"笑死 我上周也蹲过它",120,4,parent:202),
+            comment(204,111,8,"图三今天在东门蹭了我一裤子毛",80,7),
+            comment(205,110,6,"搜教务处这学期的报名通知，往下翻有个报考对象",540,12),
+            comment(206,111,14,"第一只叫年糕！",67,5),
+            comment(207,111,18,"这角度 感觉是它在拍你",44,2),
+            comment(208,123,13,"是不是靠窗那排？我室友刚回去找了",175,1),
+            comment(209,110,15,"去年我是大一下报的，得看咱院这次怎么写",301,6),
+            comment(210,109,12,"我坐校车另一边 什么也没看到🥲",640,5),
+            comment(211,108,15,"能带电脑直接改吗",790,1),
+            comment(212,107,17,"你下次说不要辣 她那个酱里本来就有辣椒",1120,9),
+            comment(213,101,16,"我还在博雅楼听了半节会计",2032,3)
+        ]
+    }
+
+    /// Only the reserved, unedited starter rows qualify. Keep the actual
+    /// authors and IDs of existing conversations, including linked replies.
+    func upgradeStudentPosts(adding classmates: Set<Int64>) {
+        let prior: [Int64:(String,String)] = [
+            111:("图书馆的三位监考老师","期末周，图书馆门口的三位监考老师都到齐了。你们觉得哪位最严格？"),
+            110:("大一可以报四级吗？","计科大一，有人说第一年不能报，也有人说能报。在哪能查到我们学校的规定？"),
+            109:("今天的晚霞","下课走到操场，刚好赶上了今天最后一班日落。"),
+            108:("实习简历别等到投递前一天才写","面试官追问得最多的，是项目里哪一处是我改的、改完快了多少。周六在图书馆一起改简历。"),
+            107:("二食堂新开的面档","加一个溏心蛋刚好十块，十一点半之前不用排队。"),
+            105:("明晚八点，东场还缺两位","半场三对三，带个球就行，新手也欢迎。"),
+            104:("算法分享会的资料已经整理好","欢迎加入代码研习社，每周三一起做项目。"),
+            103:("设计楼门口捡到一串钥匙","已经交到一楼值班室，请带着钥匙扣的特征来认领。"),
+            102:("期末自习室开放时间","图书馆二楼延时到晚上十一点。离开时记得带走自己的东西。"),
+            101:("我的第一份课表","终于把上课地点和周次都理清楚了。")
+        ]
+        var posts = rows("posts")
+        var touched = Set<Int64>()
+        for sample in starterPosts() {
+            let id = sample.localID(), owner = sample.localID("authorId")
+            guard isCampusSample(owner) else { continue }
+            if id == 123 {
+                guard classmates.contains(owner), !posts.contains(where: { $0.localID() == id }) else { continue }
+                let anchor = posts.firstIndex { $0.localID() == 111 }
+                posts.insert(sample, at:anchor.map { $0 + 1 } ?? posts.count)
+            } else {
+                guard let (title,body) = prior[id], let index = posts.firstIndex(where: { $0.localID() == id }) else { continue }
+                let old = posts[index]
+                guard old.localID("authorId") == owner, old.localText("status") == "published",
+                      old["editedAt"] == nil, old.localText("title") == title, old.localText("content") == body,
+                      old["images"] as? [String] == sample["images"] as? [String],
+                      old.localText("board") == sample.localText("board"), old.localText("lane") == sample.localText("lane") else { continue }
+                posts[index].trCopy(sample, ["title","content","author"])
+                if (id == 111 && old["labels"] as? [String] == ["青岚猫猫图鉴"]) ||
+                    (id == 109 && old["labels"] as? [String] == ["摄影"]) {
+                    posts[index]["labels"] = nil
+                }
+            }
+            touched.insert(id)
+        }
         state["posts"] = posts
-        state["comments"] = [
-            ["id":201,"rootId":201,"postId":111,"authorId":1,"content":"中间那位，已经盯着我写完两页了。","createdAt":iso(-260),"likeCount":26,"status":"published"],
-            ["id":202,"rootId":201,"parentId":201,"postId":111,"authorId":2,"content":"它只接受小鱼干交卷。","createdAt":iso(-180),"likeCount":13,"status":"published"],
-            ["id":203,"rootId":201,"parentId":202,"postId":111,"authorId":6,"content":"难怪我交的答题卡被拍回来了。","createdAt":iso(-120),"likeCount":4,"status":"published"],
-            ["id":204,"rootId":204,"postId":111,"authorId":8,"content":"最后那位已经困了。","createdAt":iso(-80),"likeCount":7,"status":"published"],
-            ["id":205,"rootId":205,"postId":110,"authorId":6,"content":"先查本学期教务处的报名通知。我把查询路径放在成长指南里了。","createdAt":iso(-540),"likeCount":12,"status":"published"]
-        ] as [TrialRow]
-        state["saved:108:1"] = true
+        let original: [Int64:(Int64,String)] = [
+            201:(1,"中间那位，已经盯着我写完两页了。"), 202:(2,"它只接受小鱼干交卷。"),
+            203:(6,"难怪我交的答题卡被拍回来了。"), 204:(8,"最后那位已经困了。"),
+            205:(6,"先查本学期教务处的报名通知。我把查询路径放在成长指南里了。")
+        ]
+        var comments = rows("comments")
+        for sample in starterComments() where touched.contains(sample.localID("postId")) {
+            let id = sample.localID()
+            if let (owner,text) = original[id] {
+                guard isCampusSample(owner), let index = comments.firstIndex(where: { $0.localID() == id }) else { continue }
+                let old = comments[index]
+                guard old.localID("authorId") == owner, old.localText("content") == text,
+                      old.localText("status") == "published", old["editedAt"] == nil,
+                      ["postId","rootId","parentId"].allSatisfy({ old.localID($0) == sample.localID($0) }) else { continue }
+                comments[index]["content"] = sample["content"]
+            } else if classmates.contains(sample.localID("authorId")), !comments.contains(where:{ $0.localID() == id }) {
+                comments.append(sample)
+            }
+        }
+        state["comments"] = comments
     }
 
     /// The IDs below are reserved for the offline album. Local creations start
@@ -328,7 +415,7 @@ extension TrialCampus {
         case "posts/stream":
             let seen = Set(state["seen:\(who)"] as? [String] ?? [])
             var list = published.map { row -> TrialRow in ["id":"P:\(row.localID())","post":presentPost(row)] }
-            list.insert(contentsOf:communityStream(),at:min(3,list.count))
+            list.insert(contentsOf:communityStream(),at:min(4,list.count))
             let ordered = list.filter { !seen.contains($0.localText("id")) } + list.filter { seen.contains($0.localText("id")) }
             return page(ordered,r)
         case "posts/letters":
