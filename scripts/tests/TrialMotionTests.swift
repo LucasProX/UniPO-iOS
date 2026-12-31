@@ -68,7 +68,10 @@ final class TrialMotionTests: XCTestCase {
         XCTAssertFalse(attachment.exists)
         press(app.buttons["清空搜索"])
         press(field)
-        field.typeText("md")
+        // Use the search key before leaving the editor. The results are
+        // live, but the keyboard transition must be over when we push a file.
+        field.typeText("md\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:8))
         XCTAssertEqual(field.value as? String, "md")
         press(attachment)
         let preview = app.navigationBars["周六摄影路线.md"]
@@ -80,7 +83,14 @@ final class TrialMotionTests: XCTestCase {
         XCTAssertTrue(body.frame.intersects(app.frame))
         Thread.sleep(forTimeInterval:0.8)
         press(preview.buttons.firstMatch)
-        XCTAssertTrue(preview.waitForNonExistence(timeout:8))
+        guard preview.waitForNonExistence(timeout:8) else {
+            XCTFail("文件返回后仍有预览栏。聊天记录 \(history.exists)，搜索框 \(field.exists)，键盘 \(app.keyboards.firstMatch.exists)，正文 \(body.exists)")
+            return
+        }
+        XCTAssertTrue(history.availableInTour(within:8))
+        XCTAssertTrue(field.availableInTour(within:8))
+        XCTAssertEqual(field.value as? String, "md")
+        XCTAssertTrue(files.isSelected && attachment.isHittable)
         press(history.buttons.firstMatch)
         XCTAssertTrue(history.waitForNonExistence(timeout:8))
     }
