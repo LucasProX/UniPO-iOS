@@ -60,20 +60,47 @@ final class TrialMotionTests: XCTestCase {
         let attachment = app.buttons["group.history.attachment"].firstMatch
         XCTAssertTrue(attachment.availableInTour(within:8))
         let field = app.textFields["搜索消息或文件名"]
+        press(attachment)
+        verifyGroupPreview(app, route:"未输入")
+        XCTAssertTrue(history.availableInTour(within:8))
+        XCTAssertTrue(attachment.availableInTour(within:8))
+        XCTAssertTrue(files.isSelected)
         press(field)
         field.typeText("pdf")
         let empty = app.descendants(matching:.any).matching(NSPredicate(
             format:"label CONTAINS %@", "没有匹配的群消息")).firstMatch
         XCTAssertTrue(empty.availableInTour(within:8))
         XCTAssertFalse(attachment.exists)
-        press(app.buttons["清空搜索"])
-        press(field)
-        // Use the search key before leaving the editor. The results are
-        // live, but the keyboard transition must be over when we push a file.
-        field.typeText("md\n")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:8))
-        XCTAssertEqual(field.value as? String, "md")
-        press(attachment)
+        // Both routes must work with a single back tap. The second trip is
+        // a new search, not a retry of the first return gesture.
+        for submit in [false, true] {
+            press(app.buttons["清空搜索"])
+            press(field)
+            field.typeText(submit ? "md\n" : "md")
+            if submit {
+                XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:8))
+            } else {
+                XCTAssertTrue(app.keyboards.firstMatch.availableInTour(within:8))
+            }
+            XCTAssertEqual(field.value as? String, "md")
+            press(attachment)
+            verifyGroupPreview(app, route:submit ? "搜索键" : "键盘可见")
+            XCTAssertTrue(history.availableInTour(within:8))
+            XCTAssertTrue(field.availableInTour(within:8))
+            XCTAssertEqual(field.value as? String, "md")
+            XCTAssertTrue(files.isSelected)
+            // Returning revalidates the authorized result set, including
+            // the normal 320 ms debounce for a nonempty query.
+            XCTAssertTrue(attachment.availableInTour(within:8))
+            let ready = XCTNSPredicateExpectation(predicate:NSPredicate(format:"hittable == true"), object:attachment)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:6), .completed)
+        }
+        press(history.buttons.firstMatch)
+        XCTAssertTrue(history.waitForNonExistence(timeout:8))
+    }
+
+    @MainActor
+    private func verifyGroupPreview(_ app: XCUIApplication, route: String) {
         let preview = app.navigationBars["周六摄影路线.md"]
         XCTAssertTrue(preview.availableInTour(within:8))
         // The following words are present only in the downloaded file body.
@@ -82,17 +109,21 @@ final class TrialMotionTests: XCTestCase {
         XCTAssertTrue(body.availableInTour(within:8))
         XCTAssertTrue(body.frame.intersects(app.frame))
         Thread.sleep(forTimeInterval:0.8)
-        press(preview.buttons.firstMatch)
+        let back = preview.buttons.firstMatch
+        let keyboard = app.keyboards.firstMatch
+        let before = keyboard.exists
+        let target = back.frame
+        press(back)
         guard preview.waitForNonExistence(timeout:8) else {
-            XCTFail("文件返回后仍有预览栏。聊天记录 \(history.exists)，搜索框 \(field.exists)，键盘 \(app.keyboards.firstMatch.exists)，正文 \(body.exists)")
+            let history = app.navigationBars["聊天记录"]
+            let field = app.textFields["搜索消息或文件名"]
+            let visible = history.exists && history.isHittable
+            let active = field.exists && field.isHittable
+            let hittable = back.exists && back.isHittable
+            XCTFail("\(route)返回。历史 \(visible)，输入 \(active)，键盘 \(before)→\(keyboard.exists)，正文 \(body.exists)，返回 \(hittable) \(target)")
             return
         }
-        XCTAssertTrue(history.availableInTour(within:8))
-        XCTAssertTrue(field.availableInTour(within:8))
-        XCTAssertEqual(field.value as? String, "md")
-        XCTAssertTrue(files.isSelected && attachment.isHittable)
-        press(history.buttons.firstMatch)
-        XCTAssertTrue(history.waitForNonExistence(timeout:8))
+        XCTAssertFalse(body.exists)
     }
 
     @MainActor
