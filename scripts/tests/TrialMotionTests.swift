@@ -225,6 +225,16 @@ final class TrialMotionTests: XCTestCase {
         press(app.navigationBars["课程详情"].buttons["关闭"])
         press(app.navigationBars["课程表"].buttons.firstMatch)
         showPublish(app)
+        press(app.buttons["explore.letters"])
+        let wall = app.navigationBars["表白墙"]
+        XCTAssertTrue(wall.availableInTour(within:8))
+        let letter = app.descendants(matching:.any)
+            .matching(NSPredicate(format:"label CONTAINS %@", "致艺术楼门口的蓝伞同学")).firstMatch
+        XCTAssertTrue(letter.availableInTour(within:8))
+        XCTAssertTrue(letter.frame.intersects(app.frame))
+        XCTAssertFalse(wall.buttons["审核"].exists)
+        press(wall.buttons.firstMatch)
+        XCTAssertTrue(wall.waitForNonExistence(timeout:8))
         press(app.buttons["explore.service_market"])
         showFilters(app)
         press(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@", "market.listing.")).firstMatch)
@@ -237,6 +247,10 @@ final class TrialMotionTests: XCTestCase {
         XCTAssertTrue(circle.availableInTour(within:10))
         press(app.navigationBars["兴趣圈"].buttons.firstMatch)
         press(app.tabBars.buttons["消息"])
+        press(app.buttons["只看未读"])
+        press(app.buttons["inbox.category.通知"])
+        press(app.buttons["inbox.category.会话"])
+        press(app.buttons["查看全部会话"])
         press(app.buttons["inbox.direct.881"])
         let book = app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@", "高数上下册")).firstMatch
         XCTAssertTrue(book.availableInTour(within:10))
