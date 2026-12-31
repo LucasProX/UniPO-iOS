@@ -121,7 +121,9 @@ struct ChannelSpace: View {
             default: break
             }
         }
-        .navigationDestination(item: $openThread) { ChannelThread(group: id, id: $0) }
+        .navigationDestination(item: $openThread) { topicID in
+            ChannelThread(group: id, id: topicID, fromCircle: true)
+        }
         .navigationDestination(item: $management) { page in
             if valid, let group, group.id == id, group.joined,
                (page == .sections ? group.manages : group.mine) {

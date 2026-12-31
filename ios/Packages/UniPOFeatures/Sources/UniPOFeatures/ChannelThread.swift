@@ -5,6 +5,7 @@ import UniPOUI
 struct ChannelThread: View {
     let group: Int64
     let id: Int64
+    var fromCircle = false
     @Environment(AuthStore.self) private var auth
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -54,7 +55,8 @@ struct ChannelThread: View {
             else { UniBusy() }
         }
         .background(UniColor.surface).tint(UniColor.link)
-        .navigationTitle(circle?.name ?? "话题详情").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("话题详情").navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         .campusVisit(.discussion(group, id), loaded: canRecord)
         .task(id: canRecord) {
             guard canRecord else { return }
@@ -100,19 +102,37 @@ struct ChannelThread: View {
         verifiedFor = nil
     }
 
+    // When the circle already owns this detail, reusing the previous page
+    // also restores its room filter and scroll position. Home has no such page.
+    @ViewBuilder private func origin(_ circle: CampusCircle) -> some View {
+        if fromCircle {
+            Button { dismiss() } label: { originLabel(circle) }
+                .buttonStyle(TactileButton())
+                .accessibilityLabel("返回 \(circle.name)")
+                .accessibilityIdentifier("circle.thread.origin.\(group)")
+        } else {
+            NavigationLink { ChannelSpace(id: group) } label: { originLabel(circle) }
+                .buttonStyle(TactileButton())
+                .accessibilityLabel("进入 \(circle.name)")
+        }
+    }
+
+    private func originLabel(_ circle: CampusCircle) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: "circle.grid.2x2").font(.footnote.weight(.medium))
+            Text(circle.name).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+            Image(systemName: fromCircle ? "arrow.uturn.backward" : "chevron.forward").font(.caption)
+        }
+        .foregroundStyle(UniColor.link)
+        .padding(.horizontal, 17).frame(minHeight: 44).contentShape(Rectangle())
+    }
+
     private func discussion(_ circle: CampusCircle, _ item: ChannelTopic, reader: ScrollViewProxy) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ChannelTopicRow(topic: item, group: circle, compact: false, open: { target = nil; compose = true },
                                 update: { topic = $0 }, deleted: { dismiss() })
-                NavigationLink {
-                    ChannelSpace(id: group)
-                } label: {
-                    HStack {
-                        Text("进入 \(circle.name)").font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
-                        Image(systemName: "chevron.right").font(.caption)
-                    }.foregroundStyle(UniColor.link).padding(.horizontal,17).frame(minHeight:44)
-                }.buttonStyle(TactileButton())
+                origin(circle)
                 Divider()
                 Text("\(item.replies) 条回复").font(.headline).padding(.horizontal, 17).padding(.vertical, 10)
                 ForEach(replies.rows) { reply in

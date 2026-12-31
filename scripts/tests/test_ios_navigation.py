@@ -330,6 +330,13 @@ class PagePresentationTests(unittest.TestCase):
                        "trial-61-publish-dark", "trial-64-pin", "trial-65-write-post", "trial-66-write-letter",
                        "trial-67-write-sale", "market.editor.gift", "compose.editor.submit", "放弃本次修改"):
             self.assertIn(detail, test)
+        self.assertIn('back(app, "话题详情", returningTo: topics)', test)
+        self.assertIn('app.buttons["circle.thread.origin.812"]', test)
+        self.assertIn("tap(origin)", test)
+        self.assertIn('fromCircle: true', (FEATURES / "ChannelSpace.swift").read_text(encoding="utf-8-sig"))
+        thread = (FEATURES / "ChannelThread.swift").read_text(encoding="utf-8-sig")
+        self.assertIn('.navigationTitle("话题详情")', thread)
+        self.assertRegex(thread, r"if fromCircle \{\s*Button \{ dismiss\(\) \}")
         for action in ('tap(app.buttons["通过"])', 'tap(app.buttons["领取"])', 'tap(app.buttons["确认预约"])'):
             self.assertNotIn(action, test)
 

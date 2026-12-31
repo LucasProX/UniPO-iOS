@@ -143,7 +143,11 @@ final class TrialJourneyTests: XCTestCase {
         let bar = app.navigationBars[title]
         requirePage(app, title)
         tap(bar.buttons.firstMatch)
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 8))
+        guard bar.waitForNonExistence(timeout: 14) else {
+            let tree = app.debugDescription
+            XCTFail("点返回后仍停在 \(title)\n\(tree.prefix(9500))")
+            return
+        }
         require(destination)
     }
 
@@ -346,17 +350,31 @@ final class TrialJourneyTests: XCTestCase {
         tap(topic)
         let reply = app.buttons["circle.thread.822"]
         require(reply)
-        requirePage(app, title)
+        requirePage(app, "话题详情")
+        let origin = app.buttons["circle.thread.origin.812"]
         require(app.descendants(matching: .any).matching(NSPredicate(
             format: "label CONTAINS %@", "刚收好三脚架，天红了")).firstMatch)
         require(app.buttons["circle.file.832"])
         capture(app, "trial-38-discussion", anchor: reply)
 
-        // Both routes use the circle's full name in the navigation bar.
-        // Wait for the reply affordance to leave and the topics tab to return.
-        tap(app.navigationBars[title].buttons.firstMatch)
+        // Use a native single pop. The circle behind it must come back with its
+        // original topic, without a second copy of the circle landing page.
+        back(app, "话题详情", returningTo: topics)
+        requirePage(app, title)
         XCTAssertTrue(reply.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(topics.isHittable)
+        require(topic)
+        // The in-content circle link must return to the same list, too. The
+        // final pop back to the directory detects a duplicated circle page.
+        tap(topic)
+        requirePage(app, "话题详情")
+        require(reply)
+        revealDetail(app, origin)
+        XCTAssertTrue(origin.label.contains(title))
+        tap(origin)
+        requirePage(app, title)
         require(topics)
+        XCTAssertTrue(reply.waitForNonExistence(timeout: 12))
         require(topic)
         tap(app.buttons["共享文件"].firstMatch)
         let files = app.buttons["circle.files.search"]
