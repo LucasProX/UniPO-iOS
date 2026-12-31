@@ -97,7 +97,8 @@ struct ChatEntry<Actions: View>: View {
                     }
                 }.frame(width:44,height:44)
             }.accessibilityLabel(menuTitle).foregroundStyle(UniColor.secondary)
-            TextField(file == nil ? "发消息…" : "添加说明（选填）",text:$text,axis:.vertical)
+            let hint = file == nil ? "发消息…" : "添加说明（选填）"
+            TextField(hint, text: $text, prompt: Text(hint).foregroundColor(UniColor.tertiary), axis: .vertical)
                 .lineLimit(1...maxInputLines).focused(focus).font(.body).foregroundStyle(UniColor.ink)
                 .padding(.vertical,10).padding(.horizontal,14).frame(minHeight:44)
                 .background(UniColor.paper,in:RoundedRectangle(cornerRadius:19,style:.continuous))
@@ -120,7 +121,8 @@ struct ChatEntry<Actions: View>: View {
                     .background(ready ? UniColor.actionFill : UniColor.paper,in:RoundedRectangle(cornerRadius:17,style:.continuous))
                     .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
                 }
-                .buttonStyle(TactileButton(scale:0.97)).disabled(!ready).accessibilityLabel("发送")
+                .buttonStyle(TactileButton(scale: 0.97, preserveBusyLabel: true))
+                .disabled(!ready).accessibilityLabel("发送")
                 .animation(reduced ? nil : UniMotion.feedback,value:ready)
             }
         }

@@ -132,22 +132,28 @@ struct ProfileView: View {
     }
 
     private var profileBody: some View {
-        ScrollView {
-            if let profile = auth.profile {
-                VStack(spacing: 0) {
-                    hero(profile)
-                    profileActions(profile)
+        GeometryReader { viewport in
+            let top = viewport.safeAreaInsets.top
+            ScrollView {
+                if let profile = auth.profile {
+                    VStack(spacing: 0) {
+                        hero(profile, topInset: top)
+                        profileActions(profile)
+                    }
+                    .padding(.bottom, 28)
                 }
-                .padding(.bottom, 28)
-            } else {
-                // 未登录不渲染任何「我的」内容；入口在 RootView 已被拦到登录页。
-                EmptyView()
             }
-        }
-        .scrollIndicators(.hidden)
-        .background(alignment: .top) {
-            Color.clear.frame(height: 1)
-                .background(UniColor.surface, ignoresSafeAreaEdges: .top)
+            .scrollIndicators(.hidden)
+            .overlay(alignment: .top) {
+                if top > 0 {
+                    ProfileStatusShade(height: top)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            // The photograph can extend under the clock. Keep controls within
+            // the measured safe area and leave the system tab bar inset alone.
+            .ignoresSafeArea(.container, edges: .top)
         }
         .background(UniColor.paper.ignoresSafeArea())
         .refreshable { await loadAccess(); await load() }
@@ -196,14 +202,14 @@ struct ProfileView: View {
 
     private var stacked: Bool { dynamicTypeSize >= .xxLarge }
 
-    private func hero(_ profile: UserProfile) -> some View {
+    private func hero(_ profile: UserProfile, topInset: CGFloat) -> some View {
         let portrait = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
                                : AnyLayout(HStackLayout(alignment: .top, spacing: 15))
         return VStack(alignment: .leading, spacing: 0) {
             // Photos keep their real colour. Put text on the solid surface, so
             // the person's chosen image never determines name or badge contrast.
             PersonalCover(url: profile.backgroundUrl)
-                .overlay(alignment: .top) { topBar }
+                .overlay(alignment: .top) { topBar.padding(.top, topInset) }
             VStack(alignment: .leading, spacing: 0) {
                 portrait {
                     avatar(profile).padding(.top, -34)
@@ -276,8 +282,8 @@ struct ProfileView: View {
                     .uniFont(24, weight: .semibold).tracking(-0.4)
                     .foregroundStyle(UniColor.ink).lineLimit(stacked ? nil : 2)
                     .fixedSize(horizontal: false, vertical: true)
-                StudentMarks(uid:profile.publicUid,inlineRole:true)
-                    .studentPlates([profile.publicUid]).id("\(scope)-\(passportTick)")
+                StudentMarks(uid: profile.publicUid, level: true, inlineRole: true)
+                    .layoutPriority(1)
                     .padding(.leading, 5)
                 Button { showEditProfile = true } label: {
                     ServiceGlyph(.pencil, size: 17)
@@ -286,6 +292,9 @@ struct ProfileView: View {
                 .foregroundStyle(UniColor.inkSoft)
                 .accessibilityLabel("编辑资料").accessibilityIdentifier("profile.edit")
             }
+            // Marks start empty. Attach their task to the persistent name row.
+            .studentPlates([profile.publicUid])
+            .id("\(scope)-\(passportTick)")
             HStack(spacing: 0) {
                 Text("UID \(profile.publicUid)")
                     .uniFont(12, weight: .medium, design: .monospaced)
@@ -616,6 +625,26 @@ struct ProfileView: View {
 
 }
 
+// Keep the system clock legible over any cover and over scrolled content.
+private struct ProfileStatusShade: View {
+    let height: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if opaque || contrast == .increased {
+            UniColor.surface.frame(height: height)
+        } else {
+            LinearGradient(stops: [
+                .init(color: UniColor.surface.opacity(0.80), location: 0),
+                .init(color: UniColor.surface.opacity(0.68), location: 0.65),
+                .init(color: UniColor.surface.opacity(0), location: 1)
+            ], startPoint: .top, endPoint: .bottom)
+            .frame(height: height + 8)
+        }
+    }
+}
+
 // The backdrop stays at the top instead of stretching when a bio or an accessibility
 // font adds lines. ProfileBackdrop keeps the same crop and reduced-motion handling as
 // the public profile, including the campus fallback for inaccessible photos.
@@ -624,7 +653,7 @@ private struct PersonalCover: View {
 
     var body: some View {
         Color.clear
-            .aspectRatio(2.5, contentMode: .fit)
+            .aspectRatio(BannerFrame.Format.profile.aspect, contentMode: .fit)
             .frame(maxWidth: .infinity, minHeight: 138, maxHeight: 220)
             .overlay { ProfileBackdrop(url: url, preview: true) }
             .allowsHitTesting(false)

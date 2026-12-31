@@ -189,7 +189,7 @@ struct PublicProfileView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(user.nickname).uniFont(27, weight: .bold).foregroundStyle(UniColor.ink)
                     if !value.isBlockedEitherWay {
-                        StudentMarks(uid:user.publicUid,level:true,expanded:true).studentPlates([user.publicUid])
+                        StudentMarks(uid: user.publicUid, level: true, expanded: true)
                     }
                     if let title, !value.isBlockedEitherWay { BadgeTitleChip(badge: title) }
                     Text("UID \(user.publicUid)")
@@ -200,6 +200,7 @@ struct PublicProfileView: View {
                     let schoolInfo = [clean(user.college), clean(user.major)].compactMap { $0 }.joined(separator: " · ")
                     if !schoolInfo.isEmpty { Text(schoolInfo).uniFont(11, weight: .semibold).foregroundStyle(UniColor.secondary) }
                 }
+                .studentPlates(value.isBlockedEitherWay ? [] : [user.publicUid])
                 if !stacked { Spacer(minLength: 0) }
             }
             if !value.isBlockedEitherWay {

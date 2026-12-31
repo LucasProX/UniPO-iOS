@@ -216,6 +216,8 @@ class PagePresentationTests(unittest.TestCase):
                              ("ChannelTopicRow", "StudentMarks(uid:person.uid,level:true)"),
                              ("RoomTranscript", "StudentMarks(uid:author.uid,direct:card,level:true)"),
                              ("RoomPeople", "StudentMarks(uid:member.uid,direct:card,level:true)"),
+                             ("ProfileView", "StudentMarks(uid:profile.publicUid,level:true,inlineRole:true)"),
+                             ("PublicProfileView", ".studentPlates(value.isBlockedEitherWay?[]:[user.publicUid])"),
                              ("UserProfileLink", "ifStudentPlate.visibleUID(uid)")):
             code = (FEATURES / f"{name}.swift").read_text(encoding="utf-8-sig")
             self.assertIn(needle, re.sub(r"\s+", "", code), name)
@@ -327,6 +329,9 @@ class PagePresentationTests(unittest.TestCase):
         for detail in ("group.info.members", "group.info.files", "chat.file.preview", "circle.file.832",
                        "market.saved.801", "course.editor.name", "activity.roster.summary", "passport.level",
                        "collection.post.108", "history.item.闲置", "bulletin.detail.title", "grades.summary",
+                       'shuttle.label.contains("今天截止")', 'shuttle.label.contains("明天截止")',
+                       "student.pin.QY101.pin_dawn_tiny", "student.level.QY101", "requireOwnerMarks(app)",
+                       "checkDisplaySwitch(app, control: level)", "rank.waitForNonExistence",
                        "trial-61-publish-dark", "trial-64-pin", "trial-65-write-post", "trial-66-write-letter",
                        "trial-67-write-sale", "market.editor.gift", "compose.editor.submit", "放弃本次修改"):
             self.assertIn(detail, test)

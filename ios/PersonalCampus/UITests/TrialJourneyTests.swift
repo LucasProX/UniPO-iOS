@@ -42,6 +42,41 @@ final class TrialJourneyTests: XCTestCase {
         if inRoom { XCTAssertTrue(mark.label.contains("群主"), file:file, line:line) }
     }
 
+    // The fresh student has a public level and a separately controlled pin.
+    // Scope both probes to what is actually rendered on this page.
+    @MainActor private func requireOwnerMarks(_ surface: XCUIElement) {
+        let elements = surface.descendants(matching: .any)
+        let pin = elements.matching(identifier: "student.pin.QY101.pin_dawn_tiny").firstMatch
+        let rank = elements.matching(identifier: "student.level.QY101").firstMatch
+        require(pin)
+        require(rank)
+        XCTAssertTrue(pin.label.contains("初见签到徽章"))
+        XCTAssertTrue(rank.label.filter { !$0.isWhitespace }.contains("等级3"))
+        XCTAssertTrue(surface.frame.intersects(pin.frame) && surface.frame.intersects(rank.frame))
+    }
+
+    @MainActor private func checkDisplaySwitch(_ app: XCUIApplication, control: XCUIElement) {
+        let preview = app.descendants(matching: .any).matching(identifier: "passport.preview").firstMatch
+        require(preview)
+        requireOwnerMarks(preview)
+        let marks = preview.descendants(matching: .any)
+        let pin = marks.matching(identifier: "student.pin.QY101.pin_dawn_tiny").firstMatch
+        let rank = marks.matching(identifier: "student.level.QY101").firstMatch
+        // A native switch may expose the whole row. Tap the actual control at the trailing edge.
+        func flip() {
+            requireEnabled(control)
+            XCTAssertTrue(control.isHittable)
+            control.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        flip()
+        XCTAssertTrue(rank.waitForNonExistence(timeout: 12), "隐藏等级后，公开名片预览仍显示等级")
+        require(pin)
+        XCTAssertTrue(pin.label.contains("初见签到徽章"))
+        flip()
+        requireOwnerMarks(preview)
+        requireEnabled(control)
+    }
+
     // A cached listing can draw before a fresh viewer has permission to act.
     @MainActor private func requireEnabled(_ element: XCUIElement,
                                            file: StaticString = #filePath, line: UInt = #line) {
@@ -904,6 +939,7 @@ final class TrialJourneyTests: XCTestCase {
         requirePage(app, "展示设置")
         let level = app.descendants(matching: .any).matching(identifier: "passport.level").firstMatch
         capture(app, "trial-52-display", anchor: level)
+        checkDisplaySwitch(app, control: level)
         back(app, "展示设置", returningTo: record)
         let badge = app.buttons["passport.pin.DAWN"]
         revealDetail(app, badge)
@@ -976,6 +1012,7 @@ final class TrialJourneyTests: XCTestCase {
         let invitation = button(app, containing: "任职邀请")
         require(invitation)
         XCTAssertFalse(button(app, containing: "工作台").exists)
+        requireOwnerMarks(app)
         capture(app, "trial-02-profile", anchor: invitation)
         checkPersonalPages(app)
         tap(app.buttons["profile.edit"])
