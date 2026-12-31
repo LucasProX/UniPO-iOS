@@ -27,7 +27,19 @@ PHOTOS = ("trial-01-home.png", "trial-02-profile.png", "trial-03-identities.png"
           "trial-19-explore.png", "trial-20-inbox.png", "trial-21-direct.png", "trial-22-group.png",
           "trial-23-identities-dark.png", "trial-24-letters-dark.png",
           "trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png", "trial-28-options.png",
-          "trial-29-letter-wall.png")
+          "trial-29-letter-wall.png",
+          "trial-30-group-info.png", "trial-31-members.png", "trial-32-files.png",
+          "trial-33-file-preview.png", "trial-34-group-notice.png", "trial-35-inbox-search.png",
+          "trial-36-direct-search.png", "trial-37-circle.png", "trial-38-discussion.png",
+          "trial-39-resources.png", "trial-40-resource-preview.png", "trial-41-letter.png",
+          "trial-42-seller.png", "trial-43-meeting.png", "trial-44-favorites.png",
+          "trial-45-course-edit.png", "trial-46-course-day.png", "trial-47-roster.png",
+          "trial-48-team.png", "trial-49-settings.png", "trial-50-subscriptions.png",
+          "trial-51-passport.png", "trial-52-display.png", "trial-53-collection.png",
+          "trial-54-history.png", "trial-55-notices.png", "trial-56-notice-detail.png",
+          "trial-57-growth.png", "trial-58-grades.png", "trial-59-tools-privacy.png",
+          "trial-60-publish-help.png", "trial-61-publish-dark.png", "trial-62-settings-dark.png",
+          "trial-63-study-route.png", "trial-64-pin.png")
 
 
 def confirmed_journey(lines: list[str]) -> str:
@@ -121,7 +133,7 @@ def progress(lines):
     return "prepare"
 
 
-def run_journey(command, project, log, *, timeout=26 * 60):
+def run_journey(command, project, log, *, timeout=39 * 60):
     start = time.monotonic()
     with log.open("xb") as stream, subprocess.Popen(
             command, cwd=project, stdout=stream, stderr=subprocess.STDOUT) as child:

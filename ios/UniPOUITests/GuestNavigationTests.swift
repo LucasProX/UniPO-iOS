@@ -227,6 +227,18 @@ final class GuestNavigationTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(button.frame.height, 44, item)
             XCTAssertEqual(button.isSelected, item == "探索", item)
         }
+        for gated in ["发布", "消息", "我的"] {
+            let destination = app.tabBars.buttons[gated]
+            tap(destination)
+            let cancel = app.buttons["login.back"]
+            XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+            tap(cancel)
+            XCTAssertTrue(cancel.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["explore.service_growth"].waitForExistence(timeout: 6))
+            XCTAssertTrue(app.tabBars.buttons["探索"].isSelected)
+            XCTAssertFalse(destination.isSelected)
+            XCTAssertFalse(app.buttons["取消发布"].exists)
+        }
         tap(app.buttons["explore.service_growth"])
         tap(app.buttons["study.guides"])
         let library = app.navigationBars["成长指南"]

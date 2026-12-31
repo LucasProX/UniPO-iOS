@@ -66,7 +66,7 @@ public struct UniSelectionField<Value: Hashable>: View {
             if compact {
                 HStack(spacing: 6) {
                     selectedText
-                    Image(systemName: inline && expanded ? "chevron.up" : "chevron.down").uniFont(11, weight: .medium)
+                    Image(systemName: inline ? (expanded ? "chevron.up" : "chevron.down") : "chevron.forward").uniFont(11, weight: .medium)
                         .foregroundStyle(UniColor.secondary).accessibilityHidden(true)
                 }
                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
@@ -116,7 +116,8 @@ private struct UniOptionsPage<Value: Hashable>: View {
         VStack(spacing: 0) {
             if searchable {
                 UniSearchField(text: $query, prompt: "搜索" + title)
-                    .padding(.horizontal, 16).padding(.vertical, 4)
+                    .padding(.horizontal, 16).padding(.vertical, 7)
+                    .background(UniColor.surface)
             }
             if rows.isEmpty {
                 Text(choices.isEmpty ? "暂无可选内容" : "没有匹配项，换个关键词试试")
@@ -125,12 +126,14 @@ private struct UniOptionsPage<Value: Hashable>: View {
             } else {
                 ScrollViewReader { reader in
                     ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
+                        LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(rows, id: \.self) { index in
                                 option(choices[index]).id(index)
                             }
                         }
-                        .padding(.horizontal, 19).padding(.vertical, 6)
+                        .padding(6).uniGroupedSurface()
+                        .padding(.horizontal, 14).padding(.vertical, 12)
+                        .frame(maxWidth: 660).frame(maxWidth: .infinity)
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .onAppear {
@@ -144,13 +147,14 @@ private struct UniOptionsPage<Value: Hashable>: View {
                 }
             }
         }
-        .background(UniColor.surface)
+        .background(UniColor.paper)
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private func option(_ item: (Value, String)) -> some View {
         let active = item.0 == selection
-        return UniOptionLine(label: item.1, active: active) {
+        return UniOptionLine(label: item.1, active: active, inset: true) {
             guard enabled, isEnabled(item.0), choices.contains(where: { $0.0 == item.0 }) else { return }
             if !active { selection = item.0 }
             dismiss()
@@ -161,6 +165,7 @@ private struct UniOptionsPage<Value: Hashable>: View {
 private struct UniOptionLine: View {
     let label: String
     let active: Bool
+    var inset = false
     let onChoose: () -> Void
     var body: some View {
         Button(action: onChoose) {
@@ -170,12 +175,18 @@ private struct UniOptionLine: View {
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if active {
-                    Image(systemName: "checkmark").uniFont(16, weight: .semibold)
+                    Image(systemName: inset ? "checkmark.circle.fill" : "checkmark").uniFont(inset ? 20 : 16, weight: .semibold)
                         .foregroundStyle(UniColor.link).accessibilityHidden(true)
                 }
             }
-            .padding(.vertical, 12).frame(minHeight: 54).contentShape(Rectangle())
-            .overlay(alignment: .bottom) { Rectangle().fill(UniColor.mist).frame(height: 0.6) }
+            .padding(.horizontal, inset ? 12 : 0)
+            .padding(.vertical, 12).frame(minHeight: 52)
+            .background(inset && active ? UniColor.link.opacity(0.08) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .contentShape(Rectangle())
+            .overlay(alignment: .bottom) {
+                if !inset { UniInsetRule() }
+            }
         }
         .buttonStyle(TactileButton(scale: 0.99))
         .accessibilityAddTraits(active ? .isSelected : [])

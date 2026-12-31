@@ -221,6 +221,7 @@ struct PassportEntry: View {
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.foregroundStyle(UniColor.ink).contentShape(Rectangle())
                 }.buttonStyle(TactileButton(scale:0.98))
+                .accessibilityIdentifier("profile.passport")
                 VStack(spacing:1) {
                     Button {
                         if done || passport==nil { open(0) } else { Task { await check() } }

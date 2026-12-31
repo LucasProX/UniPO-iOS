@@ -180,6 +180,10 @@ class PagePresentationTests(unittest.TestCase):
         for asset in ["publish_letter", "publish_po", *(t[1] for t in tiles)]:
             self.assertTrue((IOS / "UniPO/Resources/Assets.xcassets" / (asset + ".imageset") / (asset + ".png")).is_file())
         self.assertIn("organizer?.canPublish == true",publish)
+        self.assertIn(".task(id: watch)",publish)
+        self.assertIn("TeamViewer(auth)",publish)
+        self.assertGreaterEqual(publish.count("verified == watch"), 2)
+        self.assertIn("nextTeamExpiry",publish)
         self.assertIn("accessibilityReduceMotion",publish)
         self.assertNotIn("letter_dusk",publish)
 
@@ -287,8 +291,8 @@ class PagePresentationTests(unittest.TestCase):
         self.assertLess(extra.index('choose(app,id:11,'), extra.index("checkMoments(app,school:school)"))
         self.assertLess(extra.index('"light"'), extra.index("checkMoments(app,school:school)"))
         catalogue = capture_names()
-        self.assertEqual(len(catalogue), 29)
-        self.assertEqual(catalogue[24:], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png",
+        self.assertEqual(len(catalogue), 64)
+        self.assertEqual(catalogue[24:29], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png",
                                          "trial-28-options.png", "trial-29-letter-wall.png"))
         wall = contents.split("tap(mailbox)", 1)[1].split('back(app, "表白墙"', 1)[0]
         for expected in ['requirePage(app, "表白墙")', "致艺术楼门口的蓝伞同学", 'app.buttons["写一封信"]',
@@ -302,6 +306,18 @@ class PagePresentationTests(unittest.TestCase):
         dismissed = contents.split("tap(cancel)", 1)[1]
         self.assertIn("explore.isSelected", dismissed)
         self.assertIn("XCTAssertFalse(publish.isSelected)", dismissed)
+
+    def test_deeper_journey_shows_content_and_preserves_source_identity(self):
+        test = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,65)])
+        self.assertEqual(test.count("app.screenshot()"), 1)
+        for detail in ("group.info.members", "group.info.files", "chat.file.preview", "circle.file.832",
+                       "market.saved.801", "course.editor.name", "activity.roster.summary", "passport.level",
+                       "collection.post.108", "history.item.闲置", "bulletin.detail.title", "grades.summary",
+                       "trial-61-publish-dark", "trial-64-pin"):
+            self.assertIn(detail, test)
+        for action in ('tap(app.buttons["通过"])', 'tap(app.buttons["领取"])', 'tap(app.buttons["确认预约"])'):
+            self.assertNotIn(action, test)
 
     def test_attachment_name_parser_handles_every_scene(self):
         # Fail before starting a paid simulator if an Xcode attachment suffix

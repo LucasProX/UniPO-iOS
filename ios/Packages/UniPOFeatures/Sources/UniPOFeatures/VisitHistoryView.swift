@@ -69,7 +69,9 @@ struct VisitHistoryView: View {
 
     var body:some View {
         VStack(spacing:0) {
-            UniChoiceBar("内容类型",selection:$scope, values: VisitScope.allCases) { $0.rawValue }.padding(.horizontal,16).padding(.vertical,10)
+            UniChoiceBar("内容类型",selection:$scope, values: VisitScope.allCases) { $0.rawValue }
+                .padding(.horizontal, 16).padding(.vertical, 5)
+            UniInsetRule()
             if current {
                 if box.paused {
                     HStack {
@@ -192,6 +194,9 @@ struct VisitHistoryView: View {
                     ForEach(day.items) { entry in
                         visit(entry)
                             .id(entry.url)
+                            .listRowInsets(EdgeInsets(top: 7, leading: 18, bottom: 7, trailing: 18))
+                            .listRowSeparatorTint(UniColor.mist)
+                            .listRowBackground(UniColor.surface)
                             .onAppear { visible.insert(entry.url) }
                             .onDisappear { visible.remove(entry.url) }
                             .swipeActions(edge:.trailing,allowsFullSwipe:false) {
@@ -202,7 +207,12 @@ struct VisitHistoryView: View {
                             }
                     }
                 } header: {
-                    Text(day.title).font(.headline).foregroundStyle(UniColor.ink).textCase(nil).padding(.vertical,5)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(day.title).uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
+                        Text("\(day.items.count) 条").uniFont(12).monospacedDigit()
+                            .foregroundStyle(UniColor.tertiary)
+                    }
+                    .textCase(nil).padding(.vertical, 6).accessibilityAddTraits(.isHeader)
                 }
             }
             if failure != nil {
@@ -218,7 +228,7 @@ struct VisitHistoryView: View {
                     .font(.footnote).foregroundStyle(.secondary).padding(.vertical,12).listRowSeparator(.hidden)
             }
         }
-        .listStyle(.plain).id(scope)
+        .listStyle(.plain).scrollContentBackground(.hidden).background(UniColor.surface).id(scope)
         .refreshable { await reload() }
         .task(id:count) { if !loading { await loadNext() } }
     }
@@ -233,6 +243,7 @@ struct VisitHistoryView: View {
                 summary(item,card)
             }
             .buttonStyle(TactileButton(scale:0.99))
+            .accessibilityIdentifier("history.item." + item.scope.rawValue)
             .accessibilityAction(named:"删除记录") { change(.forget(item.url)) }
         } else {
             HStack(spacing:6) {
@@ -253,28 +264,48 @@ struct VisitHistoryView: View {
         let name=checked.contains(item.url) ? "内容暂不可见" : (failure == nil ? "正在读取…":"暂时无法读取")
         let time=Self.calendar.dateComponents([.hour,.minute],from:item.at)
         let clock=String(format:"%02d:%02d",time.hour ?? 0,time.minute ?? 0)
-        return HStack(spacing:12) {
-            VStack(alignment:.leading,spacing:7) {
-                Text(card?.title ?? name)
-                    .font(.body.weight(card == nil ? .regular:.medium))
+        let compact = !fontSize.isAccessibilitySize
+        return HStack(spacing: 13) {
+            if compact {
+                if let url = card?.coverUrl, MediaURL.localID(url) != nil {
+                    CampusPrivateThumbnail(path: url) { UniColor.mist }
+                        .frame(width: 58, height: 58).clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                } else {
+                    ServiceGlyph(symbol(item.scope), size: 24, ink: UniColor.link)
+                        .frame(width: 58, height: 58)
+                        .background(UniColor.link.opacity(0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .accessibilityHidden(true)
+                }
+            }
+            VStack(alignment: .leading, spacing: 7) {
+                Text(card?.title ?? name).uniFont(15, weight: card == nil ? .regular : .medium)
                     .foregroundStyle(card == nil ? UniColor.tertiary : UniColor.ink)
-                    .multilineTextAlignment(.leading).lineLimit(fontSize.isAccessibilitySize ? 4:2)
-                HStack(spacing:8) {
-                    Text(item.scope.rawValue).foregroundStyle(.secondary)
-                    if let price=card?.priceCents {
-                        Text(price==0 ? "免费送":CampusAttachment.price(price)).foregroundStyle(UniColor.danger)
-                    } else if let detail=card?.detail, detail != "原 PO" && !detail.isEmpty {
-                        Text(detail).foregroundStyle(.secondary).lineLimit(1)
+                    .lineLimit(compact ? 2 : 4).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 7) {
+                    Text(item.scope.rawValue).foregroundStyle(UniColor.secondary).layoutPriority(1)
+                    if let price = card?.priceCents {
+                        Text(price == 0 ? "免费送" : CampusAttachment.price(price))
+                            .monospacedDigit().foregroundStyle(UniColor.link)
+                    } else if let detail = card?.detail, detail != "原 PO" && !detail.isEmpty {
+                        Text(detail).foregroundStyle(UniColor.tertiary).lineLimit(compact ? 1 : 3)
                     }
-                    Spacer(minLength:0)
-                    Text(clock).monospacedDigit().foregroundStyle(.secondary)
-                }.font(.caption)
+                    Spacer(minLength: 0)
+                    Text(clock).monospacedDigit().foregroundStyle(UniColor.tertiary).fixedSize()
+                }
+                .uniFont(12)
             }
-            if let url=card?.coverUrl,MediaURL.localID(url) != nil,!fontSize.isAccessibilitySize {
-                CampusPrivateThumbnail(path:url) { UniColor.mist }
-                    .frame(width:62,height:58).clipShape(RoundedRectangle(cornerRadius:10,style:.continuous))
-            }
-        }.padding(.vertical,5).contentShape(Rectangle())
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .multilineTextAlignment(.leading).padding(.vertical, 5).contentShape(Rectangle())
+    }
+
+    private func symbol(_ scope: VisitScope) -> ServiceMark {
+        switch scope {
+        case .post: return .posts
+        case .market: return .market
+        case .topic: return .circles
+        case .all: return .history
+        }
     }
 
     @MainActor private func change(_ action:VisitBook.Change) {

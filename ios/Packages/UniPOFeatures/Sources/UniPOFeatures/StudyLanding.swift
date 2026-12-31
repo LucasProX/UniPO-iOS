@@ -8,98 +8,119 @@ struct StudyLanding: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
-            NavigationLink {
-                if book.workspace == nil { StudyLibraryView(book: book) }
-                else { PathwayHubView() }
-            } label: {
-                HStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text(auth.isAuthenticated ? (book.workspace?.term.map(studyTerm) ?? "成长地图") : "大学四年怎么过？")
-                            .font(.title2.weight(.semibold)).foregroundStyle(UniColor.ink)
-                        Text(auth.isAuthenticated ? (book.profile?.major ?? "看看大学可以做什么") : "选课、考证、实习，从哪开始？")
-                            .font(.subheadline).foregroundStyle(UniColor.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 4) {
-                            Text("四年指南")
-                            Image(systemName: "arrow.up.right").font(.caption)
-                        }
-                        .font(.footnote.weight(.semibold)).foregroundStyle(UniColor.link)
-                        .padding(.top, 4)
-                    }
-                    Spacer(minLength: 0)
-                    if size < .xxLarge { ServiceGlyph(.growth, size: 32) }
-                }
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .multilineTextAlignment(.leading)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("study.guides")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: size.isAccessibilitySize ? 2 : 4), spacing: 13) {
+        VStack(alignment:.leading,spacing:16) {
+            overview
+            let columns = size >= .accessibility3 ? 1 : size >= .xxLarge ? 2 : 4
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:columns),spacing:12) {
                 door("选路线", .route, .tracks(nil))
                 door("做比较", .compare, .compare("cet4"))
                 door("查指南", .book, .library)
                 door("练习记录", .poll, .journal(nil))
             }
+            .padding(.vertical,8)
+            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:16,style:.continuous))
             if let issue = book.issue {
-                Button { Task { await book.load(auth, reload:true) } } label: {
-                    Label(issue + " 重试", systemImage:"arrow.clockwise").font(.footnote)
-                }
+                Button { Task { await book.load(auth,reload:true) } } label: {
+                    Label(issue + " 重试",systemImage:"arrow.clockwise")
+                        .font(.footnote).frame(minHeight:44)
+                }.buttonStyle(TactileButton())
             }
             if !auth.isAuthenticated, book.owner == nil, let map = book.profile {
-                GuestStudyGuide(book: book, map: map)
+                GuestStudyGuide(book:book,map:map)
             }
             if auth.isAuthenticated, let work = book.workspace, let first = book.tracks().first {
-                VStack(alignment: .leading, spacing: 13) {
-                    NavigationLink {
-                        StudyRouteView(book: book, trackID: first.id)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(work.preferences.focus == first.id ? "我的路线" : "可以试试")
-                                    .font(.caption.bold()).foregroundStyle(UniColor.link)
-                                Text(first.name).font(.headline)
-                            }
-                            Spacer()
-                            Image(systemName:"chevron.right").font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    if let next = work.next(in:first) {
-                        NavigationLink {
-                            StudyPracticeView(book:book, key:next.id)
-                        } label: {
-                            HStack(spacing: 11) {
-                                ServiceGlyph(.target, size: 23)
-                                VStack(alignment:.leading, spacing:4) {
-                                    Text(next.title).font(.subheadline.bold())
-                                    if let date = work.status(next.id)?.scheduled {
-                                        Text(date, format:.dateTime.month().day().hour().minute()).font(.footnote).foregroundStyle(.secondary)
-                                    } else {
-                                        Text("从 \(next.minutes) 分钟开始").font(.footnote).foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer(minLength: 0)
-                                Text(work.status(next.id)?.scheduled == nil ? "找空档" : "查看")
-                                    .font(.footnote.weight(.semibold)).foregroundStyle(UniColor.link)
-                                    .frame(minHeight: 44)
-                            }
-                        }
-                    }
-                    Divider()
-                    NavigationLink {
-                        StudyJournalView(book:book, step:nil)
-                    } label: {
-                        StudyWeekView(work:work)
-                    }
-                }
-                .buttonStyle(.plain)
-                .multilineTextAlignment(.leading)
-                .padding(.vertical, 14)
+                plan(work,first)
             }
         }
         .task(id:auth.authenticationRevision) { await book.load(auth) }
+    }
+
+    private var overview: some View {
+        let compact = size < .xxLarge
+        let layout = compact ? AnyLayout(HStackLayout(spacing:12))
+                             : AnyLayout(VStackLayout(alignment:.leading,spacing:6))
+        return NavigationLink {
+            if book.workspace == nil { StudyLibraryView(book:book) }
+            else { PathwayHubView() }
+        } label: {
+            layout {
+                VStack(alignment:.leading,spacing:6) {
+                    Text(auth.isAuthenticated ? (book.workspace?.term.map(studyTerm) ?? "成长地图") : "大学四年怎么过？")
+                        .font(.title2.weight(.semibold)).foregroundStyle(UniColor.ink)
+                        .fixedSize(horizontal:false,vertical:true)
+                    Text(auth.isAuthenticated ? (book.profile?.major ?? "看看大学可以做什么") : "选课、考证、实习，从哪开始？")
+                        .font(.subheadline).foregroundStyle(UniColor.secondary)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+                if compact { Spacer(minLength:0) }
+                HStack(spacing:4) {
+                    Text("四年指南")
+                    Image(systemName:"chevron.right").font(.caption2).accessibilityHidden(true)
+                }
+                .font(.footnote.weight(.semibold)).foregroundStyle(UniColor.link)
+                .frame(minHeight:44).layoutPriority(1)
+            }
+            .frame(maxWidth:.infinity,alignment:.leading).padding(.top,10)
+            .contentShape(Rectangle()).multilineTextAlignment(.leading)
+        }
+        .buttonStyle(TactileButton(scale:0.985))
+        .accessibilityIdentifier("study.guides")
+    }
+
+    private func plan(_ work:StudyWorkspace,_ first:StudyTrack) -> some View {
+        VStack(alignment:.leading,spacing:13) {
+            NavigationLink { StudyRouteView(book:book,trackID:first.id) } label: {
+                HStack(spacing:12) {
+                    VStack(alignment:.leading,spacing:6) {
+                        Text(work.preferences.focus == first.id ? "我的路线" : "可以试试")
+                            .font(.footnote.weight(.medium)).foregroundStyle(UniColor.secondary)
+                        Text(first.name).font(.headline).foregroundStyle(UniColor.ink)
+                            .fixedSize(horizontal:false,vertical:true)
+                    }
+                    Spacer(minLength:0)
+                    Image(systemName:"chevron.right").font(.footnote).foregroundStyle(UniColor.tertiary)
+                        .accessibilityHidden(true)
+                }.frame(minHeight:44).contentShape(Rectangle())
+            }.accessibilityIdentifier("study.currentRoute")
+            if let next = work.next(in:first) { practice(work,next) }
+            Divider()
+            NavigationLink { StudyJournalView(book:book,step:nil) } label: {
+                StudyWeekView(work:work).contentShape(Rectangle())
+            }.accessibilityIdentifier("study.weekRecord")
+        }
+        .buttonStyle(TactileButton(scale:0.985))
+        .multilineTextAlignment(.leading).padding(.vertical,5)
+    }
+
+    private func practice(_ work:StudyWorkspace,_ next:StudyStep) -> some View {
+        let scheduled = work.status(next.id)?.scheduled
+        let compact = size < .xxLarge
+        let layout = compact ? AnyLayout(HStackLayout(spacing:10))
+                             : AnyLayout(VStackLayout(alignment:.leading,spacing:9))
+        return NavigationLink { StudyPracticeView(book:book,key:next.id) } label: {
+            layout {
+                VStack(alignment:.leading,spacing:6) {
+                    Text(next.title).font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
+                        .fixedSize(horizontal:false,vertical:true)
+                    HStack(alignment:.firstTextBaseline,spacing:6) {
+                        Image(systemName:scheduled == nil ? "clock" : "calendar").accessibilityHidden(true)
+                        if let scheduled {
+                            Text(scheduled,format:.dateTime.month().day().hour().minute())
+                        } else {
+                            Text("从 \(next.minutes) 分钟开始")
+                        }
+                    }.font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                }
+                if compact { Spacer(minLength:0) }
+                Text(scheduled == nil ? "找空档" : "查看")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(UniColor.link)
+                    .padding(.horizontal,12).padding(.vertical,7)
+                    .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+                    .layoutPriority(1)
+            }
+            .frame(maxWidth:.infinity,alignment:.leading).padding(13)
+            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+        }.accessibilityIdentifier("study.nextPractice")
     }
 
     private func door(_ title: String, _ icon: ServiceMark, _ page: StudyPageTarget) -> some View {
@@ -119,11 +140,12 @@ struct StudyLanding: View {
             }
             .tint(UniColor.link)
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing:7) {
                 ServiceGlyph(icon, size: 23)
-                Text(title).font(.footnote.weight(.medium))
+                Text(title).font(.footnote.weight(.medium)).foregroundStyle(UniColor.ink)
+                    .fixedSize(horizontal:false,vertical:true)
             }.frame(maxWidth:.infinity,minHeight:55).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(TactileButton(scale:0.96))
     }
 }
 
@@ -208,31 +230,40 @@ struct StudyWeekView: View {
     @Environment(\.dynamicTypeSize) private var size
     var body: some View {
         let days = work.thisWeek
-        HStack {
-            VStack(alignment:.leading,spacing:5) {
-                Text("本周投入").font(.footnote).foregroundStyle(.secondary)
+        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:12))
+                                      : AnyLayout(HStackLayout(spacing:10))
+        layout {
+            VStack(alignment:.leading,spacing:6) {
+                Text("本周投入").font(.footnote).foregroundStyle(UniColor.secondary)
                 Text("\(days.reduce(0,+)) / \(work.preferences.weeklyMinutes) 分钟")
-                    .font(.headline.monospacedDigit())
-            }
-            Spacer()
+                    .font(.headline.monospacedDigit()).foregroundStyle(UniColor.ink)
+                    .fixedSize(horizontal:false,vertical:true)
+            }.frame(maxWidth:.infinity,alignment:.leading)
             if !size.isAccessibilitySize {
-                ForEach(0..<7, id:\.self) { index in
-                    VStack(spacing: 4) {
-                        Capsule().fill(.quaternary).frame(width:8,height:30)
-                            .overlay(alignment:.bottom) {
-                                if days[index] > 0 {
-                                    let fraction = CGFloat(days[index]) / CGFloat(max(days.max() ?? 0, 30))
-                                    Capsule().fill(UniColor.link).frame(height:max(fraction * 30, 4))
-                                }
-                            }
-                        Text(["一","二","三","四","五","六","日"][index])
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                    .accessibilityElement(children:.ignore)
-                    .accessibilityLabel("星期\(index + 1)，\(days[index]) 分钟")
+                HStack(spacing:8) {
+                    bars(days)
+                    Image(systemName:"chevron.right").font(.caption).foregroundStyle(UniColor.tertiary)
+                        .accessibilityHidden(true)
                 }
             }
-            Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func bars(_ days:[Int]) -> some View {
+        ForEach(0..<min(days.count,7),id:\.self) { index in
+            VStack(spacing:4) {
+                Capsule().fill(UniColor.mist).frame(width:8,height:30)
+                    .overlay(alignment:.bottom) {
+                        if days[index] > 0 {
+                            let fraction = CGFloat(days[index]) / CGFloat(max(days.max() ?? 0,30))
+                            Capsule().fill(UniColor.link).frame(height:max(fraction * 30,4))
+                        }
+                    }
+                Text(["一","二","三","四","五","六","日"][index])
+                    .font(.caption2).foregroundStyle(UniColor.secondary)
+            }
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel("星期\(index + 1)，\(days[index]) 分钟")
         }
     }
 }

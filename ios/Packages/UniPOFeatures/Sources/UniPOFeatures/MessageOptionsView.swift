@@ -44,6 +44,7 @@ struct MessageOptionsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(UniColor.paper)
         .navigationTitle("消息与订阅偏好")
+        .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(changed || saving)
         .interactiveDismissDisabled(changed || saving)

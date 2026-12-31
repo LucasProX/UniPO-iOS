@@ -10,6 +10,7 @@ struct EditProfileView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduce
     private enum Field: Hashable { case nickname, bio }
     @FocusState private var focus: Field?
 
@@ -56,12 +57,20 @@ struct EditProfileView: View {
                         portraitAndName(profile)
                         imageActions(profile)
                         introduction
-                        personalInformation
-                        visibility
-                        campus
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 28)
+                    .padding(.horizontal, 20).padding(.bottom, 18)
+                    .frame(maxWidth: 700)
+                    .frame(maxWidth: .infinity)
+                    .background(UniColor.surface)
+                    VStack(spacing: 14) {
+                        personalInformation
+                            .padding(16).uniGroupedSurface()
+                        visibility
+                            .padding(16).uniGroupedSurface()
+                        campus
+                            .padding(16).uniGroupedSurface()
+                    }
+                    .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 28)
                     .frame(maxWidth: 700)
                 }
                 .frame(maxWidth: .infinity)
@@ -73,7 +82,7 @@ struct EditProfileView: View {
         .background(alignment: .top) {
             Color.clear.frame(height: 1).background(UniColor.surface, ignoresSafeAreaEdges: .top)
         }
-        .background(UniColor.surface.ignoresSafeArea())
+        .background(UniColor.paper.ignoresSafeArea())
         .disabled(isSaving)
     }
 
@@ -186,7 +195,7 @@ struct EditProfileView: View {
                     }
                     .uniFont(13, weight: .semibold).foregroundStyle(UniColor.ink)
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(UniColor.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(UniColor.surface, in: Capsule())
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
@@ -221,7 +230,7 @@ struct EditProfileView: View {
                              limit: ProfileEdit.nicknameLimit, field: .nickname)
                 HStack(spacing: 6) {
                     TextField("昵称", text: $edit.nickname)
-                        .uniFont(21, weight: .bold)
+                        .uniFont(21, weight: .semibold)
                         .textInputAutocapitalization(.never)
                         .focused($focus, equals: .nickname)
                         .submitLabel(.next)
@@ -237,9 +246,9 @@ struct EditProfileView: View {
                 }
                 rule(.nickname)
             }
-            .padding(.top, stacked ? 0 : 37)
+            .padding(.top, stacked ? 0 : 43)
         }
-        .padding(.top, -25)
+        .padding(.top, -31)
     }
 
     @ViewBuilder private func imageActions(_ profile: UserProfile) -> some View {
@@ -266,7 +275,7 @@ struct EditProfileView: View {
                         } message: { Text("保存前可以撤销。") }
                 }
             }
-            .buttonStyle(.borderless).uniFont(13, weight: .medium)
+            .buttonStyle(TactileButton()).uniFont(13, weight: .medium)
             .foregroundStyle(UniColor.link).disabled(readingPhotos)
         }
     }
@@ -278,6 +287,8 @@ struct EditProfileView: View {
             Spacer(minLength: 0)
             Text("\(count)/\(limit)")
                 .uniFont(12).monospacedDigit()
+                .contentTransition(reduce ? .identity : .numericText())
+                .animation(reduce ? nil : UniMotion.feedback, value: count)
                 .foregroundStyle(count > limit ? UniColor.danger : UniColor.tertiary)
                 .accessibilityLabel("已输入 \(count) 字，最多 \(limit) 字")
         }
@@ -286,30 +297,32 @@ struct EditProfileView: View {
     private func rule(_ field: Field? = nil) -> some View {
         let active = field != nil && focus == field
         return Rectangle().fill(active ? UniColor.link : UniColor.mist)
-            .frame(height: active ? 1.5 : 1).accessibilityHidden(true)
+            .frame(height: active ? 1.5 : 0.7)
+            .animation(reduce ? nil : UniMotion.feedback, value: active)
+            .accessibilityHidden(true)
     }
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 9) {
             fieldHeading("个人简介", count: edit.trimmedBio.count, limit: ProfileEdit.bioLimit, field: .bio)
             TextField("一句话介绍自己", text: $edit.bio, axis: .vertical)
-                .uniFont(16).lineSpacing(3).lineLimit(2...6)
+                .uniFont(16).lineSpacing(3).lineLimit(1...6)
                 .focused($focus, equals: .bio)
                 .accessibilityLabel("一句话介绍自己")
                 .accessibilityIdentifier("profile.bio")
             rule(.bio)
         }
-        .padding(.top, 20)
+        .padding(.top, 16)
     }
 
     // MARK: - Basic data and privacy
 
     private var personalInformation: some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 26, alignment: .leading),
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .leading),
                             count: stacked ? 1 : 2)
         return VStack(alignment: .leading, spacing: 0) {
             sectionHeading("个人信息")
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 genderPicker
                 birthPicker
                 choice("星座", selection: $edit.zodiac,
@@ -317,7 +330,7 @@ struct EditProfileView: View {
                 choice("MBTI", selection: $edit.mbti,
                        [("", "不填")] + ProfileEdit.mbtis.map { ($0, $0) })
             }
-            Text("性别和出生年份保存后只能修改，不能清空。你可以选择不展示。")
+            Text("性别和出生年份填好后可修改，无法清空。可在下方关闭展示。")
                 .uniFont(12).foregroundStyle(UniColor.tertiary)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 13)
         }
@@ -343,8 +356,9 @@ struct EditProfileView: View {
             Text(title).uniFont(13, weight: .medium).foregroundStyle(UniColor.secondary)
             UniSelectionField(title, selection: selection, entries, compact: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            rule()
         }
+        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2)
+        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var visibility: some View {
@@ -408,9 +422,9 @@ struct EditProfileView: View {
     }
 
     private func sectionHeading(_ title: String) -> some View {
-        Text(title).uniFont(18, weight: .bold).foregroundStyle(UniColor.ink)
+        Text(title).uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
             .accessibilityAddTraits(.isHeader)
-            .padding(.top, 24).padding(.bottom, 13)
+            .padding(.bottom, 12)
     }
 
     @MainActor private func loadCover(_ choice: PhotosPickerItem) async {

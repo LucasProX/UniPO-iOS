@@ -6,6 +6,7 @@ struct PostDetailView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
 
     /// 作者编辑后就地换成新内容（F13）。
@@ -446,7 +447,7 @@ struct PostDetailView: View {
                 .accessibilityLabel("私信作者")
             }
         }
-        .padding(.top, 6).padding(.bottom, 14)
+        .padding(.top, 6).padding(.bottom, 11)
     }
 
     private var byline: String {
@@ -485,7 +486,7 @@ struct PostDetailView: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: paired ? 0 : UniRadius.tile, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TactileButton(scale: 0.99))
             .accessibilityLabel("查看图片")
         } else {
             let layout = PostMediaGrid.layout(for: min(images.count, PostMediaGrid.maxCells))
@@ -503,13 +504,16 @@ struct PostDetailView: View {
             if post.isLetter {
                 MailHeading(post: post, expanded: true)
             } else if !post.title.isEmpty && !post.content.hasPrefix(post.title) {
-                Text(post.title).uniFont(21, weight: .bold).foregroundStyle(UniColor.ink)
+                Text(verbatim: post.title).uniFont(19, weight: .semibold)
+                    .foregroundStyle(UniColor.ink).lineSpacing(3)
+                    .accessibilityAddTraits(.isHeader)
             }
-            Text(post.content)
-                .uniFont(post.isLetter ? 16 : 15)
-                .foregroundStyle(UniColor.inkSoft)
-                .lineSpacing(post.isLetter ? 8 : 5)
-                .textSelection(.enabled)
+            if !post.content.isEmpty {
+                Text(verbatim: post.content)
+                    .uniFont(16).foregroundStyle(UniColor.inkSoft)
+                    .lineSpacing(post.isLetter ? 8 : 5)
+                    .textSelection(.enabled)
+            }
             AuthorSignature(labels: post.authorLabels, compact: false)
             media
             linkedContent
@@ -598,14 +602,15 @@ struct PostDetailView: View {
     private var commentsSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text("评论").uniFont(17, weight: .bold).foregroundStyle(UniColor.ink)
+                Text("评论").uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
                 Text("\(commentCount)").uniFont(14, weight: .medium, design: .rounded)
                     .monospacedDigit().foregroundStyle(UniColor.tertiary)
+                    .contentTransition(reduceMotion ? .identity : .numericText(value: Double(commentCount)))
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("评论 \(commentCount)")
             .accessibilityAddTraits(.isHeader)
-            .padding(.top, 16).padding(.bottom, 10)
+            .padding(.top, 15).padding(.bottom, 6)
 
             if let commentListProblem {
                 UniErrorState(commentListProblem) { Task { await loadComments() } }
@@ -629,7 +634,8 @@ struct PostDetailView: View {
     // Keep all descendants at one depth. Only the server can supply the name
     // of a referenced comment, including when it belongs to another page.
     @ViewBuilder private func branch(_ root: PostCommentRow) -> some View {
-        let indent: CGFloat = typeSize.isAccessibilitySize ? 8 : 22
+        // A 28 pt avatar centered in its 44 pt target starts under the root text.
+        let indent: CGFloat = typeSize.isAccessibilitySize ? 8 : 36
         let replies = discussion.rows(root.id)
         if discussion.expanded.contains(root.id) {
             ForEach(replies) { reply in
@@ -637,6 +643,12 @@ struct PostDetailView: View {
                     .replyOpening(first: reply.id == replies.first?.id, root: root.id, request: reading.pending)
                     .id(reply.id).contextMenu { commentMenu(reply.comment) }
                     .padding(.leading, indent)
+                    .overlay(alignment: .leading) {
+                        if !typeSize.isAccessibilitySize {
+                            Rectangle().fill(UniColor.mist).frame(width: 1)
+                                .padding(.leading, 17).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
             }
             pageControl(root: root.id, remaining: root.childCount - replies.count)
                 .padding(.leading, indent + 44)
@@ -713,30 +725,64 @@ struct PostDetailView: View {
         let author = row.comment.author
         return HStack(alignment: .top, spacing: 0) {
             UserProfileLink(uid: author.uid, name: author.nickname) {
-                UniAvatar(url: author.avatarUrl, name: author.nickname, size: isReply ? 27 : 34, shape: .circle)
+                UniAvatar(url: author.avatarUrl, name: author.nickname, size: isReply ? 28 : 34, shape: .circle)
                     .frame(width: 44, height: 44, alignment: isReply ? .top : .topLeading)
                     .contentShape(Rectangle())
             }
             .disabled(!StudentPlate.visibleUID(author.uid))
             .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
-                commentByline(row)
-                Text(row.comment.content)
-                    .uniFont(isReply ? 14 : 15).foregroundStyle(UniColor.inkSoft)
-                    .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                acceptance(row, isReply: isReply)
-                commentActions(row, isReply: isReply)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            commentReading(row, isReply: isReply)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.top, isReply ? 4 : 10)
+        .padding(.top, isReply ? 6 : 10)
+        .padding(.bottom, isReply ? 5 : 0)
         .background {
             if glow == row.id {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(UniColor.blue.opacity(0.09)).padding(.horizontal, -6)
             }
         }
+    }
+
+    @ViewBuilder
+    private func commentReading(_ row: PostCommentRow, isReply: Bool) -> some View {
+        let copy = VStack(alignment: .leading, spacing: 4) {
+            commentByline(row)
+            commentBody(row)
+                .uniFont(isReply ? 14 : 15).foregroundStyle(UniColor.inkSoft)
+                .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            acceptance(row, isReply: isReply)
+        }
+        let stacked = VStack(alignment: .leading, spacing: 2) {
+            copy
+            commentActions(row, isReply: isReply)
+        }
+        if isReply, typeSize < .xxLarge, !row.comment.content.contains("\n") {
+            // Only share a line if both the byline and the entire reply fit.
+            // The fallback restores the complete reading width for longer text.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    copy.fixedSize(horizontal: true, vertical: true)
+                    Spacer(minLength: 6)
+                    replyButton(row, compact: true)
+                    commentHeart(row.comment)
+                }
+                stacked
+            }
+        } else {
+            stacked
+        }
+    }
+
+    private func commentBody(_ row: PostCommentRow) -> Text {
+        guard !row.missingParent, let name = row.replyToName, !name.isEmpty else {
+            return Text(verbatim: row.comment.content)
+        }
+        var recipient = AttributedString("回复 @" + name + "：")
+        recipient.swiftUI.foregroundColor = UniColor.secondary
+        recipient.append(AttributedString(row.comment.content))
+        return Text(recipient)
     }
 
     private func commentByline(_ row: PostCommentRow) -> some View {
@@ -746,20 +792,19 @@ struct PostDetailView: View {
         return layout {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 UserProfileLink(uid: author.uid, name: author.nickname) {
-                    Text(author.nickname)
+                    Text(verbatim: author.nickname)
                         .uniFont(13, weight: .semibold).foregroundStyle(UniColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }.disabled(!StudentPlate.visibleUID(author.uid))
                 if StudentPlate.visibleUID(author.uid) && author.uid == post.author.uid {
                     Text("作者").uniFont(11, weight: .semibold).foregroundStyle(UniColor.link)
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .background(UniColor.link.opacity(0.09), in: RoundedRectangle(cornerRadius: 4))
                         .fixedSize(horizontal: true, vertical: false)
                 }
             }
             if row.missingParent {
                 Text("原评论不可见").uniFont(12).foregroundStyle(UniColor.tertiary)
-            } else if let parentName = row.replyToName, !parentName.isEmpty {
-                Text("回复 @" + parentName).uniFont(12, weight: .medium)
-                    .foregroundStyle(UniColor.secondary).fixedSize(horizontal: false, vertical: true)
             }
             let time = RelativeTime.text(from: row.comment.createdAt)
             if !time.isEmpty {
@@ -783,19 +828,24 @@ struct PostDetailView: View {
         }
     }
 
+    private func replyButton(_ row: PostCommentRow, compact: Bool = false) -> some View {
+        Button {
+            guard auth.isAuthenticated else { auth.requireLogin(); return }
+            selectRecipient(row.comment.id)
+        } label: {
+            Text("回复").uniFont(13, weight: .medium).foregroundStyle(UniColor.secondary)
+                .frame(minWidth: 44, minHeight: 44, alignment: compact ? .center : .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(TactileButton()).disabled(isSending)
+        .accessibilityHint("回复 " + row.comment.author.nickname)
+    }
+
     private func commentActions(_ row: PostCommentRow, isReply: Bool) -> some View {
         let canExpand = !isReply && row.childCount > 0
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
-                Button {
-                    guard auth.isAuthenticated else { auth.requireLogin(); return }
-                    selectRecipient(row.comment.id)
-                } label: {
-                    Text("回复").uniFont(13, weight: .medium).foregroundStyle(UniColor.secondary)
-                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(TactileButton()).disabled(isSending)
+                replyButton(row)
                 if canExpand && typeSize < .xxLarge { disclosure(row) }
                 Spacer(minLength: 0)
                 commentHeart(row.comment)
@@ -861,50 +911,62 @@ struct PostDetailView: View {
     @ViewBuilder private var composerStatus: some View {
         if let message = editor.issue { Text(message).font(.caption).foregroundStyle(UniColor.gold) }
         if editor.parent != nil {
-            HStack(spacing: 6) {
-                Text(recipientLabel)
-                    .uniFont(13, weight: .medium)
-                    .foregroundStyle(UniColor.link)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(recipientLabel)
+                        .uniFont(13, weight: .medium)
+                        .foregroundStyle(UniColor.link)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                    if commentLength >= commentLimit - 100 { commentCounter }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if replyTarget == nil && !isLoading {
                     Button("重新核对") {
                         landed = true
                         Task { await loadComments() }
-                    }.font(.footnote).frame(minHeight: 44)
+                    }.font(.footnote).frame(minHeight: 44).buttonStyle(TactileButton())
                 }
                 Button { selectRecipient(nil) } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(UniColor.tertiary)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).disabled(isSending)
+                .buttonStyle(TactileButton()).disabled(isSending)
                 .accessibilityLabel("取消回复")
             }
         } else if composerExpanded {
             HStack(spacing: 6) {
                 Text("参与讨论").uniFont(12, weight: .medium).foregroundStyle(UniColor.secondary)
                 Spacer()
-                Text("\(commentLength)/\(commentLimit)")
-                    .uniFont(12, weight: .medium, design: .rounded).monospacedDigit()
-                    .foregroundStyle(commentOverLimit ? UniColor.danger : UniColor.tertiary)
-                    .accessibilityLabel("评论长度 \(commentLength)，上限 \(commentLimit)")
+                commentCounter
             }
             .transition(.opacity)
         }
     }
 
+    private var commentCounter: some View {
+        Text(String(commentLength) + "/" + String(commentLimit))
+            .uniFont(12, weight: .medium, design: .rounded).monospacedDigit()
+            .foregroundStyle(commentOverLimit ? UniColor.danger : UniColor.tertiary)
+            .accessibilityLabel("评论长度 \(commentLength)，上限 \(commentLimit)")
+    }
+
     private var commentField: some View {
-        TextField("写下你的想法…", text: Binding(get: { editor.content }, set: { editor.text($0) }), axis: .vertical)
-            .uniFont(15).foregroundStyle(UniColor.ink).tint(UniColor.blue)
+        let prompt = editor.parent == nil ? "写下你的想法…" : "写下回复…"
+        let edge = commentFocused ? UniColor.link : (contrast == .increased ? UniColor.secondary : Color.clear)
+        return TextField("评论内容", text: Binding(get: { editor.content }, set: { editor.text($0) }),
+                         prompt: Text(prompt).foregroundColor(UniColor.tertiary), axis: .vertical)
+            .uniFont(15).foregroundStyle(UniColor.ink).tint(UniColor.link)
             .lineLimit(1...5)
             .focused($commentFocused)
             .padding(.horizontal, 14).padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .background(UniColor.paper, in: RoundedRectangle(cornerRadius: UniRadius.control, style: .continuous))
             .overlay {
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .strokeBorder(UniColor.blue.opacity(commentFocused ? 0.35 : 0), lineWidth: 1)
+                RoundedRectangle(cornerRadius: UniRadius.control, style: .continuous)
+                    .strokeBorder(edge, lineWidth: contrast == .increased ? 1.5 : 1)
+                    .allowsHitTesting(false)
             }
+            .animation(reduceMotion ? nil : UniMotion.feedback, value: commentFocused)
             .disabled(isSending)
             .accessibilityLabel("评论内容")
             .accessibilityHint("最多 \(commentLimit) 个字符")
@@ -921,8 +983,8 @@ struct PostDetailView: View {
                 else if commentError != nil { Text("重试").uniFont(14, weight: .semibold) }
                 else if !auth.isAuthenticated { Text("登录发送").uniFont(14, weight: .semibold) }
                 else {
-                    Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 33, weight: .medium))
+                    Image(systemName: canSendComment ? "arrow.up.circle.fill" : "arrow.up.circle")
+                        .font(.system(size: 30, weight: .medium))
                 }
             }
             .foregroundStyle(canSendComment ? UniColor.link : UniColor.tertiary)
@@ -931,6 +993,7 @@ struct PostDetailView: View {
         }
         .buttonStyle(TactileButton(scale: 0.95))
         .disabled(!canSendComment)
+        .animation(reduceMotion ? nil : UniMotion.feedback, value: canSendComment)
         .accessibilityLabel(isSending ? "正在发送评论" : (auth.isAuthenticated ? "发送评论" : "登录后发送评论"))
         .accessibilityIdentifier("comment.send")
     }

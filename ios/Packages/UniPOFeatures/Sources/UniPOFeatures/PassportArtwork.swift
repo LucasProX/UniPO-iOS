@@ -19,7 +19,7 @@ struct PassPaper: View {
     }
 
     var body:some View {
-        Image(art).resizable().id(art).transition(.opacity)
+        Image(art).resizable().scaledToFill().id(art).transition(.opacity)
             .animation(reduced ? nil:UniMotion.transition,value:art)
             .overlay {
                 if reward>0 && !reduced {
@@ -97,7 +97,7 @@ struct PassportHeader: View {
             }.font(.footnote.weight(.medium)).monospacedDigit().accessibilityElement(children:.combine)
         }
         .padding(19).foregroundStyle(.white)
-        .background { PassPaper(pin:book.currentPin?.code,reward:reward) }
+        .background { PassPaper(pin:book.currentPin?.code,reward:reward).allowsHitTesting(false) }
         .animation(reduced ? nil:UniMotion.transition,value:book.currentPin?.code)
         .clipShape(RoundedRectangle(cornerRadius:24,style:.continuous))
     }
@@ -130,7 +130,7 @@ struct PinMedallion: View {
                         tilt=min(48,max(-48,Double($0.translation.width)*0.55))
                     }.onEnded { _ in withAnimation(reduce ? nil : UniMotion.transition) { tilt=0 } })
                     .accessibilityLabel(pin.title+"徽章")
-                Text(pin.title).font(.title.bold())
+                Text(pin.title).font(.title.bold()).accessibilityIdentifier("passport.pin.name")
                 Text(pin.earned ? pin.rule+" · 已获得" : pin.rule+"，还差 \(pin.remaining(total:book.totalDays,streak:book.streak)) 天")
                     .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 if !pin.earned && pin.required>0 {

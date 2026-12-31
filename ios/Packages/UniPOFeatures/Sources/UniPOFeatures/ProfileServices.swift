@@ -175,7 +175,7 @@ struct ProfileServices: View {
         let invites = capabilities?.positionInvites ?? 0
         let bulletins = capabilities?.atSchool("post.validity",school) == true
         let count = 2 + (canPublish ? 2 : 0) + (bulletins ? 1 : 0)
-        let columns = typeSize.isAccessibilitySize ? 1 : typeSize >= .xxLarge ? 2 : min(count,4)
+        let columns = typeSize.isAccessibilitySize ? 1 : typeSize >= .xxLarge ? 2 : count > 4 ? 3 : count
         return LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:4),count:columns),spacing:12) {
             if canPublish {
                 Button { assignment = .publish } label: {
@@ -194,7 +194,7 @@ struct ProfileServices: View {
             if bulletins {
                 NavigationLink { CampusGate { SchoolBulletinsView() } } label: {
                     DeskShortcut("本校通知",.notice)
-                }
+                }.accessibilityIdentifier("duty.bulletins")
             }
             Button { activities = ActivityListTab(id:"history") } label: {
                 DeskShortcut("参与记录",.history)

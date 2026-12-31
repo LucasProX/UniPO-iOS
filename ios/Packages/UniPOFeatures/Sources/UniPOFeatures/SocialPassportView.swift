@@ -33,6 +33,7 @@ struct SocialPassportView: View {
                 }
                 if let value = currentBook {
                     PassportHeader(book:value,reward:reward)
+                        .padding(.top, 8)
                     daily(value)
                     gallery(value)
                     settings(value)
@@ -44,6 +45,7 @@ struct SocialPassportView: View {
         .toolbar {
             UniTopItem(placement:.topBarTrailing) {
                 Button("展示设置") { display=true }.disabled(currentBook == nil || saving)
+                    .accessibilityIdentifier("passport.preferences")
             }
         }
         .fullScreenCover(isPresented:$calendar) {
@@ -61,24 +63,16 @@ struct SocialPassportView: View {
                 }
             } else { unavailable { opened = nil } }
         }
-        .fullScreenCover(isPresented:$display) {
-            if let value = currentBook {
-                NavigationStack {
-                    UniDirectory(.management) {
-                        Section("同学看到的名片") {
-                            VStack(alignment:.leading,spacing:7) {
-                                Text(auth.profile?.nickname ?? "我").font(.headline)
-                                StudentMarks(uid:value.card.uid,direct:value.card,level:true,expanded:true)
-                            }
-                            if saving { UniBusy("正在保存") }
-                        }
-                        visibility(value)
-                        if let issue { Text(issue).foregroundStyle(.secondary) }
-                    }
-                    .navigationTitle("展示设置").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { UniTopItem(placement:.confirmationAction) { Button("完成") { display=false } } }
+        .navigationDestination(isPresented: $display) {
+            Group {
+                if let value = currentBook { displayPreferences(value) }
+                else {
+                    UniFeedback("名片信息已变化", systemImage: "person.crop.circle.badge.exclamationmark",
+                                description: Text("请返回名片，刷新后再查看。"))
                 }
-            } else { unavailable { display = false } }
+            }
+            .navigationTitle("展示设置").navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .tabBar)
         }
         .refreshable { await load() }
         .task(id:TeamViewer(auth)) {
@@ -137,7 +131,7 @@ struct SocialPassportView: View {
                 .disabled(saving)
                 .accessibilityHint(book.checkedInToday ? "打开签到日历" : "记录今天的签到")
             }
-            Divider()
+            UniInsetRule()
             Button { calendar=true } label: {
                 HStack(spacing:8) {
                     Text("签到日历").font(.subheadline.weight(.medium))
@@ -146,7 +140,8 @@ struct SocialPassportView: View {
                     Image(systemName:"chevron.right").font(.caption).foregroundStyle(UniColor.tertiary)
                 }.frame(minHeight:44).contentShape(Rectangle())
             }.buttonStyle(TactileButton(scale:0.985))
-        }.padding(.horizontal,16).padding(.top,16).padding(.bottom,5).profileGroup()
+            .accessibilityIdentifier("passport.calendar")
+        }.padding(.horizontal,16).padding(.top,16).padding(.bottom,5).uniGroupedSurface()
     }
 
     private func badgeChoice(_ book: SocialPassport, compact: Bool = false) -> some View {
@@ -178,7 +173,7 @@ struct SocialPassportView: View {
             LazyVGrid(columns:[GridItem(.adaptive(minimum:min(175,badgeWidth)),spacing:5)],spacing:7) {
                 ForEach(book.pins) { pin in badgeTile(pin,book:book) }
             }
-        }.padding(.horizontal,13).padding(.top,8).padding(.bottom,13).profileGroup()
+        }.padding(.horizontal,13).padding(.top,8).padding(.bottom,13).uniGroupedSurface()
     }
 
     private func badgeTile(_ pin: CheckPin, book: SocialPassport) -> some View {
@@ -209,14 +204,20 @@ struct SocialPassportView: View {
         }
         .buttonStyle(TactileButton(scale:0.93)).disabled(saving)
         .accessibilityLabel(pin.title+"，"+pin.rule).accessibilityValue(status)
+        .accessibilityIdentifier("passport.pin." + pin.code)
         .accessibilityAddTraits(worn ? .isSelected : [])
         .accessibilityHint("查看徽章和获得条件")
     }
 
     private func settings(_ book: SocialPassport) -> some View {
         VStack(alignment:.leading,spacing:13) {
-            if let seal=book.card.seal() {
-                Label(seal.organization+" · "+seal.roleLabel,systemImage:"checkmark.seal.fill").foregroundStyle(UniColor.link)
+            if let seal = book.card.seal(), let end = ActivityTime.parse(seal.expiresAt) {
+                TimelineView(.explicit([Date(), end])) { time in
+                    if let current = book.card.seal(on: time.date) {
+                        Label(current.organization + " · " + current.roleLabel, systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(UniColor.link)
+                    }
+                }
             }
             NavigationLink { GovernanceView() } label: {
                 HStack {
@@ -227,23 +228,84 @@ struct SocialPassportView: View {
             }
             Text("每天北京时间 0 点更新，连续签到每天多得 3 经验，额外奖励最多 60 经验。中断不影响已获得的徽章。")
                 .font(.footnote).foregroundStyle(.secondary)
-        }.font(.subheadline).padding(16).profileGroup().padding(.bottom,20)
+        }.font(.subheadline).padding(16).uniGroupedSurface().padding(.bottom,20)
     }
 
-    private func visibility(_ book: SocialPassport) -> some View {
-        Section {
-            Toggle("展示等级与经验",isOn:Binding(get:{ book.showLevel },set:{ on in update(book) { $0.showLevel=on } }))
-            badgeChoice(book)
-            if !book.credentials.isEmpty {
-                let selected = Binding<Int64>(get:{ book.selectedGrant ?? 0 }, set:{ id in
-                    update(book) { $0.grant = id == 0 ? nil : id }
-                })
-                let credentials = book.credentials.map { ($0.id, $0.identity.organization + " · " + $0.identity.roleLabel) }
-                UniSelectionField("校园认证", selection:selected, [(Int64(0), "不展示")] + credentials)
+    private func displayPreferences(_ book: SocialPassport) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text("同学看到的名片").uniFont(13, weight: .medium)
+                        .foregroundStyle(UniColor.secondary)
+                        .accessibilityAddTraits(.isHeader)
+                    HStack(alignment: .center, spacing: 14) {
+                        if let profile = auth.profile {
+                            UniAvatar(url: profile.avatarUrl, name: profile.nickname, size: 58, shape: .circle)
+                        }
+                        VStack(alignment: .leading, spacing: 7) {
+                            Text(auth.profile?.nickname ?? "我").uniFont(19, weight: .semibold)
+                                .foregroundStyle(UniColor.ink).fixedSize(horizontal: false, vertical: true)
+                            StudentMarks(uid: book.card.uid, direct: book.card, level: true, expanded: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("passport.preview")
+                }
+                .padding(20)
+                .background(LinearGradient(colors: [UniColor.link.opacity(0.09), UniColor.surface],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .uniGroupedSurface()
+
+                VStack(alignment: .leading, spacing: 0) {
+                    Toggle("展示等级与经验", isOn: Binding(get: { book.showLevel }, set: { on in
+                        update(book) { $0.showLevel = on }
+                    }))
+                    .toggleStyle(.switch).tint(UniColor.link)
+                    .uniFont(15, weight: .medium).frame(minHeight: 56)
+                    .accessibilityIdentifier("passport.level")
+                    UniInsetRule()
+                    badgeChoice(book).frame(minHeight: 56)
+                    if !book.credentials.isEmpty {
+                        let expiry = book.credentials.compactMap { ActivityTime.parse($0.identity.expiresAt) }
+                        TimelineView(.explicit([Date()] + expiry.filter { $0 > Date() }.sorted())) { clock in
+                            let active = book.credentials.filter { $0.identity.active(at: clock.date) }
+                            if !active.isEmpty {
+                                VStack(spacing: 0) {
+                                    UniInsetRule()
+                                    credentialChoice(book, active: active).frame(minHeight: 56)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16).uniGroupedSurface().disabled(saving)
+
+                if saving { UniBusy("正在保存") }
+                if let issue { Text(issue).uniFont(13).foregroundStyle(UniColor.danger) }
+                HStack(alignment: .top, spacing: 8) {
+                    ServiceGlyph(.lock, size: 16, ink: UniColor.tertiary)
+                    Text("只显示已经核验且在任期内的组织身份。签到日期、连续天数和审核工作仅自己可见。")
+                        .uniFont(13).lineSpacing(4).foregroundStyle(UniColor.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 5)
             }
-        } footer: {
-            Text("只展示经核验且在任期内的组织身份。签到日期、连续天数和审核工作不会显示在名片上。")
-        }.disabled(saving)
+            .padding(16).frame(maxWidth: 680).frame(maxWidth: .infinity)
+        }
+        .background(UniColor.paper)
+    }
+
+    private func credentialChoice(_ book: SocialPassport, active: [SocialPassport.Choice]) -> some View {
+        let selected = Binding<Int64>(get: {
+            active.first(where: { $0.id == book.selectedGrant })?.id ?? 0
+        }, set: { id in
+            guard id == 0 || active.contains(where: { $0.id == id && $0.identity.active(at: Date()) }) else { return }
+            update(book) { $0.grant = id == 0 ? nil : id }
+        })
+        let credentials = active.map { ($0.id, $0.identity.organization + " · " + $0.identity.roleLabel) }
+        return UniSelectionField("校园认证", selection: selected, [(Int64(0), "不展示")] + credentials)
     }
 
     @MainActor private func load() async {
@@ -278,9 +340,16 @@ struct SocialPassportView: View {
     }
     private func update(_ book:SocialPassport,_ edit:(inout SocialPassport.Display)->Void) {
         let viewer=TeamViewer(auth)
-        guard !saving, viewer == owner, book.card.uid==auth.profile?.publicUid else { return }
+        guard !saving, viewer == owner, phase == .active, book.card.uid==auth.profile?.publicUid,
+              currentBook?.version == book.version else { return }
         var choice=book.display
         edit(&choice)
+        if let grant = choice.grant, !book.credentials.contains(where: {
+            $0.id == grant && $0.identity.active(at: Date())
+        }) {
+            guard grant == book.selectedGrant else { return }
+            choice.grant = nil
+        }
         saving=true
         revision+=1
         Task { @MainActor in

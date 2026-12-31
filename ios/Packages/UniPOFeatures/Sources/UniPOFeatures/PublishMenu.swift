@@ -7,7 +7,12 @@ struct PublishMenu: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.scenePhase) private var phase
     @State private var organizer: ActivityOrganizerProfile?
+    @State private var verified: ActivityWatch?
+    private var watch: ActivityWatch {
+        ActivityWatch(viewer: TeamViewer(auth), phase: phase, slot: route?.id ?? "")
+    }
     @State private var route: Route?
     @State private var submitted = false
     @State private var pendingReview = false
@@ -27,7 +32,7 @@ struct PublishMenu: View {
                     primaryActions
                     quickActions
                     UniInsetRule().padding(.vertical, 10)
-                    if organizer?.canPublish == true {
+                    if phase == .active, verified == watch, organizer?.canPublish == true {
                         action("创建活动","calendar.badge.plus",.event)
                     }
                     action("校园互助","person.2",.help,detail:"求助、搭子、失物",expandable:true)
@@ -56,20 +61,17 @@ struct PublishMenu: View {
         .buttonStyle(TactileButton())
         .sensoryFeedback(.selection,trigger:more)
         .onAppear { ready = true }
-        .task(id:auth.profile?.id) {
-            let revision = auth.authenticationRevision
-            organizer = nil
-            guard auth.isAuthenticated else { return }
-            let profile = try? await APIClient.shared.activityOrganizerProfile()
-            if !Task.isCancelled, auth.authenticationRevision == revision {
-                withAnimation(reduce ? nil : UniMotion.change) { organizer = profile }
-            }
-        }
+        .task(id: watch) { await refreshPublishing() }
         .onReceive(NotificationCenter.default.publisher(for:.marketChanged)) { _ in
             if route == .sale { submitted = true }
         }
         .onReceive(NotificationCenter.default.publisher(for:.unipoPostPublished)) { _ in submitted = true }
-        .onChange(of:auth.authenticationRevision) { _, _ in route = nil; dismiss() }
+        .onChange(of: TeamViewer(auth)) { _, _ in
+            verified = nil
+            organizer = nil
+            route = nil
+            dismiss()
+        }
         .fullScreenCover(item:$route,onDismiss:{
             if pendingReview { pendingReview = false; receipt = true }
             else if submitted { dismiss() }
@@ -79,6 +81,35 @@ struct PublishMenu: View {
         .alert("已提交审核",isPresented:$receipt) {
             Button("知道了") { dismiss() }
         } message: { Text("可以在校园共建的「我的投稿」里查看进度。") }
+    }
+
+    /// Recheck the visible launch point after a school, session or foreground
+    /// change. An already-open activity editor owns its draft and permission checks.
+    @MainActor private func refreshPublishing() async {
+        guard !Task.isCancelled else { return }
+        let expected = watch
+        verified = nil
+        guard route == nil else { return }
+        organizer = nil
+        guard phase == .active, auth.isAuthenticated else { return }
+        while !Task.isCancelled, expected == watch, auth.isAuthenticated {
+            let profile = try? await APIClient.shared.activityOrganizerProfile()
+            guard !Task.isCancelled, expected == watch, auth.isAuthenticated else { return }
+            var interval = 45.0
+            if profile?.canPublish == true {
+                let access = try? await APIClient.shared.capabilities().withCurrentTeams(atSchool: expected.viewer.school)
+                guard !Task.isCancelled, expected == watch, auth.isAuthenticated else { return }
+                if let deadline = access?.nextTeamExpiry {
+                    interval = max(1, min(interval, deadline.timeIntervalSinceNow))
+                }
+            }
+            withAnimation(reduce ? nil : UniMotion.change) {
+                organizer = profile
+                verified = expected
+            }
+            do { try await Task.sleep(for: .seconds(interval)) } catch { return }
+            if interval < 45, expected == watch { verified = nil }
+        }
     }
 
     @ViewBuilder private func editor(_ target: Route) -> some View {
@@ -176,7 +207,12 @@ struct PublishMenu: View {
         return Button {
             if expandable {
                 withAnimation(reduce ? nil : UniMotion.transition) { more = expanded ? nil : target }
-            } else { route = target }
+            } else {
+                if target == .event {
+                    guard phase == .active, verified == watch, organizer?.canPublish == true else { return }
+                }
+                route = target
+            }
         } label: {
             HStack(spacing:13) {
                 Image(systemName:symbol).font(.body.weight(.medium))

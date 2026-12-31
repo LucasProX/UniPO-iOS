@@ -4,13 +4,34 @@ import UniPOUI
 
 /// Installed only in the personal build. A real campus never offers role selection.
 struct TrialEntryButton: View {
+    var showDetail = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         NavigationLink { TrialPicker().toolbar(.hidden, for: .tabBar) } label: {
-            HStack(spacing:6) {
-                ServiceGlyph(.switchUser, size: 19)
-                Text("体验校园").font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
+            if showDetail {
+                HStack(spacing: 12) {
+                    ServiceGlyph(.switchUser, size: 22, ink: UniColor.link)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("体验校园").uniFont(15, weight: .medium).foregroundStyle(UniColor.ink)
+                        Text("资料只保存在这台设备上").uniFont(12).foregroundStyle(UniColor.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    if typeSize < .xxLarge {
+                        Text("切换身份").uniFont(13, weight: .medium).foregroundStyle(UniColor.link)
+                    }
+                    Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(UniColor.tertiary)
+                }
+                .multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 13)
+                .contentShape(Rectangle())
+            } else {
+                HStack(spacing: 6) {
+                    ServiceGlyph(.switchUser, size: 19)
+                    Text("体验校园").font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                }
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
-            .frame(minHeight:44).contentShape(Rectangle())
         }
         .accessibilityLabel("体验校园，切换身份")
         .accessibilityIdentifier("trial.identities")

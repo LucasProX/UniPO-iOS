@@ -38,46 +38,29 @@ struct ProfileCollection: View {
     }
 
     var body: some View {
-        UniDirectory {
-            if current == .saved {
-                Section {
-                    CollectionFolders(tools:$tools,selection:$selectedFolder)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top:4,leading:0,bottom:4,trailing:0))
-                }
-                Section {
-                    NavigationLink { ProfileCollection(start:.liked) } label: {
-                        Label("我赞过的 PO",systemImage:"heart").foregroundStyle(UniColor.ink)
-                    }
-                }
-            }
-            Section(current == .saved ? "收藏的 PO":current.rawValue) {
-                if owner != key || loading && entries.isEmpty {
-                    UniBusy().frame(maxWidth:.infinity).padding(.vertical,20)
-                } else if let failure {
-                    UniErrorState(failure) { Task { await load() } }
-                } else if entries.isEmpty {
-                    UniFeedback(current.empty,systemImage:current == .saved ? "bookmark":"text.alignleft")
-                } else {
-                    ForEach(entries) { row in
-                        Button { post=row } label: {
-                            VStack(alignment:.leading,spacing:0) {
-                                if row.status == "pending" {
-                                    Label("审核中",systemImage:"hourglass").font(.caption.bold()).foregroundStyle(UniColor.gold)
-                                }
-                                CompactPostRow(post:row)
-                            }
-                        }.buttonStyle(TactileButton(scale:0.99))
-                    }
-                }
-            }
-        }
-        .id(current)
-        .navigationTitle(current.rawValue).navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        VStack(spacing: 0) {
             UniChoiceBar("切换内容", selection: $current, values: Shelf.allCases) { $0.rawValue }
-                .padding(.horizontal, 15).background(UniColor.surface)
+                .padding(.horizontal, 15).padding(.bottom, 6).background(UniColor.surface)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if current == .saved {
+                        CollectionFolders(tools:$tools,selection:$selectedFolder)
+                            .padding(.horizontal, 14).padding(.vertical, 12)
+                        Text("收藏的 PO").uniFont(16, weight: .semibold)
+                            .foregroundStyle(UniColor.ink)
+                            .padding(.horizontal, 19).padding(.top, 9).padding(.bottom, 12)
+                            .accessibilityAddTraits(.isHeader)
+                    }
+                    shelfBody
+                }
+                .padding(.bottom, 24)
+                .frame(maxWidth: 700).frame(maxWidth: .infinity)
+            }
+            .id(current)
         }
+        .background(UniColor.paper)
+        .navigationTitle(current.rawValue).navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item:$selectedFolder) { $0.destination.environment(auth) }
         .onChange(of:identity) { _,_ in
             post=nil
@@ -103,6 +86,47 @@ struct ProfileCollection: View {
                 case .liked: return row.liked != false
                 case .saved: return row.favorited != false
                 }
+            }
+        }
+    }
+
+    @ViewBuilder private var shelfBody: some View {
+        if owner != key || loading && entries.isEmpty {
+            UniBusy().frame(maxWidth:.infinity).padding(.vertical,40)
+        } else if let failure {
+            UniErrorState(failure) { Task { await load() } }
+        } else if entries.isEmpty {
+            VStack(spacing: 13) {
+                ServiceGlyph(current == .saved ? .bookmark : .posts, size: 34, ink: UniColor.link)
+                    .frame(width: 65, height: 65)
+                    .background(UniColor.link.opacity(0.07), in: Circle())
+                Text(current.empty).uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
+                Text(current == .saved ? "点 PO 里的收藏图标，以后就能在这里找到。" :
+                     current == .liked ? "喜欢的校园动态会出现在这里。" : "从底栏的加号开始，记录你在校园的第一件小事。")
+                    .uniFont(14).foregroundStyle(UniColor.secondary)
+                    .lineSpacing(3).multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 24).padding(.vertical, 42)
+            .frame(maxWidth: .infinity)
+            .uniGroupedSurface().padding(.horizontal, 14)
+            .accessibilityIdentifier("collection.empty")
+        } else {
+            ForEach(entries) { row in
+                Button { post = row } label: {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if row.status == "pending" {
+                            Label("审核中", systemImage: "hourglass")
+                                .font(.caption.bold()).foregroundStyle(UniColor.secondary)
+                        }
+                        CompactPostRow(post: row)
+                    }
+                    .padding(.horizontal, 15).padding(.vertical, 4)
+                    .uniGroupedSurface(radius: 15)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButton(scale: 0.989))
+                .accessibilityIdentifier("collection.post.\(row.id)")
+                .padding(.horizontal, 14).padding(.bottom, 8)
             }
         }
     }

@@ -149,7 +149,7 @@ struct ProfileView: View {
             Color.clear.frame(height: 1)
                 .background(UniColor.surface, ignoresSafeAreaEdges: .top)
         }
-        .background(UniColor.surface.ignoresSafeArea())
+        .background(UniColor.paper.ignoresSafeArea())
         .refreshable { await loadAccess(); await load() }
         .task(id:"\(scope):\(passportTick)") {
             await load()
@@ -197,54 +197,66 @@ struct ProfileView: View {
     private var stacked: Bool { dynamicTypeSize >= .xxLarge }
 
     private func hero(_ profile: UserProfile) -> some View {
-        let portrait = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(spacing: 14))
+        let portrait = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                               : AnyLayout(HStackLayout(alignment: .top, spacing: 15))
         return VStack(alignment: .leading, spacing: 0) {
-            topBar
-            portrait {
-                avatar(profile)
-                identity(profile)
+            // Photos keep their real colour. Put text on the solid surface, so
+            // the person's chosen image never determines name or badge contrast.
+            PersonalCover(url: profile.backgroundUrl)
+                .overlay(alignment: .top) { topBar }
+            VStack(alignment: .leading, spacing: 0) {
+                portrait {
+                    avatar(profile).padding(.top, -34)
+                    identity(profile).padding(.top, stacked ? 0 : 3)
+                }
+                if let bio = profile.bio?.trimmingCharacters(in: .whitespacesAndNewlines), !bio.isEmpty {
+                    Text(bio).uniFont(15).foregroundStyle(UniColor.inkSoft)
+                        .lineSpacing(3).lineLimit(stacked ? nil : 3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+                if let education = educationLine(profile) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "graduationcap").uniFont(12, weight: .medium)
+                            .accessibilityHidden(true)
+                        Text(education).uniFont(12, weight: .medium)
+                            .lineSpacing(3).lineLimit(stacked ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(UniColor.tertiary).padding(.top, 8)
+                }
+                if let title { BadgeTitleChip(badge: title).padding(.top, 7) }
+                if let details = details(profile) {
+                    Text(details).uniFont(12).foregroundStyle(UniColor.secondary).padding(.top, 7)
+                }
+                library.padding(.top, 12)
             }
-            .padding(.top, 9)
-
-            if let bio = profile.bio?.trimmingCharacters(in: .whitespacesAndNewlines), !bio.isEmpty {
-                Text(bio)
-                    .uniFont(15, weight: .medium).foregroundStyle(UniColor.ink)
-                    .lineSpacing(3).lineLimit(stacked ? nil : 3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 10)
-            }
-
-            if let education = educationLine(profile) {
-                Text(education)
-                    .uniFont(12, weight: .medium).foregroundStyle(UniColor.secondary)
-                    .lineSpacing(3).lineLimit(stacked ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 7)
-            }
-            if let title { BadgeTitleChip(badge: title).padding(.top, 7) }
-            if let details = details(profile) {
-                Text(details).uniFont(12).foregroundStyle(UniColor.secondary).padding(.top, 7)
-            }
+            .padding(.horizontal, 20).padding(.bottom, 15)
+            .frame(maxWidth: 700, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .background(UniColor.surface, in: UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22))
+            .padding(.top, -18)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20).padding(.top, 3).padding(.bottom, 14)
-        .background { PersonalCover(url: profile.backgroundUrl) }
     }
 
     private var topBar: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 8) {
             #if DEBUG && UNIPO_PERSONAL
-            if auth.usingTrialCampus { TrialEntryButton() }
+            if auth.usingTrialCampus {
+                TrialEntryButton().padding(.horizontal, 12).modifier(CoverControl())
+            }
             #endif
-            Spacer(minLength: 4)
-            CampusScanButton()
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape").frame(width: 44, height: 44)
-            }.accessibilityLabel("设置")
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                CampusScanButton()
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape").frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }.accessibilityLabel("设置")
+            }
+            .padding(.horizontal, 3).modifier(CoverControl())
         }
-        .padding(.trailing, -8)
+        .padding(.horizontal, 16).padding(.top, 10)
         .font(.system(size: 19, weight: .medium))
         .foregroundStyle(UniColor.ink)
         .buttonStyle(TactileButton())
@@ -252,13 +264,13 @@ struct ProfileView: View {
 
     private func avatar(_ profile: UserProfile) -> some View {
         Button { showEditProfile = true } label: {
-            UniAvatar(url: profile.avatarUrl, name: profile.nickname, size: 76, shape: .circle)
-                .overlay(Circle().strokeBorder(UniColor.surface, lineWidth: 2.5))
+            UniAvatar(url: profile.avatarUrl, name: profile.nickname, size: 86, shape: .circle)
+                .overlay(Circle().strokeBorder(UniColor.surface, lineWidth: 3.5))
         }.buttonStyle(TactileButton()).accessibilityLabel("更换头像")
     }
 
     private func identity(_ profile: UserProfile) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: -6) {
             HStack(spacing: 0) {
                 Text(profile.nickname)
                     .uniFont(24, weight: .semibold).tracking(-0.4)
@@ -342,25 +354,24 @@ struct ProfileView: View {
 
     private func profileActions(_ profile: UserProfile) -> some View {
         let access = phase == .active && accessScope == scope ? capabilities : nil
-        return VStack(alignment: .leading, spacing: 0) {
-            library
-
-            if let access, access.hasDesk {
-                separator
-                DutyEntry(access: access, workload: workload, open: { area = .organize }, jump: openDuty)
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                if let access, access.hasDesk {
+                    DutyEntry(access: access, workload: workload, open: { area = .organize }, jump: openDuty)
+                    separator
+                }
+                if let count = access?.positionInvites, count > 0 {
+                    invitation(count)
+                    separator
+                }
+                shortcuts.padding(.vertical, 10)
             }
-            if let count = access?.positionInvites, count > 0 {
-                separator
-                invitation(count)
-            }
+            .padding(.horizontal, 14)
+            .uniGroupedSurface()
 
-            separator
-            shortcuts.padding(.vertical, 10)
-            separator
             PassportEntry { gain in reward = gain; area = .passport }
                 .id("\(scope)-\(passportTick)")
-                .padding(.horizontal, -12)
-            separator
+                .uniGroupedSurface()
 
             personalServices(profile)
             groupLinks {
@@ -368,7 +379,9 @@ struct ProfileView: View {
                     footer("校园共建", icon: .school, hint: "我的投稿与身份申请") { area = .organize }
                 }
                 footer("安全中心", icon: .shield, hint: "举报与申诉") { destination = .reports }
-            }.padding(.top, 6)
+            }
+            .padding(.horizontal, 16)
+            .uniGroupedSurface()
             if loadIssue {
                 Button { Task { await load() } } label: {
                     Label("部分资料未能更新，点击重试", systemImage: "arrow.clockwise")
@@ -377,22 +390,25 @@ struct ProfileView: View {
             }
         }
         .foregroundStyle(UniColor.ink)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 14).padding(.top, 12)
         .frame(maxWidth: 700)
     }
 
-    private func personalServices(_ profile: UserProfile) -> some View {
+    @ViewBuilder private func personalServices(_ profile: UserProfile) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("校园生活").uniFont(17, weight: .semibold)
-                .padding(.top, 21).padding(.bottom, 12)
+                .padding(.top, 16).padding(.bottom, 8)
             marketplace
             groupLinks {
                 service("同校联系人", icon: .people) { area = .contacts }
                 service("我的圈子", icon: .circles) { destination = .myCircles }
                 service("校园互助", icon: .help) { area = .help }
             }.padding(.vertical, 9)
+        }
+        .padding(.horizontal, 14)
+        .uniGroupedSurface()
 
-            separator
+        VStack(alignment: .leading, spacing: 0) {
             Button { destination = .growth } label: {
                 ProfileGrowthCard(user: profile, value: achievement)
                     .foregroundStyle(UniColor.ink)
@@ -403,12 +419,13 @@ struct ProfileView: View {
                 service("校园足迹", icon: .route) { area = .year }
                 service("金币与流水", icon: .wallet) { showWallet = true }
             }.padding(.bottom, 10)
-            separator
         }
+        .padding(.horizontal, 14)
+        .uniGroupedSurface()
     }
 
     private var separator: some View {
-        Rectangle().fill(UniColor.mist).frame(height: 0.7).accessibilityHidden(true)
+        UniInsetRule()
     }
 
     private var library: some View {
@@ -417,13 +434,15 @@ struct ProfileView: View {
             if !stacked { Rectangle().fill(UniColor.mist).frame(width: 1, height: 20) }
             libraryButton("浏览历史", art: .history) { area = .history }
         }
+        .padding(.horizontal, stacked ? 14 : 0)
+        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
     }
 
     private func libraryButton(_ name: String, art: ServiceMark, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                ServiceGlyph(art, size: 22)
-                Text(name).uniFont(16, weight: .semibold)
+                ServiceGlyph(art, size: 21, ink: UniColor.link)
+                Text(name).uniFont(15, weight: .semibold).foregroundStyle(UniColor.ink)
                 if stacked {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.forward").font(.caption.weight(.medium))
@@ -440,14 +459,16 @@ struct ProfileView: View {
     private func invitation(_ count: Int) -> some View {
         Button { area = .positions } label: {
             HStack(spacing: 11) {
-                ServiceGlyph(.mail, size: 23)
+                ServiceGlyph(.mail, size: 22, ink: UniColor.link)
                 let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                                      : AnyLayout(HStackLayout(spacing: 8))
                 layout {
                     Text("任职邀请").uniFont(15, weight: .semibold)
                     if !stacked { Spacer(minLength: 0) }
-                    Text("\(count) 份待确认").uniFont(14, weight: .medium)
+                    Text("\(count) 份待确认").uniFont(13, weight: .medium)
                         .monospacedDigit().foregroundStyle(UniColor.link)
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(UniColor.link.opacity(0.07), in: Capsule())
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.forward")
                     .font(.caption.weight(.semibold)).foregroundStyle(UniColor.secondary)
@@ -472,8 +493,13 @@ struct ProfileView: View {
     private func shortcut(_ name: String, art: ServiceMark, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 7) {
-                if art == .date { PersonalDayMark() }
-                else { ServiceGlyph(art, size: 25) }
+                Group {
+                    if art == .date { PersonalDayMark() }
+                    else { ServiceGlyph(art, size: 24) }
+                }
+                .frame(width: 40, height: 37)
+                .background(UniColor.link.opacity(0.065),
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 Text(name).uniFont(13, weight: .medium).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, minHeight: 64).contentShape(Rectangle())
@@ -492,7 +518,9 @@ struct ProfileView: View {
     private func marketLink(_ title: String, note: String, art: ServiceMark, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                ServiceGlyph(art, size: 25)
+                Image(art == .market ? "service_market" : "tool_jobs")
+                    .renderingMode(.original).resizable().scaledToFit()
+                    .frame(width: 36, height: 36).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).uniFont(15, weight: .semibold)
                     Text(note).uniFont(12).foregroundStyle(UniColor.secondary)
@@ -595,17 +623,30 @@ private struct PersonalCover: View {
     let url: String?
 
     var body: some View {
-        GeometryReader { space in
-            let height = min(space.size.height, min(245, space.size.width / BannerFrame.Format.profile.aspect))
-            ProfileBackdrop(url: url)
-                .frame(height: height)
-                .overlay(alignment: .bottom) {
-                    LinearGradient(colors: [.clear, UniColor.surface], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 42)
-                }
+        Color.clear
+            .aspectRatio(2.5, contentMode: .fit)
+            .frame(maxWidth: .infinity, minHeight: 138, maxHeight: 220)
+            .overlay { ProfileBackdrop(url: url, preview: true) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Native navigation material on the two over-photo controls. The solid
+/// fallback also keeps dark glyphs legible on user-selected photographs.
+private struct CoverControl: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *), !opaque, contrast != .increased {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content.background(UniColor.surface, in: Capsule())
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        #else
+        content.background(UniColor.surface, in: Capsule())
+        #endif
     }
 }
 

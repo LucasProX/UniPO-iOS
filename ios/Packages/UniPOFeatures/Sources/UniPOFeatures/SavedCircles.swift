@@ -28,29 +28,30 @@ struct CollectionFolders: View {
     }
 
     var body:some View {
-        LazyVGrid(columns:layout,spacing:10) {
-            Button { selection = .market } label: { folder("闲置","bag.fill",UniColor.gold) }
-            Button { selection = .discussion } label: {
-                folder("圈内讨论","bubble.left.and.bubble.right.fill",ExchangeColor.purple)
-            }
-            Button { selection = .file } label: { folder("共享文件","folder.fill",UniColor.link) }
-            Button { selection = .guides } label: { folder("成长指南","book.fill",ExchangeColor.green) }
-            Button { selection = .bulletins } label: { folder("关注通知","bell.fill",UniColor.blue) }
-            Button { tools=true } label: {
-                folder("工具","wrench.and.screwdriver.fill",UniColor.secondary)
-            }
+        LazyVGrid(columns:layout,spacing:14) {
+            Button { selection = .market } label: { folder("闲置", "service_market") }
+                .accessibilityIdentifier("saved.market")
+            Button { selection = .discussion } label: { folder("圈内讨论", "service_circle") }
+                .accessibilityIdentifier("saved.discussions")
+            Button { selection = .file } label: { folder("共享文件", "tool_pdf") }
+                .accessibilityIdentifier("saved.resources")
+            Button { selection = .guides } label: { folder("成长指南", "service_growth") }
+            Button { selection = .bulletins } label: { folder("关注通知", "service_notices") }
+            Button { tools=true } label: { folder("工具", "service_tools") }
         }
         .buttonStyle(TactileButton(scale:0.97))
+        .padding(.vertical,15)
+        .uniGroupedSurface()
     }
 
-    private func folder(_ title:String,_ name:String,_ tint:Color) -> some View {
-        VStack(spacing:8) {
-            Image(systemName:name).font(.title3.weight(.medium)).foregroundStyle(tint.gradient)
-            Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+    private func folder(_ title:String,_ asset:String) -> some View {
+        VStack(spacing:7) {
+            Image(asset).renderingMode(.original).resizable().scaledToFit()
+                .frame(width:43,height:43).accessibilityHidden(true)
+            Text(title).uniFont(14,weight:.medium).foregroundStyle(UniColor.ink)
+                .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
         }
-        .frame(maxWidth:.infinity,minHeight:66)
-        .padding(.vertical,5)
-        .background(tint.opacity(0.075),in:RoundedRectangle(cornerRadius:15,style:.continuous))
+        .frame(maxWidth:.infinity,minHeight:69)
         .contentShape(Rectangle())
     }
 }

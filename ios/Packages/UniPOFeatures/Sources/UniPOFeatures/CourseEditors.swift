@@ -271,12 +271,13 @@ struct CourseEditor: View {
     }
 
     private func courseField<Content: View>(_ title:String, @ViewBuilder content: () -> Content) -> some View {
+        let field = content()
         let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:6))
                                          : AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:18))
         return layout {
             Text(title).font(.subheadline).foregroundStyle(UniColor.secondary)
                 .fixedSize(horizontal:true,vertical:true).accessibilityHidden(true)
-            content().foregroundStyle(UniColor.ink)
+            field.foregroundStyle(UniColor.ink)
         }
     }
 

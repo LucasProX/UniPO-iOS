@@ -65,6 +65,8 @@ struct StudyRouteView: View {
     @State private var adjust = false
     @Environment(AuthStore.self) private var auth
 
+    @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var still
     private var route: StudyTrack? { book.library?.tracks.first { $0.id == trackID } }
 
     var body: some View {
@@ -76,10 +78,15 @@ struct StudyRouteView: View {
                         VStack(alignment:.leading,spacing:0) {
                             banner(route)
                             HStack {
-                                Text("四年安排").font(.title3.bold())
+                                Text("四年安排").uniFont(19, weight: .semibold)
+                                    .accessibilityAddTraits(.isHeader)
                                 Spacer()
                                 if let current {
-                                    Button("定位下一项") { proxy.scrollTo(current.id,anchor:.center) }
+                                    Button("定位下一项") {
+                                        withAnimation(still ? nil : UniMotion.transition) {
+                                            proxy.scrollTo(current.id, anchor: .center)
+                                        }
+                                    }
                                         .font(.subheadline)
                                 }
                             }.padding(.vertical,18)
@@ -89,7 +96,7 @@ struct StudyRouteView: View {
                                     StudyPracticeView(book:book,key:item.id)
                                 } label: {
                                     milestone(item,isNext:isNext, last:route.steps.last?.id == item.id)
-                                }.buttonStyle(.plain).id(item.id)
+                                }.buttonStyle(TactileButton(scale: 0.986)).id(item.id)
                             }
                         }.padding(.horizontal,18).padding(.vertical,12)
                     }
@@ -105,7 +112,8 @@ struct StudyRouteView: View {
                 UniFeedback("路线已调整", systemImage:"map", description:Text("请返回选择其他路线。"))
             }
         }
-        .navigationTitle("成长路线").navigationBarTitleDisplayMode(.inline).tint(studyGreen)
+        .navigationTitle("成长路线").navigationBarTitleDisplayMode(.inline).tint(UniColor.link)
+        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             UniTopItem(placement:.topBarTrailing) {
                 NavigationLink { StudyJournalView(book:book,step:nil) } label: {
@@ -116,23 +124,37 @@ struct StudyRouteView: View {
     }
 
     private func banner(_ route:StudyTrack) -> some View {
-        let done = route.steps.filter { book.workspace?.status($0.id)?.state == .done }
-        return VStack(alignment:.leading,spacing:12) {
-            Label(book.workspace?.preferences.focus == route.id ? "当前路线" : "方向建议", systemImage:route.symbol)
-                .font(.footnote.bold()).foregroundStyle(.white.opacity(0.85))
-            Text(route.name).font(.title2.bold())
-            Text(route.brief).font(.subheadline).lineSpacing(3)
-            HStack(spacing:4) {
-                ForEach(route.steps) { item in
-                    Capsule().fill(done.contains { $0.id == item.id } ? Color.white : .white.opacity(0.24))
-                        .frame(height:5)
+        let done = Set(route.steps.filter { book.workspace?.status($0.id)?.state == .done }.map(\.id))
+        let selected = book.workspace?.preferences.focus == route.id
+        return VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 12) {
+                Image("service_growth").renderingMode(.original).resizable().scaledToFit()
+                    .frame(width: 45, height: 45).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(selected ? "当前路线" : "方向建议").uniFont(12, weight: .medium)
+                        .foregroundStyle(UniColor.link)
+                    Text(route.name).uniFont(20, weight: .semibold)
+                        .foregroundStyle(UniColor.ink).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Text("完成 \(done.count) / \(route.steps.count) 项练习").font(.footnote)
+            Text(route.brief).uniFont(14).lineSpacing(4)
+                .foregroundStyle(UniColor.secondary).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 5) {
+                    ForEach(route.steps) { item in
+                        Capsule().fill(done.contains(item.id) ? UniColor.link : UniColor.link.opacity(0.15))
+                            .frame(height: 5)
+                    }
+                }
+                .accessibilityHidden(true)
+                Text("已完成 \(done.count) / \(route.steps.count) 项练习")
+                    .uniFont(13, weight: .medium).monospacedDigit().foregroundStyle(UniColor.secondary)
+            }
         }
-        .foregroundStyle(.white).padding(19).frame(maxWidth:.infinity,alignment:.leading)
-        .background(LinearGradient(colors:[UniColor.artNavy,UniColor.artInk],startPoint:.topLeading,endPoint:.bottomTrailing),
-                    in:RoundedRectangle(cornerRadius:20))
+        .padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [UniColor.link.opacity(0.085), UniColor.paper],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func milestone(_ item:StudyStep, isNext:Bool, last:Bool) -> some View {
@@ -146,7 +168,7 @@ struct StudyRouteView: View {
                 }.font(.footnote.bold()).frame(width:28,height:28)
                     .foregroundStyle(highlight ? Color.white : .secondary)
                     .background(highlight ? UniColor.jadeFill : Color(uiColor:.secondarySystemFill),in:Circle())
-                if !last { Rectangle().fill(.quaternary).frame(width:1) }
+                if !last { Rectangle().fill(UniColor.mist).frame(width:1) }
             }
             VStack(alignment:.leading, spacing:7) {
                 HStack {
@@ -156,7 +178,7 @@ struct StudyRouteView: View {
                     Text(isNext ? "下一项" : progress?.state.label ?? "").foregroundStyle(studyGreen)
                 }.font(.footnote).foregroundStyle(.secondary)
                 HStack {
-                    Text(item.title).font(.headline)
+                    Text(item.title).uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
                     Spacer(minLength:2)
                     Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
                 }
@@ -167,14 +189,20 @@ struct StudyRouteView: View {
                 if let total = book.workspace?.totals.first(where:{ $0.id == item.id }) {
                     Text("投入 \(total.minutes) 分钟").font(.footnote).foregroundStyle(studyGreen)
                 }
-            }.padding(.vertical,6).padding(.bottom,21)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 12)
+            .background(isNext ? UniColor.link.opacity(0.065) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            .padding(.bottom, 10)
         }
         .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
         .contentShape(Rectangle())
     }
 
     @ViewBuilder private func footer(_ route:StudyTrack,next:StudyStep?) -> some View {
-        HStack(spacing:12) {
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(spacing: 8)) :
+                                        AnyLayout(HStackLayout(spacing: 12))
+        layout {
             if let current = book.workspace {
                 Button(current.preferences.focus == route.id ? "每周目标" : "选为主线") {
                     book.editIssue = nil
@@ -192,7 +220,7 @@ struct StudyRouteView: View {
             } else { StudyLoginAction(book:book) }
         }
         .controlSize(.large).frame(maxWidth:.infinity).padding(.horizontal,16).padding(.vertical,10)
-        .background(UniColor.surface)
+        .background(UniColor.surface).overlay(alignment: .top) { UniInsetRule() }
     }
 }
 

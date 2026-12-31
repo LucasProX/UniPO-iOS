@@ -8,6 +8,8 @@ struct SettingsView: View {
     @AppStorage(CampusAppearance.key) private var appearance: CampusAppearance = .system
     @Environment(AuthStore.self) private var auth
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     let onDeleteAccount: () -> Void
     let onLogout: () -> Void
@@ -32,154 +34,29 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        UniDirectory(.management) {
-            #if DEBUG && UNIPO_PERSONAL
-            if localPreview {
-                Section {
-                    TrialEntryButton()
-                } footer: {
-                    Text("体验资料仅保存在这台设备上。点这里切换身份或连接校园。")
-                }
-            } else {
-                Section("校园服务") {
-                    Label(TrialEnvironment.shared.url.host ?? "已连接",systemImage:"network")
-                }
-            }
-            #endif
-            if let profile = auth.profile {
-                Section {
-                    NavigationLink {
-                        EditProfileView(profile: profile).environment(auth)
-                    } label: {
-                        HStack(spacing: 12) {
-                            UniAvatar(url: profile.avatarUrl, name: profile.nickname, size: 46, shape: .circle)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(profile.nickname)
-                                    .font(.headline).foregroundStyle(UniColor.ink)
-                                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                                if !profile.publicUid.isEmpty {
-                                    Text("ID  \(profile.publicUid)").font(.caption).monospacedDigit()
-                                        .foregroundStyle(UniColor.secondary)
-                                }
-                                Text("编辑资料与背景").font(.footnote).foregroundStyle(UniColor.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    .accessibilityHint("编辑头像、昵称和主页背景")
-                }
-
-                Section("消息与提醒") {
-                    NavigationLink {
-                        MessageOptionsView { savedOptions = true }
-                            .environment(auth)
-                            .onAppear { savedOptions = false }
-                    } label: {
-                        entry("消息与订阅偏好", .preferences)
-                    }
-                    if savedOptions {
-                        Label("订阅偏好已更新", systemImage: "checkmark.circle.fill")
-                            .font(.footnote).foregroundStyle(UniColor.link)
-                    }
-                    if !localPreview {
-                    Button { Task { await changeNotifications() } } label: {
-                        row("系统通知", icon: .bell, value: notificationLabel)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(requestingPush || notificationStatus == nil)
-                    if notificationStatus == .notDetermined {
-                        Text("系统通知需推送服务支持。关闭后仍可在消息页查看站内通知。")
-                            .font(.footnote).foregroundStyle(UniColor.secondary)
-                    }
-                    if let pushFailure { Text(pushFailure).font(.footnote).foregroundStyle(UniColor.danger) }
-                    }
-                }
-                Section("资料与隐私") {
-                    Button { showGrowthBackground = true } label: {
-                        row("成长背景", icon: .growth, value: profile.entryYear.map { "\($0) 级" } ?? "未填写")
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink {
-                        BlockedUsersView().environment(auth)
-                    } label: {
-                        entry("黑名单", .blocked)
-                    }
-                    NavigationLink {
-                        MyReportsView().environment(auth)
-                    } label: {
-                        entry("我的举报", .report)
-                    }
-                }
-            }
-
-            Section("外观") {
-                AppearanceSamples(current: $appearance)
-                    .accessibilityIdentifier("settings.appearance")
-            }
-            Section {
-                Button { askCache = true } label: {
-                    row("清除图片缓存", icon: .clean, value: cacheLabel)
-                }
-                .buttonStyle(.plain)
-                .disabled(clearingCache)
-                .confirmationDialog("清除图片缓存？", isPresented: $askCache, titleVisibility: .visible) {
-                    Button("清除", role: .destructive) { Task { await clearCache() } }
-                } message: {
-                    Text("将清理这台设备上所有账号共用的图片缓存。再次浏览时会重新加载，原图、草稿和工具文件不受影响。")
-                }
-            } header: {
-                Text("本机存储")
-            } footer: {
-                if didClear {
-                    Label("图片缓存已清理，浏览时会重新下载。", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(UniColor.link)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let profile = auth.profile {
+                    identity(profile)
                 } else {
-                    Text("显示图片在本机的磁盘占用。")
+                    campusService
                 }
+                if let profile = auth.profile {
+                    accountPreferences(profile)
+                }
+                appearanceSection
+                localStorage
+                assistance
+                if auth.isAuthenticated && !localPreview { sessionActions }
             }
-
-            Section("帮助与协议") {
-                NavigationLink { CampusAbout() } label: {
-                    entry("关于", .about)
-                }
-                NavigationLink {
-                    FeedbackView().environment(auth)
-                } label: {
-                    entry("意见反馈", .mail)
-                }
-                NavigationLink {
-                    LegalDocumentView(kind: "terms", fallbackTitle: "用户协议")
-                } label: {
-                    entry("用户协议", .posts)
-                }
-                NavigationLink {
-                    LegalDocumentView(kind: "privacy", fallbackTitle: "隐私政策")
-                } label: {
-                    entry("隐私政策", .lock)
-                }
-            }
-
-            if auth.isAuthenticated && !localPreview {
-                Section("账号管理") {
-                    Button { askLogout = true } label: {
-                        entry("退出登录", .signOut)
-                            .foregroundStyle(UniColor.ink)
-                    }
-                    .confirmationDialog("退出当前账号？", isPresented: $askLogout, titleVisibility: .visible) {
-                        Button("退出登录", role: .destructive, action: onLogout)
-                    }
-                }
-                Section {
-                    Button(action: onDeleteAccount) {
-                        entry("注销账号", .remove).foregroundStyle(UniColor.danger)
-                    }
-                } footer: {
-                    Text("注销后账号会被停用，个人资料会被匿名化，且无法恢复。")
-                }
-            }
+            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 34)
+            .frame(maxWidth: 680)
+            .frame(maxWidth: .infinity)
         }
-        .font(.body)
-        .scrollContentBackground(.hidden)
+        .scrollIndicators(.hidden)
+        .foregroundStyle(UniColor.ink)
+        .buttonStyle(TactileButton(scale: 0.989))
+        .tint(UniColor.link)
         .background(UniColor.paper)
         .preferredColorScheme(appearance.preferredScheme)
         .navigationTitle("设置")
@@ -208,31 +85,193 @@ struct SettingsView: View {
         }
     }
 
-    private func entry(_ title: String, _ mark: ServiceMark) -> some View {
-        Label { Text(title) } icon: {
-            ServiceGlyph(mark, size: 21, ink: mark == .remove ? UniColor.danger : UniColor.inkSoft)
+    private func identity(_ profile: UserProfile) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            NavigationLink {
+                EditProfileView(profile: profile).environment(auth)
+            } label: {
+                HStack(spacing: 13) {
+                    UniAvatar(url: profile.avatarUrl, name: profile.nickname, size: 53, shape: .circle)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(profile.nickname).uniFont(19, weight: .semibold)
+                            .foregroundStyle(UniColor.ink)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !profile.publicUid.isEmpty {
+                            Text("UID  \(profile.publicUid)").uniFont(12, weight: .medium, design: .monospaced)
+                                .foregroundStyle(UniColor.tertiary)
+                        }
+                        if typeSize >= .xxLarge { editLabel }
+                    }
+                    Spacer(minLength: 0)
+                    if typeSize < .xxLarge { editLabel }
+                }
+                .multilineTextAlignment(.leading)
+                .padding(16).contentShape(Rectangle())
+            }
+            .accessibilityHint("编辑头像、昵称和主页背景")
+            .accessibilityIdentifier("settings.identity")
+            #if DEBUG && UNIPO_PERSONAL
+            UniInsetRule(leading: 16)
+            campusService
+            #endif
         }
+        .uniGroupedSurface()
     }
 
-    private func row(_ title: String, icon: ServiceMark, value: String) -> some View {
-        let label = Label {
-            Text(title).foregroundStyle(UniColor.ink)
-        } icon: {
-            ServiceGlyph(icon, size: 21)
+    private var editLabel: some View {
+        Text("编辑资料").uniFont(13, weight: .medium)
+            .foregroundStyle(UniColor.link)
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(UniColor.link.opacity(0.075), in: Capsule())
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var campusService: some View {
+        #if DEBUG && UNIPO_PERSONAL
+        if localPreview {
+            TrialEntryButton(showDetail: true)
+        } else {
+            Label(TrialEnvironment.shared.url.host ?? "已连接", systemImage: "network")
+                .uniFont(14).foregroundStyle(UniColor.secondary).padding(16)
         }
-        let detail = Text(value).font(.subheadline).foregroundStyle(UniColor.secondary).monospacedDigit()
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                label.fixedSize()
-                Spacer(minLength: 0)
-                detail.fixedSize()
+        #endif
+    }
+
+    private func accountPreferences(_ profile: UserProfile) -> some View {
+        VStack(spacing: 0) {
+            NavigationLink {
+                MessageOptionsView { savedOptions = true }
+                    .environment(auth).onAppear { savedOptions = false }
+            } label: {
+                row("消息与订阅偏好", icon: .preferences, value: savedOptions ? "已更新" : nil)
             }
-            VStack(alignment: .leading, spacing: 4) {
-                label
-                detail
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("settings.messages")
+            if !localPreview {
+                divider
+                Button { Task { await changeNotifications() } } label: {
+                    row("系统通知", icon: .bell, value: notificationLabel)
+                }
+                .disabled(requestingPush || notificationStatus == nil)
+                if notificationStatus == .notDetermined {
+                    note("关闭系统通知后，仍可以在消息页查看站内通知。")
+                }
+                if let pushFailure { note(pushFailure, failure: true) }
+            }
+            divider
+            Button { showGrowthBackground = true } label: {
+                row("成长背景", icon: .growth, value: profile.entryYear.map { String($0) + " 级" } ?? "未填写")
+            }
+            .accessibilityIdentifier("settings.education")
+            divider
+            NavigationLink { BlockedUsersView().environment(auth) } label: {
+                row("黑名单", icon: .blocked)
+            }
+            divider
+            NavigationLink { MyReportsView().environment(auth) } label: {
+                row("我的举报", icon: .report)
+            }
         }
-        .contentShape(Rectangle())
+        .uniGroupedSurface()
+        .animation(reduced ? nil : UniMotion.change, value: savedOptions)
+    }
+
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("外观").uniFont(16, weight: .semibold)
+                .accessibilityAddTraits(.isHeader)
+            AppearanceSamples(current: $appearance)
+                .accessibilityIdentifier("settings.appearance")
+        }
+        .padding(.horizontal, 16).padding(.vertical, 15)
+        .uniGroupedSurface()
+    }
+
+    private var localStorage: some View {
+        VStack(spacing: 0) {
+            Button { askCache = true } label: {
+                row("清除图片缓存", icon: .clean, value: cacheLabel)
+            }
+            .disabled(clearingCache)
+            .confirmationDialog("清除图片缓存？", isPresented: $askCache, titleVisibility: .visible) {
+                Button("清除", role: .destructive) { Task { await clearCache() } }
+            } message: {
+                Text("将清理这台设备上所有账号共用的图片缓存。再次浏览时会重新加载，原图、草稿和工具文件不受影响。")
+            }
+            if didClear { note("图片缓存已清理，浏览时会重新下载。") }
+        }
+        .uniGroupedSurface()
+    }
+
+    private var assistance: some View {
+        VStack(spacing: 0) {
+            NavigationLink { CampusAbout() } label: {
+                row("关于", icon: .about, value: AppVersion.display)
+            }
+            .accessibilityIdentifier("settings.about")
+            divider
+            NavigationLink { FeedbackView().environment(auth) } label: {
+                row("意见反馈", icon: .mail)
+            }
+            divider
+            NavigationLink { LegalDocumentView(kind: "terms", fallbackTitle: "用户协议") } label: {
+                row("用户协议", icon: .posts)
+            }
+            divider
+            NavigationLink { LegalDocumentView(kind: "privacy", fallbackTitle: "隐私政策") } label: {
+                row("隐私政策", icon: .lock)
+            }
+        }
+        .uniGroupedSurface()
+    }
+
+    private var sessionActions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { askLogout = true } label: { row("退出登录", icon: .signOut) }
+                .confirmationDialog("退出当前账号？", isPresented: $askLogout, titleVisibility: .visible) {
+                    Button("退出登录", role: .destructive, action: onLogout)
+                }
+            divider
+            Button(action: onDeleteAccount) { row("注销账号", icon: .remove) }
+            note("注销后账号会被停用，个人资料会被匿名化，且无法恢复。")
+        }
+        .uniGroupedSurface()
+    }
+
+    private var divider: some View { UniInsetRule(leading: 51) }
+
+    private func note(_ text: String, failure: Bool = false) -> some View {
+        Text(text).uniFont(13).lineSpacing(3)
+            .foregroundStyle(failure ? UniColor.danger : UniColor.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16).padding(.bottom, 14)
+    }
+
+    private func row(_ title: String, icon: ServiceMark, value: String? = nil) -> some View {
+        let ink = icon == .remove ? UniColor.danger : UniColor.ink
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return HStack(spacing: 13) {
+            ServiceGlyph(icon, size: 22, ink: icon == .remove ? UniColor.danger : UniColor.inkSoft)
+                .accessibilityHidden(true)
+            layout {
+                Text(title).uniFont(16, weight: .medium).foregroundStyle(ink)
+                    .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                if typeSize < .xxLarge { Spacer(minLength: 0) }
+                if let value, !value.isEmpty {
+                    Text(value).uniFont(14).monospacedDigit().foregroundStyle(UniColor.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(UniColor.tertiary.opacity(0.75)).accessibilityHidden(true)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .frame(minHeight: 54).contentShape(Rectangle())
     }
 
     private var notificationLabel: String {
@@ -307,7 +346,6 @@ private struct AppearanceSamples: View {
                 choice(mode, stacked: stacked)
             }
         }
-        .padding(.vertical, 5)
         .sensoryFeedback(.selection, trigger: current)
     }
 
@@ -327,15 +365,19 @@ private struct AppearanceSamples: View {
                         }
                     }
                 }
-                .frame(maxWidth: stacked ? 56 : 105)
-                .frame(height: stacked ? 40 : 50)
+                .frame(maxWidth: stacked ? 68 : .infinity)
+                .frame(height: stacked ? 46 : 62)
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(picked ? UniColor.link : UniColor.mist, lineWidth: picked ? 2 : 1))
                 .accessibilityHidden(true)
-                Text(mode.title).font(.footnote.weight(picked ? .semibold : .medium))
-                    .frame(maxWidth: .infinity, alignment: stacked ? .leading : .center)
-                Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                    .font(.body).accessibilityHidden(true)
+                HStack(spacing: 5) {
+                    Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                        .uniFont(14, weight: .medium)
+                        .accessibilityHidden(true)
+                    Text(mode.title).uniFont(13, weight: picked ? .semibold : .medium)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: stacked ? .leading : .center)
             }
             .foregroundStyle(picked ? UniColor.link : UniColor.secondary)
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -351,11 +393,17 @@ private struct AppearanceSamples: View {
         let ink = UniColor.inkSoft
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 5) {
-                Circle().fill(UniColor.link).frame(width: 9, height: 9)
-                Capsule().fill(ink).frame(height: 3).padding(.trailing, 7)
+                Circle().fill(UniColor.link.opacity(0.75)).frame(width: 10, height: 10)
+                VStack(alignment: .leading, spacing: 3) {
+                    Capsule().fill(ink).frame(height: 3.5).padding(.trailing, 7)
+                    Capsule().fill(ink.opacity(0.38)).frame(height: 2.5).padding(.trailing, 12)
+                }
+                Spacer(minLength: 1)
             }
-            Capsule().fill(ink.opacity(0.52)).frame(height: 2.5)
-            Capsule().fill(ink.opacity(0.35)).frame(height: 2.5).padding(.trailing, 12)
+            Capsule().fill(ink.opacity(0.40)).frame(height: 2.5).padding(.trailing, 10)
+            Capsule().fill(ink.opacity(0.23)).frame(height: 2.5)
+            Capsule().fill(UniColor.link.opacity(0.32)).frame(height: 4).padding(.horizontal, 7)
+                .padding(.top, 1)
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

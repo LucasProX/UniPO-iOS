@@ -151,11 +151,11 @@ struct MeetingList: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            StripPicker(labels: Self.names, selected: Self.names[mode], tint: ExchangeColor.coral) {
+            StripPicker(labels: Self.names, selected: Self.names[mode], tint: UniColor.link, textOnly: true) {
                 mode = Self.names.firstIndex(of: $0) ?? 0
             }
             ScrollView {
-                LazyVStack(spacing: 12) {
+                LazyVStack(spacing: 0) {
                     if loadedScope == scope, phase != .background {
                         ForEach(page.rows) { appointment in
                             MeetingEntry(meeting: appointment, returned:revalidate)
@@ -165,8 +165,8 @@ struct MeetingList: View {
                     } else if phase == .active {
                         UniBusy("正在核对预约")
                     }
-                }.padding(.horizontal, 14).padding(.vertical, 12)
-            }.background(UniColor.paper).refreshable { await load(false) }
+                }.padding(.horizontal, 18).padding(.bottom, 16)
+            }.background(UniColor.surface).refreshable { await load(false) }
         }
         .navigationTitle(itemID == nil ? "面交记录" : "物品预约").navigationBarTitleDisplayMode(.inline)
         .task(id: "\(scope):\(version)") {
@@ -219,51 +219,91 @@ private struct MeetingEntry: View {
     @State private var snapshotOnly = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
     private var time: String { meeting.timeLabel }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                UniAvatar(url: meeting.peer.avatarUrl, name: meeting.peer.nickname, size: 33, shape: .circle)
-                Text(meeting.peer.nickname).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Text(meeting.selling ? "买家" : "卖家").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text(meeting.stateName).font(.footnote.bold()).foregroundStyle(meeting.pending ? ExchangeColor.coral : UniColor.secondary)
+    private var contact: some View {
+        let stacked = typeSize >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            HStack(spacing: 10) {
+                UniAvatar(url: meeting.peer.avatarUrl, name: meeting.peer.nickname, size: 40, shape: .circle)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(meeting.peer.nickname).font(.subheadline.weight(.semibold)).lineLimit(stacked ? nil : 2)
+                    Text(meeting.selling ? "买家" : "卖家").font(.caption).foregroundStyle(UniColor.secondary)
+                }
             }
+            if !stacked { Spacer(minLength: 0) }
+            Label(meeting.stateName, systemImage: meeting.needsReply ? "clock" : meeting.pending ? "calendar" : "tray")
+                .foregroundStyle(meeting.needsReply ? UniColor.link : UniColor.secondary)
+                .font(.footnote.weight(.medium))
+        }
+    }
+
+    private var terms: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if snapshotOnly {
-                Text(meeting.title).font(.headline).lineLimit(2)
-                Text("原物品已不可见，仍可按这份面交记录确认收货或致谢。").font(.footnote).foregroundStyle(.secondary)
+                Text(meeting.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                Text("原物品已不可见，仍可按这份面交记录确认收货或致谢。").font(.footnote).foregroundStyle(UniColor.secondary)
             } else {
                 NavigationLink { MarketProduct(id: meeting.itemId) } label: {
                     HStack {
-                        Text(meeting.title).font(.headline).lineLimit(2)
+                        Text(meeting.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         Spacer()
-                        Image(systemName: "chevron.forward").foregroundStyle(.secondary).font(.caption)
-                    }.multilineTextAlignment(.leading)
-                }.buttonStyle(.plain)
+                        Image(systemName: "chevron.forward").foregroundStyle(UniColor.tertiary).font(.caption)
+                    }
+                    .frame(minHeight: 44).multilineTextAlignment(.leading).contentShape(Rectangle())
+                }.buttonStyle(TactileButton(scale: 0.99))
             }
-            HStack(alignment:.firstTextBaseline,spacing:7) {
-                Text(meeting.priceLabel).font(.footnote).foregroundStyle(.secondary)
-                Text(CampusMoney.price(meeting.priceCents)).font(.headline.bold()).foregroundStyle(ExchangeColor.coral)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(meeting.priceLabel).font(.footnote).foregroundStyle(UniColor.secondary)
+                Text(CampusMoney.price(meeting.priceCents)).font(.title3.weight(.semibold))
+                    .foregroundStyle(UniColor.ink).monospacedDigit()
             }
             if meeting.priceCents != meeting.listingCents || meeting.revision > 0 {
                 Text("原标价 \(CampusMoney.price(meeting.listingCents))  ·  \(meeting.proposedBySeller ? "卖家" : "买家")提议")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(UniColor.secondary)
             }
-            VStack(alignment:.leading,spacing:7) {
-                Label(time, systemImage:"calendar").font(.subheadline.weight(.semibold))
-                Label(meeting.place, systemImage:"mappin.and.ellipse").textSelection(.enabled)
-            }.frame(maxWidth:.infinity,alignment:.leading).padding(12)
-                .background(UniColor.paper,in:RoundedRectangle(cornerRadius:12))
-            if meeting.status == "ACCEPTED" {
-                DisclosureGroup("当面验货清单", isExpanded: $inspect) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("1. 在约定的公共场所碰面，先核对款式与配件。")
-                        Text("2. 测试功能，确认瑕疵和最终价格。")
-                        Text("3. 交接完成后，卖家标记卖出，买家确认收货。")
-                    }.font(.footnote).padding(.top, 7)
+            VStack(alignment: .leading, spacing: 9) {
+                Label(time, systemImage: "calendar").font(.subheadline.weight(.medium))
+                Label(meeting.place, systemImage: "mappin.and.ellipse").textSelection(.enabled)
+            }
+            .foregroundStyle(UniColor.inkSoft)
+            .padding(.vertical, 5).padding(.leading, 13)
+            .overlay(alignment: .leading) { Capsule().fill(UniColor.link.opacity(0.42)).frame(width: 2) }
+        }
+    }
+
+    private var checklist: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Button {
+                withAnimation(reduced ? nil : UniMotion.change) { inspect.toggle() }
+            } label: {
+                HStack {
+                    Label("当面验货清单", systemImage: "checklist")
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.footnote).rotationEffect(.degrees(inspect ? 180 : 0))
                 }
+                .foregroundStyle(UniColor.link).frame(minHeight: 44).contentShape(Rectangle())
             }
+            .buttonStyle(TactileButton(scale: 0.99)).accessibilityValue(inspect ? "已展开" : "已收起")
+            if inspect {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("1. 在约定的公共场所碰面，先核对款式与配件。")
+                    Text("2. 测试功能，确认瑕疵和最终价格。")
+                    Text("3. 交接完成后，卖家标记卖出，买家确认收货。")
+                }
+                .font(.footnote).foregroundStyle(UniColor.secondary).transition(reduced ? .identity : .opacity)
+            }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            contact
+            terms
+            if meeting.status == "ACCEPTED" { checklist }
             if let tag = meeting.peerThanks {
                 Label("对方感谢你「\(tag)」", systemImage: "heart.fill")
                     .font(.footnote).foregroundStyle(ExchangeColor.green)
@@ -285,7 +325,8 @@ private struct MeetingEntry: View {
             }
         }
         .font(.subheadline)
-        .padding(15).background(UniColor.surface, in: RoundedRectangle(cornerRadius: 17))
+        .foregroundStyle(UniColor.ink).padding(.vertical, 19)
+        .overlay(alignment: .bottom) { Divider() }
         .fullScreenCover(isPresented: $offer) { AppointmentEditor(meeting: meeting) { _ in } }
         .fullScreenCover(item: $dialog,onDismiss:returned) { MessagesView(initialConversation: $0).environment(auth) }
         .confirmationDialog(prompt, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
@@ -306,14 +347,19 @@ private struct MeetingEntry: View {
     }
 
     private func controls(expired: Bool) -> some View {
-        let columns = [GridItem(.adaptive(minimum:typeSize.isAccessibilitySize ? 220 : 106),spacing:8)]
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 9), count: typeSize >= .xxLarge ? 1 : 2)
         return LazyVGrid(columns:columns,alignment:.leading,spacing:9) {
                 if busy { UniBusy() }
-                if !snapshotOnly { Button("联系同学") { perform("CHAT") } }
+                if !snapshotOnly { Button { perform("CHAT") } label: { Text("联系同学").frame(maxWidth: .infinity) } }
                 if meeting.needsReply {
-                    if !expired { Button("确认预约") { confirm = "ACCEPT" }.buttonStyle(UniAction(primary:true)) }
-                    Button(expired ? "重新约时间" : "换个条件") { offer = true }
-                    Button("拒绝") { confirm = "DECLINE" }
+                    if !expired {
+                        Button { confirm = "ACCEPT" } label: { Text("确认预约").frame(maxWidth: .infinity) }
+                            .buttonStyle(UniAction(primary: true))
+                    }
+                    Button { offer = true } label: {
+                        Text(expired ? "重新约时间" : "换个条件").frame(maxWidth: .infinity)
+                    }
+                    Button { confirm = "DECLINE" } label: { Text("拒绝").frame(maxWidth: .infinity) }
                 } else if meeting.pending {
                     Button("取消预约") { confirm = "CANCEL" }
                 }

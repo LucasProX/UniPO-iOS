@@ -332,7 +332,7 @@ private struct ToolHome: View {
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var rangeSelection
-    @ScaledMetric(relativeTo: .body) private var tileWidth: CGFloat = 98
+    @Environment(\.horizontalSizeClass) private var width
     @ScaledMetric(relativeTo: .body) private var actionWidth: CGFloat = 154
     @FocusState private var focused: Bool
     @StateObject private var library: ToolLibrary
@@ -477,7 +477,7 @@ private struct ToolHome: View {
                     Button { query = "" } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(UniColor.tertiary)
                             .frame(width: 44, height: 44)
-                    }.accessibilityLabel("清空搜索")
+                    }.buttonStyle(TactileButton()).accessibilityLabel("清空搜索")
                 }
             }
             .padding(.leading, 12).padding(.trailing, query.isEmpty ? 12 : 0)
@@ -515,7 +515,7 @@ private struct ToolHome: View {
                             }
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                    .buttonStyle(TactileButton(scale: 0.98)).accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("tools.section." + tab.id.rawValue)
                 }
             }
@@ -527,7 +527,7 @@ private struct ToolHome: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
                 quickAction(.scan).frame(minWidth: min(260, actionWidth))
-                Rectangle().fill(UniColor.mist).frame(width: 1, height: 30)
+                Rectangle().fill(UniColor.mist).frame(width: 1, height: 38)
                 quickAction(.sign).frame(minWidth: min(260, actionWidth))
             }
             VStack(spacing: 0) {
@@ -537,8 +537,8 @@ private struct ToolHome: View {
             }
         }
         .padding(.vertical, 3)
-        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .padding(.top, 12).padding(.bottom, 2).id("actions")
+        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.top, 9).padding(.bottom, 2).id("actions")
         ForEach(toolGroups.indices, id: \.self) { index in
             let group = toolGroups[index]
             grid(group.0, group.1.filter { !quickTools.contains($0) }).id("group:\(index)")
@@ -613,41 +613,58 @@ private struct ToolHome: View {
 
     private func quickAction(_ kind: ToolKind) -> some View {
         toolButton(kind) {
-            HStack(spacing: 11) {
-                if arranging { indicator(kind) }
-                else { ServiceGlyph(kind.outline, size: 26, ink: UniColor.link) }
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 10) {
+                if !typeSize.isAccessibilitySize {
+                    ToolArtwork(kind: kind, size: 43)
+                        .overlay(alignment: .topTrailing) {
+                            if arranging { indicator(kind).offset(x: 4, y: -2) }
+                        }
+                } else if arranging { indicator(kind) }
+                VStack(alignment: .leading, spacing: 4) {
                     Text(kind == .scan ? "拍照提字" : "签一份 PDF").uniFont(15, weight: .semibold)
                         .foregroundStyle(UniColor.ink)
-                    Text(kind.shortName).uniFont(12).foregroundStyle(UniColor.secondary)
+                    Text(kind == .scan ? "中英文识别" : "手写后导出").uniFont(12).foregroundStyle(UniColor.secondary)
                 }
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(.horizontal, 10).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 62)
+            .padding(.horizontal, 8).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 68)
         }
     }
 
+    private var columns: [GridItem] {
+        if typeSize.isAccessibilitySize { return [GridItem(.flexible())] }
+        if width == .regular || height == .compact {
+            return [GridItem(.adaptive(minimum: typeSize >= .xxLarge ? 145 : 104), spacing: 8)]
+        }
+        return Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize >= .xxLarge ? 2 : 3)
+    }
+
     private func grid(_ title: String, _ tools: [ToolKind]) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            Text(title).uniFont(17, weight: .semibold).foregroundStyle(UniColor.ink)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 5))
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(title).uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
                 .accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: min(220, tileWidth)), spacing: 4)], spacing: 5) {
+            LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(tools) { kind in
                     toolButton(kind) {
-                        VStack(spacing: 8) {
-                            ToolArtwork(kind: kind, size: 26)
-                                .frame(width: 60)
+                        layout {
+                            ToolArtwork(kind: kind, size: 39)
+                                .frame(width: 51)
                                 .overlay(alignment: .topTrailing) { if arranging { indicator(kind) } }
-                            Text(kind.shortName).uniFont(14, weight: .regular)
-                                .fixedSize(horizontal: false, vertical: true).foregroundStyle(UniColor.ink)
+                            Text(typeSize.isAccessibilitySize ? kind.info.name : kind.shortName)
+                                .uniFont(14, weight: .medium).foregroundStyle(UniColor.inkSoft)
+                                .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .center)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 69).padding(.vertical, 3)
+                        .frame(maxWidth: .infinity, minHeight: 70,
+                               alignment: typeSize.isAccessibilitySize ? .leading : .center)
                     }
                 }
             }
-            if title != toolGroups.last?.0 { Divider().opacity(0.62) }
-        }.padding(.top, 18)
+            if title != toolGroups.last?.0 { UniInsetRule().padding(.top, 2) }
+        }.padding(.top, 17)
     }
 
     private func toolRow(_ kind: ToolKind, divider: Bool) -> some View {
@@ -656,7 +673,7 @@ private struct ToolHome: View {
             HStack(spacing: 7) {
                 toolButton(kind) {
                     HStack(spacing: 12) {
-                        if !typeSize.isAccessibilitySize { ToolArtwork(kind: kind, size: 26) }
+                        if !typeSize.isAccessibilitySize { ToolArtwork(kind: kind, size: 40) }
                         VStack(alignment: .leading, spacing: 4) {
                             Text(kind.info.name).uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
                             Text(kind.summary).uniFont(13).foregroundStyle(UniColor.secondary)
@@ -672,43 +689,80 @@ private struct ToolHome: View {
                             .foregroundStyle(saved ? UniColor.link : UniColor.secondary)
                             .frame(width: 44, height: 44)
                     }
+                    .buttonStyle(TactileButton())
                     .accessibilityLabel((saved ? "取消收藏" : "收藏") + kind.info.name)
                 }
             }
             .padding(.vertical, 13)
-            if divider { Divider().padding(.leading, typeSize.isAccessibilitySize ? 0 : 38) }
+            if divider { UniInsetRule(leading: typeSize.isAccessibilitySize ? 0 : 52) }
         }
     }
 
     private var privacy: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                disclosure("设备端处理", mark: .shield,
-                           text: "文件工具免费使用。只处理你选中的文档、笔迹和照片，不上传原件。云盘文件可能需要联网下载，保存和分享的位置由你确认。")
-                Divider()
-                disclosure("本机记录", mark: .history, text: library.guest
-                    ? "访客的收藏、最近使用和日程记录仅保存在这台设备，其他访客也能看到。"
-                    : "收藏、最近使用和日程记录按账号保存在本机，不会自动同步。")
-                Button("清除本机工具记录", role: .destructive) { clearing = true }
-                    .frame(minHeight: 44)
+                disclosure("设备端处理", id: "tools.privacy.device", artwork: .scan,
+                           text: "文件工具免费使用。文档、照片与签名只在本机处理，原件不会上传。云盘中的文件可能需要联网下载。")
+                Text("导出后，由你选择保存位置或分享对象。")
+                    .font(.subheadline).lineSpacing(3).foregroundStyle(UniColor.secondary)
+                UniInsetRule()
+                disclosure("本机记录", id: "tools.privacy.records", artwork: .calendar,
+                           text: library.guest
+                               ? "访客的工具收藏、最近使用和日程只保存在这台设备。其他使用这台设备的访客也能看到。"
+                               : "收藏、最近使用、课表和日程按账号保存在这台设备，不会自动同步。")
+                localUsage
+                UniInsetRule()
+                VStack(alignment: .leading, spacing: 5) {
+                    Button(role: .destructive) { clearing = true } label: {
+                        Label("清除本机工具记录", systemImage: "trash")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(UniColor.danger)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(TactileButton())
                     .confirmationDialog("清除当前身份在本机的工具收藏、最近使用、课表、日程及求职记录？",
                                         isPresented: $clearing, titleVisibility: .visible) {
                         Button("清除所有记录", role: .destructive) { library.clear() }
+                        Button("取消", role: .cancel) {}
                     }
+                    Text("清除后，课表、日程和求职记录也会删除，课表偏好将被重置。已导出的文件会保留。")
+                        .font(.footnote).foregroundStyle(UniColor.secondary).lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .padding(22).frame(maxWidth: 680, alignment: .leading)
+            .padding(.horizontal, 22).padding(.vertical, 18)
+            .frame(maxWidth: 680, alignment: .leading).frame(maxWidth: .infinity)
         }
-        .background(UniColor.surface.ignoresSafeArea())
+        .background(UniColor.surface)
         .navigationTitle("关于工具").navigationBarTitleDisplayMode(.inline)
     }
 
-    private func disclosure(_ title: String, mark: ServiceMark, text: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 9) {
-                ServiceGlyph(mark, size: 21)
-                Text(title).font(.headline).foregroundStyle(UniColor.ink).accessibilityAddTraits(.isHeader)
+    private var localUsage: some View {
+        let layout = typeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
+            usage("收藏工具", count: library.shelf.favorites.count)
+            usage("最近使用", count: library.shelf.recent.count)
+        }
+    }
+
+    private func usage(_ title: String, count: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(String(count)).font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(UniColor.ink)
+            Text(title).font(.footnote).foregroundStyle(UniColor.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(title) \(count) 项")
+    }
+
+    private func disclosure(_ title: String, id: String, artwork: ToolKind, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                ToolArtwork(kind: artwork, size: 34)
+                Text(title).font(.headline).foregroundStyle(UniColor.ink)
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier(id)
             }
-            Text(text).font(.body).lineSpacing(5).foregroundStyle(UniColor.secondary)
+            Text(text).font(.body).lineSpacing(5).foregroundStyle(UniColor.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -730,27 +784,29 @@ private struct ToolHome: View {
 }
 
 extension ToolKind {
-    var outline: ServiceMark {
+    /// These images belong to the application asset catalogue, including the
+    /// simulator and personal builds, not the Swift package resource bundle.
+    var artwork: String {
         switch self {
-        case .photosPDF: return .photograph
-        case .pdf: return .pages
-        case .sign: return .signature
-        case .scan: return .scanner
-        case .text: return .text
-        case .resize: return .resize
-        case .portrait: return .portrait
-        case .stitch: return .stitch
-        case .schedule: return .timetable
-        case .calendar: return .date
-        case .grades: return .grades
-        case .target: return .target
-        case .countdown: return .countdown
-        case .map: return .map
-        case .resume: return .resume
-        case .jobs: return .jobs
-        case .bills: return .bills
-        case .rota: return .rota
-        case .draw: return .draw
+        case .photosPDF: return "tool_photos"
+        case .pdf: return "tool_pdf"
+        case .sign: return "tool_sign"
+        case .scan: return "tool_scan"
+        case .text: return "tool_text"
+        case .resize: return "tool_resize"
+        case .portrait: return "tool_portrait"
+        case .stitch: return "tool_stitch"
+        case .schedule: return "tool_schedule"
+        case .calendar: return "tool_calendar"
+        case .grades: return "tool_grades"
+        case .target: return "tool_target"
+        case .countdown: return "tool_countdown"
+        case .map: return "tool_map"
+        case .resume: return "tool_resume"
+        case .jobs: return "tool_jobs"
+        case .bills: return "tool_bills"
+        case .rota: return "tool_rota"
+        case .draw: return "tool_draw"
         }
     }
 }
@@ -760,6 +816,8 @@ struct ToolArtwork: View {
     let size: CGFloat
 
     var body: some View {
-        ServiceGlyph(kind.outline, size: min(size, 34)).frame(width: size, height: size)
+        Image(kind.artwork).renderingMode(.original).resizable()
+            .interpolation(.high).scaledToFit().frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
