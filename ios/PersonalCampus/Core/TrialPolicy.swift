@@ -104,19 +104,36 @@ extension TrialCampus {
         return ids
     }
 
+    // A report about a previous revision is not a lease on the next unpublished letter.
+    // Escalation shares only this envelope. A claim also ends other reviewers' access.
+    func canReadEscalatedLetter(_ ticket:TrialRow, postID:Int64, owner:Int64) -> Bool {
+        let state = ticket.tdText("status")
+        guard ticket.tdText("targetType") == "POST", ticket.tdInt("targetId") == postID,
+              ticket.tdInt("authorId") == owner, mayReviewTrialCase(ticket),
+              state == "PENDING" || (state == "IN_PROGRESS" && ticket.tdInt("assignee") == who),
+              let letter = trFind("trialLetters",ticket.tdInt("letterId")),
+              letter.tdText("state") == "escalated", letter.tdInt("targetId") == postID,
+              letter.tdInt("account") == owner else { return false }
+        return true
+    }
+
     func trialReviewPost(_ ticket:TrialRow) -> TrialRow? {
         guard ticket.tdText("targetType") == "POST", mayReviewTrialCase(ticket) else { return nil }
         let id = ticket.tdInt("targetId")
         if let row = trFind("posts",id), row.tdInt("authorId") == ticket.tdInt("authorId"),
            ["published","pending","hidden","removed"].contains(row.tdText("status")) {
+            if row.tdText("status") == "pending", row.localFlag("anonymous") || row.tdText("lane") == "LETTER" {
+                guard canReadEscalatedLetter(ticket,postID:id,owner:row.tdInt("authorId")) else { return nil }
+            }
             var post = presentPost(row)
             post["authorId"] = nil
             post["status"] = row.tdText("status") == "hidden" ? "removed" : row.tdText("status")
             return post
         }
         // Handed-off letters seeded before a post record existed are always read anonymously.
-        guard let letter = trFind("trialLetters",ticket.tdInt("letterId")), letter.tdText("state") == "escalated"
-        else { return nil }
+        guard trFind("posts",id) == nil,
+              canReadEscalatedLetter(ticket,postID:id,owner:ticket.tdInt("authorId")),
+              let letter = trFind("trialLetters",ticket.tdInt("letterId")) else { return nil }
         let hidden:TrialRow = ["id":0,"uid":"00000000","nickname":"匿名同学","level":0]
         return letter.tdOnly(["title","content","images","tags"]).tdPlus([
             "id":id,"author":hidden,"anonymous":true,"status":"pending","board":"school",

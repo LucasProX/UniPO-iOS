@@ -412,7 +412,7 @@ extension TrialCampus {
             if !blocked(id) {
                 profile["bio"] = user["bio"]
                 profile["backgroundUrl"] = user["backgroundUrl"]
-                profile["xp"] = mine || (user["showLevel"] as? Bool) != false ? user.localID("xp") : 0
+                profile["xp"] = mine ? user.localID("xp") : 0
                 if mine || showGrade { profile["entryYear"] = user["entryYear"] }
             }
             return ["profile":profile,"stats":trialStats(id),"mine":who == id,"following":follows(who,id),

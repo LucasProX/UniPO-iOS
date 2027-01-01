@@ -262,7 +262,7 @@ extension TrialCampus {
             row.filter { ["id", "title", "category", "startsAt"].contains($0.key) }
         }
         var publicView: TrialRow = ["level": levelVisible ? profile.localID("level") : 0,
-                                    "xp": levelVisible ? profile.localID("xp") : 0,
+                                    "xp": user == who ? profile.localID("xp") : 0,
                                     "attendedCount": activities.count, "recentActivities": recent, "badges": earned]
         if levelVisible { publicView["levelTitle"] = profile["levelTitle"] }
         if user == who || profile.localFlag("showGrade") { publicView["termLabel"] = achievements["termLabel"] }

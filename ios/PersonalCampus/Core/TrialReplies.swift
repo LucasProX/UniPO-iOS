@@ -36,15 +36,24 @@ extension TrialCampus {
         if r.method == "POST" {
             let text = r.body.localText("content").trimmingCharacters(in:.whitespacesAndNewlines)
             guard !text.isEmpty else { throw deny("请输入回复内容") }
-            let next = nextID()
             let parent = r.body.localID("parentId")
             let target = list.first { $0.localID() == parent }
             guard parent == 0 || target != nil else { throw deny("原评论已不可见") }
+            let receipt = r.submissionKey.flatMap { $0.isEmpty ? nil : "commentReceipt:\(who):\($0)" }
+            if let receipt, let previous = state[receipt] as? NSNumber {
+                guard let existing = list.first(where:{ $0.localID() == previous.int64Value }),
+                      existing.localID("authorId") == who, existing.localID("parentId") == parent,
+                      existing.localText("content") == text else { throw deny("这条评论已处理，请刷新后再试") }
+                return commentView(existing,rows:list)
+            }
+            let next = nextID()
             let root = target?.localID("rootId") ?? next
             var item: TrialRow = ["id":next,"authorId":who,"rootId":root,"postId":id,"content":text,
                                   "likeCount":0,"createdAt":iso(),"status":"published"]
             if parent > 0 { item["parentId"] = parent }
             state["comments"] = rows("comments") + [item]
+            trialAdjustXP(who,amount:4)
+            if let receipt { state[receipt] = next }
             reaction(target?.localID("authorId") ?? trFind("posts",id)?.localID("authorId") ?? post.localID("authorId"),parent > 0 ? "REPLY":"COMMENT",post:id,comment:item)
             return commentView(item,rows:list)
         }

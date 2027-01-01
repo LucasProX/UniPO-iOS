@@ -10,7 +10,9 @@ public struct SchoolWordList: Codable, Hashable, Sendable {
 
     public static let defaults = [
         "代考包过", "出售四六级答案", "有偿替考", "代刷校园跑", "有偿代签到", "代办假学生证",
-        "出售学生信息", "收购实名校园卡", "高价回收银行卡", "出租收款码跑分", "刷单垫付返佣", "裸聊敲诈"
+        "出售学生信息", "收购实名校园卡", "高价回收银行卡", "出租收款码跑分", "刷单垫付返佣", "裸聊敲诈",
+        "有偿人肉搜索", "出售开房记录", "出售同学隐私照", "招募网络水军",
+        "代开假实习证明", "博彩包赔", "色情视频出售", "迷药出售"
     ]
 
     public static func canonical(_ value: String) -> String {
@@ -36,7 +38,8 @@ public struct SchoolWordList: Codable, Hashable, Sendable {
     /// Match the submitted fields independently, so the end of a title cannot join the start of a body.
     public static func match(in fields: [String], terms: [String]) -> String? {
         for field in fields where !field.isEmpty {
-            let text = canonical(field)
+            // Keep normal spaces and field boundaries, discard invisible format marks.
+            let text = String(canonical(field).unicodeScalars.filter { $0.properties.generalCategory != .format })
             if let hit = terms.first(where: { !$0.isEmpty && text.contains($0) }) { return hit }
         }
         return nil

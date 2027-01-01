@@ -302,9 +302,15 @@ struct SocialPassportView: View {
                 .uniGroupedSurface()
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Toggle("展示等级与经验", isOn: Binding(get: { book.showLevel }, set: { on in
+                    Toggle(isOn: Binding(get: { book.showLevel }, set: { on in
                         update(book) { $0.showLevel = on }
-                    }))
+                    })) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("展示等级")
+                            Text("经验值仅自己可见").font(.footnote).foregroundStyle(UniColor.secondary)
+                        }
+                        .padding(.vertical, 8)
+                    }
                     .toggleStyle(.switch).tint(UniColor.link)
                     .uniFont(15, weight: .medium).frame(minHeight: 56)
                     .accessibilityIdentifier("passport.level")

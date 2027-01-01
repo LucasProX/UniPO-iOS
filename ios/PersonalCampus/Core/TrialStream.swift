@@ -376,8 +376,7 @@ extension TrialCampus {
                     (letter.tdDate("holdUntil") ?? .distantPast) > Date()
             case "escalated":
                 return rows("trialCases").contains { ticket in
-                    ticket.tdInt("letterId") == letter.tdID && ticket.tdInt("targetId") == id &&
-                    ["IN_PROGRESS","PENDING"].contains(ticket.tdText("status")) && mayReviewTrialCase(ticket)
+                    ticket.tdInt("letterId") == letter.tdID && canReadEscalatedLetter(ticket,postID:id,owner:owner)
                 }
             default: return false
             }
