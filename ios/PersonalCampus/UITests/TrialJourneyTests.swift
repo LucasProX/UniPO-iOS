@@ -626,8 +626,21 @@ final class TrialJourneyTests: XCTestCase {
         tap(movie)
         require(difference)
         XCTAssertEqual(difference.label, "「草地电影」比「树下音乐会」多 2 票")
+        let heading = app.descendants(matching: .any).matching(identifier: "poll.result.heading").firstMatch
+        require(heading)
+        XCTAssertEqual(heading.label, "得票明细")
+        let share = app.descendants(matching: .any).matching(identifier: "poll.result.share").firstMatch
+        require(share)
+        XCTAssertTrue(share.isHittable)
         capture(app, "trial-80-poll-balance", anchor: difference)
-        tap(movie)
+        let music = app.buttons["poll.balance.right"]
+        tap(music)
+        require(difference)
+        let fewer = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "「树下音乐会」比「草地电影」少 2 票"), object: difference
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [fewer], timeout: 5), .completed)
+        tap(music)
         XCTAssertTrue(difference.waitForNonExistence(timeout: 5))
         // Both pages share the same title. Prove the return using the original
         // selected filter and list row, not a transient navigation title.

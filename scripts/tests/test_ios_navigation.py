@@ -514,6 +514,22 @@ class PagePresentationTests(unittest.TestCase):
         self.assertIn("explore.isSelected", dismissed)
         self.assertIn("XCTAssertFalse(publish.isSelected)", dismissed)
 
+    def test_two_choices_compare_without_promising_a_third_place(self):
+        detail = (FEATURES / "CampusDetail.swift").read_text(encoding="utf-8-sig")
+        self.assertIn('leaders.contains { $0.rank == 3 } ? "前三名" : "得票明细"', detail)
+        self.assertIn("同票并列", detail)
+        self.assertIn("comparison(publicStandings(entry))", detail)
+        self.assertIn("unaccounted == 0 ? ordered : []", detail)
+        balance = (FEATURES / "PollResultMotion.swift").read_text(encoding="utf-8-sig")
+        self.assertIn("second.votes == total - first.votes", balance)
+        self.assertIn("still ? nil : UniMotion.settle", balance)
+        self.assertIn("if !size.isAccessibilitySize { beam }", balance)
+        self.assertNotIn("APIClient", balance)
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        poll = journey.split("private func checkPollComparison(", 1)[1].split("private func checkMarketFilters(", 1)[0]
+        for expected in ("多 2 票", "少 2 票", "得票明细", "poll.result.share", "difference.waitForNonExistence"):
+            self.assertIn(expected, poll)
+
     def test_launcher_groups_actions_without_announcing_the_grip_as_an_alert(self):
         for menu, parent, lock, hidden in (
             ("PublishMenu", "RootView", "!showCompose", "showCompose || auth.loginRequested"),

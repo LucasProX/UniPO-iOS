@@ -331,31 +331,49 @@ struct CampusDetail: View {
         }
     }
 
+    private func votingSummary(_ entry: CampusItem) -> some View {
+        let stack = type >= .xxLarge
+        let layout = stack ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                           : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Label("投票已结束", systemImage: "checkmark.circle.fill")
+                .font(.headline).foregroundStyle(UniColor.jade)
+            Text("共 \(entry.points) 票").font(.subheadline.weight(.medium))
+                .foregroundStyle(UniColor.secondary).monospacedDigit()
+            if !stack { Spacer(minLength: 0) }
+            if let result = CampusStanding.summary(for: entry, choices: children, at: Date()) {
+                ShareLink(item: result) {
+                    Label("分享结果", systemImage: "square.and.arrow.up")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(UniColor.ink)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(UniColor.paper, in: Capsule())
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButton())
+                .accessibilityIdentifier("poll.result.share")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     @ViewBuilder private func finalResults(_ entry:CampusItem) -> some View {
         let ranking = CampusStanding.results(ballot:entry.id,choices:children)
         let leaders = ranking.filter(\.medal)
         let others = ranking.filter { !$0.medal }
         Section {
-            let statusLayout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:6))
-                : AnyLayout(HStackLayout(spacing:8))
-            statusLayout {
-                Label("投票已结束",systemImage:"checkmark.circle.fill").font(.headline).foregroundStyle(UniColor.jade)
-                if !type.isAccessibilitySize { Spacer() }
-                Text("共 \(entry.points) 票").font(.subheadline.bold()).monospacedDigit()
-            }
+            votingSummary(entry)
             comparison(publicStandings(entry))
             if loading && ranking.isEmpty { UniBusy("正在核对结果") }
             else if ranking.isEmpty && problem == nil { Text("没有可见的选项").foregroundStyle(.secondary) }
             else if leaders.isEmpty && !ranking.isEmpty { Text("没有选项获得票数，本次不排名。").foregroundStyle(.secondary) }
-            if let result = CampusStanding.summary(for:entry,choices:children,at:Date()) {
-                ShareLink(item:result) { Label("分享结果",systemImage:"square.and.arrow.up") }
-            }
         }
         if !leaders.isEmpty {
             Section {
                 ForEach(leaders) { standing in resultLine(standing,total:entry.points) }
             } header: {
-                Text(leaders.contains(where:\.tied) ? "前三名 · 同票并列" : "前三名")
+                let title = leaders.contains { $0.rank == 3 } ? "前三名" : "得票明细"
+                Text(leaders.contains(where: \.tied) ? title + " · 同票并列" : title)
+                    .accessibilityIdentifier("poll.result.heading")
             }
         }
         if !others.isEmpty || cursor != nil {

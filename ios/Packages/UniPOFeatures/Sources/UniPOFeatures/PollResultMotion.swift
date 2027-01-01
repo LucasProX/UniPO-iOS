@@ -68,10 +68,8 @@ struct PollBalancePanel: View {
     }
 
     private var beam: some View {
-        let weight = Double(result.left.votes) / Double(result.total)
-        return GeometryReader { proxy in
-            BalanceBeam(leftShare: weight, inspectLeft: selectedLeft)
-                .animation(still ? nil : UniMotion.settle, value: weight)
+        GeometryReader { proxy in
+            BalanceBeam(result: result, inspectLeft: selectedLeft)
                 .contentShape(Rectangle())
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 10)
@@ -85,12 +83,13 @@ struct PollBalancePanel: View {
                         }
                 )
         }
-        .frame(height: 44)
+        .frame(height: 74)
         .accessibilityHidden(true)
     }
 
     private func side(_ side: PollBalance.Side, left: Bool) -> some View {
         let marked = selectedLeft == left
+        let accent = left ? UniInsetAccent.peach : .aqua
         let share = Double(side.votes) / Double(result.total)
         let layout = size >= .xxLarge
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
@@ -112,7 +111,7 @@ struct PollBalancePanel: View {
             }
             .padding(.vertical, 5).padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: size >= .xxLarge ? .leading : .center)
-            .background(marked ? UniColor.ink.opacity(0.075) : Color.clear,
+            .background(marked ? accent.bright.opacity(0.12) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -126,44 +125,87 @@ struct PollBalancePanel: View {
 }
 
 private struct BalanceBeam: View {
-    let leftShare: Double
+    let result: PollBalance
     let inspectLeft: Bool?
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var settled = false
+
+    // Both hanging points are calculated from one tilt. The pans stay level.
+    private var travel: CGFloat {
+        let share = Double(result.left.votes) / Double(result.total)
+        return still || settled ? CGFloat(share - 0.5) * 24 : 0
+    }
 
     var body: some View {
         GeometryReader { proxy in
-            let reach = max(1, proxy.size.width * 0.25)
-            let travel = CGFloat(leftShare - 0.5) * 14
+            let reach = max(1, proxy.size.width * 0.25 + 3)
             let halfLength = (reach * reach + travel * travel).squareRoot()
             let angle = atan2(-Double(travel), Double(reach))
+            let halfTray = min(30, reach * 0.58)
             ZStack {
-                Capsule().fill(UniColor.tertiary.opacity(0.52))
-                    .frame(width: 3, height: 17).offset(y: 9)
-                Capsule().fill(UniColor.tertiary.opacity(0.52))
-                    .frame(width: 20, height: 2).offset(y: 17)
-                Capsule().fill(UniColor.ink)
-                    .frame(width: halfLength * 2, height: 2.5)
+                Capsule().fill(UniColor.tertiary.opacity(0.46))
+                    .frame(width: 3.5, height: 48).offset(y: 24)
+                Capsule().fill(UniColor.tertiary.opacity(0.55))
+                    .frame(width: 28, height: 4).offset(y: 48)
+                Capsule().fill(UniColor.inkSoft)
+                    .frame(width: halfLength * 2, height: 3)
                     .rotationEffect(.radians(angle))
-                Circle().fill(UniColor.surface).frame(width: 9, height: 9)
-                    .overlay { Circle().strokeBorder(UniColor.ink, lineWidth: 2.5) }
-                pan(left: true).offset(x: -reach, y: travel - 4)
-                pan(left: false).offset(x: reach, y: -travel - 4)
+                Circle().fill(UniColor.surface).frame(width: 11, height: 11)
+                    .overlay { Circle().strokeBorder(UniColor.inkSoft, lineWidth: 3) }
+                BalanceTray(halfWidth: halfTray, votes: result.left.votes, accent: .peach,
+                            inspecting: inspectLeft == true)
+                    .offset(x: -reach, y: travel)
+                BalanceTray(halfWidth: halfTray, votes: result.right.votes, accent: .aqua,
+                            inspecting: inspectLeft == false)
+                    .offset(x: reach, y: -travel)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
+            .offset(y: 19 - proxy.size.height / 2)
+            .animation(still ? nil : UniMotion.settle, value: travel)
         }
+        .onAppear { settled = true }
+    }
+}
+
+/// The slips are decorative. Exact totals are available on the two buttons.
+/// A five-slip cap keeps the view count constant even for school-wide voting.
+private struct BalanceTray: View {
+    let halfWidth: CGFloat
+    let votes: Int
+    let accent: UniInsetAccent
+    let inspecting: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private let drop: CGFloat = 36
+    private var layers: Int { min(5, max(0, votes)) }
+    private func slip(_ index: Int) -> some View {
+        let width = halfWidth * (1.06 - CGFloat(index) * 0.145)
+        return Capsule()
+            .fill(accent.illustration)
+            .frame(width: width, height: 3.8)
+            .offset(y: drop - 7.5 - 4.85 * CGFloat(index))
+            .transition(still ? .identity : .opacity.combined(with: .offset(x: 0, y: -7)))
     }
 
-    private func pan(left: Bool) -> some View {
-        let inspecting = inspectLeft == left
-        let hasVotes = left ? leftShare > 0 : leftShare < 1
-        return VStack(spacing: 1) {
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(inspecting ? UniInsetAccent.peach.illustration : UniInsetAccent.graphite.illustration)
-                .frame(width: 15, height: 9)
-                .scaleEffect(inspecting ? 1.16 : 1, anchor: .bottom)
-                .opacity(hasVotes ? 1 : 0)
-            Capsule().fill(inspecting ? UniColor.warmLabel : UniColor.ink)
-                .frame(width: 45, height: 5)
+    var body: some View {
+        ZStack {
+            Path { cord in
+                cord.move(to: CGPoint(x: 0, y: drop))
+                cord.addLine(to: CGPoint(x: halfWidth, y: 0))
+                cord.addLine(to: CGPoint(x: halfWidth * 2, y: drop))
+            }
+            .stroke(UniColor.tertiary.opacity(contrast == .increased ? 1 : 0.44),
+                    style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+            .frame(width: halfWidth * 2, height: drop)
+            .offset(y: drop / 2)
+            Circle().fill(UniColor.inkSoft).frame(width: 6, height: 6)
+            Capsule().fill(accent.bright)
+                .frame(width: 2 * halfWidth + 3, height: inspecting ? 5 : 4)
+                .offset(y: drop)
+            ForEach(0..<layers, id: \.self) { index in slip(index) }
         }
+        .animation(still ? nil : UniMotion.transition, value: layers)
     }
 }
 
