@@ -174,12 +174,14 @@ struct RoomTranscript: View {
                 .overlay(alignment:.bottomTrailing) {
                     if !atEnd && (!nearby || unseen) && !ordered.isEmpty {
                         Button { jump(reader) } label: {
-                            HStack(spacing:6) {
-                                Image(systemName:"arrow.down")
-                                if unseen { Text("有新消息") }
-                            }.font(.subheadline.bold()).padding(.horizontal,14).frame(minWidth:44,minHeight:44)
+                            LatestMessageLabel(count: unseen ? 1 : 0, title: unseen ? "有新消息" : "",
+                                               latest: ordered.last?.id, live: foreground && ordered.last?.mine == false)
+                                .font(.subheadline.bold()).padding(.horizontal,14).frame(minWidth:44,minHeight:44)
                                 .softActionSurface(radius:17)
-                        }.accessibilityLabel("回到最新消息").padding(12)
+                        }
+                        .buttonStyle(TactileButton(scale: 0.96))
+                        .accessibilityLabel("回到最新消息")
+                        .accessibilityValue(unseen ? "有新消息" : "").padding(12)
                     }
                 }
                 .task(id:receipt) {
@@ -259,6 +261,7 @@ struct RoomAuthorName: View {
 }
 
 struct RoomBubble: View {
+    @State private var copied: SocialCopy?
     let line: RoomLine
     let detail: RoomDetail
     let handle: (RoomIntent) -> Void
@@ -274,7 +277,10 @@ struct RoomBubble: View {
                 .font(.footnote).foregroundStyle(UniColor.tertiary).padding(.vertical,6)
         } else {
             HStack(alignment:.top,spacing:9) {
-                if line.mine { Spacer(minLength:size.isAccessibilitySize ? 8 : 50) }
+                if line.mine {
+                    CopyMargin(minimum: size.isAccessibilitySize ? 8 : 50, mine: true, item: line.id,
+                               receipt: $copied)
+                }
                 else if showAuthor {
                     UserProfileLink(uid:author.uid,name:author.nickname) {
                         UniAvatar(url:author.avatarUrl,name:author.nickname,size:36,shape:.circle)
@@ -286,7 +292,10 @@ struct RoomBubble: View {
                         .uniContextMenu { actions }
                     if !line.reactions.isEmpty { stamps }
                 }
-                if !line.mine { Spacer(minLength:size.isAccessibilitySize ? 0 : 19) }
+                if !line.mine {
+                    CopyMargin(minimum: size.isAccessibilitySize ? 0 : 19, mine: false, item: line.id,
+                               receipt: $copied)
+                }
             }
             .modifier(ChatReplyGesture(enabled:detail.canSend) { handle(.reply(line)) })
             .coversChat(report != nil)
@@ -305,8 +314,8 @@ struct RoomBubble: View {
             Button { handle(.react(line,stamp.emoji)) } label: {
                 HStack(spacing:4) {
                     Text(RoomEmoji.glyph(stamp.emoji)).font(.footnote)
-                    Text("\(stamp.count)").font(.caption.weight(.semibold))
-                        .contentTransition(reduced ? .identity : .numericText())
+                    Text("\(stamp.count)").font(.caption.weight(.semibold)).monospacedDigit()
+                        .contentTransition(reduced ? .identity : .numericText(value: Double(stamp.count)))
                 }
                 .foregroundStyle(stamp.mine ? UniColor.link : UniColor.secondary)
                 .padding(.horizontal,9).padding(.vertical,5)
@@ -338,7 +347,9 @@ struct RoomBubble: View {
         }
         Button("查看上下文",systemImage:"scope") { handle(.view(line.id)) }
         if !line.content.isEmpty {
-            Button("复制文字",systemImage:"doc.on.doc") { UIPasteboard.general.string = line.content }
+            Button("复制文字",systemImage:"doc.on.doc") {
+                copied = SocialCopy.write(line.content, item: line.id)
+            }
         }
         if !line.mine, author.role.active {
             Button("私信",systemImage:"bubble.left") { handle(.direct(author)) }

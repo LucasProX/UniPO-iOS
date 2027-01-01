@@ -437,6 +437,7 @@ struct CampusBoard: View {
                 if item.kind == .poll && scope.isEmpty { CampusBallotPreview(item:item) }
                 else { CampusRow(item:item) }
             }
+            .accessibilityIdentifier(item.kind == .poll ? "campus.poll.open.\(item.id)" : "campus.item.open.\(item.id)")
         }
         if let errorText { UniErrorState(errorText) { Task { await load(reset:cursor == nil) } } }
         else if cursor != nil {

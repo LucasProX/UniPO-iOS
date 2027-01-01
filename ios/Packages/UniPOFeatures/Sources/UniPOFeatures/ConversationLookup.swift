@@ -378,6 +378,7 @@ private enum DirectMediaFilter: String, CaseIterable {
 }
 
 struct ChatFinder: View {
+    @State private var copied: SocialCopy?
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var size
     @Environment(AuthStore.self) private var auth
@@ -546,6 +547,7 @@ struct ChatFinder: View {
                     HStack(alignment:.top,spacing:9) {
                         UniAvatar(url:mine ? auth.profile?.avatarUrl : conversation.peer.avatarUrl,
                                   name:mine ? "我" : conversation.peer.nickname,size:36,shape:.circle)
+                            .copyCompletion($copied, item: message.id)
                             .accessibilityHidden(true)
                         ChatMomentHeading(name:mine ? "我" : conversation.peer.nickname,time:message.createdAt)
                     }
@@ -569,7 +571,9 @@ struct ChatFinder: View {
                 .accessibilityIdentifier("direct.history.context")
                 .uniContextMenu(enabled: !message.content.isEmpty) {
                     if !message.content.isEmpty {
-                        Button("复制",systemImage:"doc.on.doc") { UIPasteboard.general.string = message.content }
+                        Button("复制",systemImage:"doc.on.doc") {
+                            copied = SocialCopy.write(message.content, item: message.id)
+                        }
                     }
                 }
             VStack(spacing:2) {

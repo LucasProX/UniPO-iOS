@@ -108,19 +108,21 @@ struct SocialPassportView: View {
         let gained = book.days.first { $0.date == book.today }?.xp ?? reward
         return VStack(spacing:10) {
             layout {
-                VStack(alignment:.leading,spacing:6) {
-                    Label {
+                HStack(spacing:10) {
+                    CampusStreakFlame(streak:book.streak, best:book.bestStreak, logged:book.checkedInToday)
+                    VStack(alignment:.leading,spacing:5) {
                         Text("连续签到 \(book.streak) 天")
-                    } icon: {
-                        Image(systemName:book.checkedInToday ? "flame.fill" : "flame")
-                            .foregroundStyle(book.checkedInToday ? UniColor.gold : UniColor.secondary)
-                    }.font(.headline)
-                    Text("累计 \(book.totalDays) 天 · 最长 \(book.bestStreak) 天")
-                        .font(.footnote).foregroundStyle(UniColor.secondary).monospacedDigit()
-                    if gained > 0 && book.checkedInToday {
-                        Text("今天 +\(gained) 经验").font(.footnote.weight(.medium))
-                            .foregroundStyle(UniColor.jade).monospacedDigit()
+                            .font(.headline).foregroundStyle(UniColor.ink).monospacedDigit()
+                            .contentTransition(reduce ? .identity : .numericText())
+                        Text("累计 \(book.totalDays) 天 · 最长 \(book.bestStreak) 天")
+                            .font(.footnote).foregroundStyle(UniColor.secondary).monospacedDigit()
+                        if gained > 0 && book.checkedInToday {
+                            Text("今天 +\(gained) 经验").font(.footnote.weight(.semibold))
+                                .foregroundStyle(UniColor.warmLabel).monospacedDigit()
+                                .transition(reduce ? .identity : .opacity.combined(with:.offset(y:4)))
+                        }
                     }
+                    .animation(reduce ? nil : UniMotion.transition, value:book.checkedInToday)
                 }
                 .fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
                 Button {
@@ -145,7 +147,7 @@ struct SocialPassportView: View {
                 }.frame(minHeight:44).contentShape(Rectangle())
             }.buttonStyle(TactileButton(scale:0.985))
             .accessibilityIdentifier("passport.calendar")
-        }.padding(.horizontal,16).padding(.top,16).padding(.bottom,5).uniGroupedSurface()
+        }.padding(.horizontal,16).padding(.top,16).padding(.bottom,5).uniInsetCard(.sun, radius:21)
     }
 
     private func badgeChoice(_ book: SocialPassport, compact: Bool = false) -> some View {

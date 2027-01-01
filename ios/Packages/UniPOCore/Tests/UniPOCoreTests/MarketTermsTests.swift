@@ -146,6 +146,22 @@ final class MarketTermsTests: XCTestCase {
         XCTAssertFalse(entry("ACCEPTED").proposalExpired(at:date.addingTimeInterval(7200)))
     }
 
+    func testSellerListingActionsFinishAtSoldAndReleaseLegacyHolds() {
+        for (status, allowed) in [
+            ("LISTED", ["OFFLINE", "SOLD", "DELETE"]), ("OFFLINE", ["LISTED", "SOLD", "DELETE"]),
+            ("RESERVED", ["LISTED", "SOLD"]), ("SOLD", ["DELETE"]), ("REMOVED", [])
+        ] {
+            let listing = item(status, mine:true)
+            for target in ["LISTED", "OFFLINE", "SOLD", "RESERVED", "DELETE", "ACCEPTED"] {
+                XCTAssertEqual(listing.canManageListing(as:9, target:target), allowed.contains(target))
+                XCTAssertFalse(listing.canManageListing(as:10, target:target))
+                XCTAssertFalse(item(status).canManageListing(as:9, target:target))
+                XCTAssertFalse(item(status, mine:true, version:0).canManageListing(as:9, target:target))
+            }
+        }
+        XCTAssertTrue(item("RESERVED", mine:true).saleNotice("LISTED").contains("结束原来的安排"))
+    }
+
     func testEditAndStatusEffectsAreDistinct() {
         XCTAssertTrue(item("LISTED").editNotice(price:46000).contains("更新后的物品信息"))
         XCTAssertTrue(item("LISTED").editNotice(price:0).contains("免费送"))

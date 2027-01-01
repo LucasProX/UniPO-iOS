@@ -54,7 +54,7 @@ struct ChatEntry<Actions: View>: View {
     var body: some View {
         VStack(spacing:0) {
             if let issue { ChatEntryNote(note:issue) { self.issue = nil } }
-            if let file { preview(file).transition(.move(edge:.bottom).combined(with:.opacity)) }
+            if let file { preview(file).transition(reduced ? .identity : .incomingDraft) }
             controls
             if count > limit - 100 {
                 Text("\(count)/\(limit)").font(.caption.monospacedDigit())
@@ -63,7 +63,7 @@ struct ChatEntry<Actions: View>: View {
             }
         }
         .disabled(sending || preparing)
-        .animation(reduced ? nil : UniMotion.change,value:file != nil)
+        .animation(reduced ? nil : UniMotion.transition, value:file != nil)
         .onChange(of:auth.authenticationRevision) { _,_ in reset() }
         .onDisappear { if !photo && !files && picked == nil { reset() } }
         .coversChat(photo || files)
@@ -110,21 +110,7 @@ struct ChatEntry<Actions: View>: View {
                         .frame(width:44,height:44).contentShape(Rectangle())
                 }.buttonStyle(TactileButton(scale:0.94)).accessibilityLabel("提醒群成员")
             } else {
-                Button(action:send) {
-                    Group {
-                        if sending { UniBusy().controlSize(.small).tint(UniColor.link) }
-                        else if size.isAccessibilitySize {
-                            Image(systemName:"arrow.up").font(.headline.weight(.semibold))
-                        } else { Text("发送").font(.subheadline.weight(.semibold)).fixedSize() }
-                    }
-                    .foregroundStyle(ready ? UniColor.actionInk : UniColor.tertiary)
-                    .padding(.horizontal,12).frame(minWidth:38,minHeight:38)
-                    .background(ready ? UniColor.actionFill : UniColor.paper,in:RoundedRectangle(cornerRadius:17,style:.continuous))
-                    .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
-                }
-                .buttonStyle(TactileButton(scale: 0.97, preserveBusyLabel: true))
-                .disabled(!ready).accessibilityLabel("发送")
-                .animation(reduced ? nil : UniMotion.feedback,value:ready)
+                SocialSendButton(ready: ready, sending: sending, send: send)
             }
         }
         .padding(.leading,7).padding(.trailing,10)
@@ -248,6 +234,7 @@ struct DirectEntry: View {
                         .buttonStyle(TactileButton()).foregroundStyle(UniColor.secondary)
                         .disabled(store.isSending)
                 }.padding(.leading, 16).padding(.trailing, 6)
+                    .transition(reduced ? .identity : .incomingDraft)
             }
             if let target = store.replyToId {
                 HStack(spacing:8) {
@@ -259,7 +246,7 @@ struct DirectEntry: View {
                     }.accessibilityLabel("取消引用").disabled(store.isSending)
                 }
                 .padding(.leading,14).padding(.trailing,6)
-                .transition(reduced ? .opacity : .move(edge:.bottom).combined(with:.opacity))
+                .transition(reduced ? .identity : .incomingDraft)
             }
             if store.confirmRestoredText {
                 HStack(spacing:8) {
@@ -278,7 +265,8 @@ struct DirectEntry: View {
             }
             .disabled(store.priceReview != nil)
         }.padding(.vertical,6).background(UniColor.surface)
-            .animation(reduced ? nil : UniMotion.change,value:store.replyToId)
+            .animation(reduced ? nil : UniMotion.transition, value:store.replyToId)
+            .animation(reduced ? nil : UniMotion.transition, value:store.draftSource?.id)
             .animation(reduced ? nil : UniMotion.change,value:store.priceReview?.id)
             .onChange(of:store.priceReview?.id) { _, change in if change != nil { typing = false } }
             .onChange(of:store.replyFocus) { _,_ in typing = true }

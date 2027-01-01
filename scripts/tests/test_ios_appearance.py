@@ -83,7 +83,10 @@ class IOSAppearanceTests(unittest.TestCase):
         self.assertEqual(self.colors["actionFill"], ("242426", "F4F4F5"))
         self.assertEqual(self.colors["sentBubble"], ("F0F0F2", "333338"))
         for path in PACKAGES.glob("UniPO*/Sources/*/*.swift"):
-            values = {v.upper() for v in re.findall(HEX + r"(?![a-fA-F0-9])", path.read_text(encoding="utf-8"))}
+            contents = path.read_text(encoding="utf-8")
+            values = {v.upper() for v in re.findall(r"(?:0x|#)([a-fA-F0-9]{6})(?![a-fA-F0-9])", contents)}
+            for rgb in re.findall(r"\b(?:UI)?Color\(\s*red:\s*([0-9.]+),\s*green:\s*([0-9.]+),\s*blue:\s*([0-9.]+)", contents):
+                values.add("".join(f"{round(float(v) * 255):02X}" for v in rgb))
             self.assertFalse(forbidden & values, path.name)
 
     def test_enabled_buttons_include_tint_over_both_actual_surfaces(self):

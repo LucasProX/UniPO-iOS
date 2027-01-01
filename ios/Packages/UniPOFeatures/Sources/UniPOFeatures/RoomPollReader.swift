@@ -5,6 +5,33 @@ import UniPOUI
 private extension RoomPoll {
     var accent: Color { UniColor.link }
     var symbol: String { mode == .time ? "calendar.badge.clock" : "chart.bar.fill" }
+
+    var validCounts: Bool {
+        guard voters >= 0, (2...8).contains(options.count),
+              Set(options.map(\.number)).count == options.count,
+              options.allSatisfy({ (0...voters).contains($0.votes) }) else { return false }
+        var remaining = voters
+        for option in options {
+            if mode == .one && option.votes > remaining { return false }
+            remaining = max(0, remaining - option.votes)
+        }
+        return remaining == 0
+    }
+
+    var balance: PollBalance? {
+        guard mode == .one, options.count == 2, validCounts else { return nil }
+        let sides = options.sorted { $0.number < $1.number }
+        return PollBalance(.init(name: sides[0].title(minutes: minutes), votes: sides[0].votes),
+                           .init(name: sides[1].title(minutes: minutes), votes: sides[1].votes),
+                           total: voters)
+    }
+
+    func place(_ option: RoomPollOption) -> String? {
+        guard option.votes > 0 else { return nil }
+        let position = 1 + options.filter { $0.votes > option.votes }.count
+        let tied = options.contains { $0.number != option.number && $0.votes == option.votes }
+        return (tied ? "并列" : "") + "第 \(position) 名"
+    }
     func caption(_ now: Date) -> String {
         if decision != nil { return "时间已确定" }
         if ended(at:now) { return "投票已结束" }
@@ -42,7 +69,7 @@ struct RoomPollTile: View {
                         .font(.caption).foregroundStyle(UniColor.secondary)
                 }
                 HStack(spacing: 6) {
-                    if !size.isAccessibilitySize { bars }
+                    if !size.isAccessibilitySize && poll.validCounts && poll.voters > 0 { bars }
                     Spacer(minLength: 0)
                     Text(poll.ended(at: tick.date) ? "查看结果" : (!poll.selected.isEmpty ? "查看投票" :
                         (poll.mode == .time ? "选择时段" : "参与投票")))
@@ -87,6 +114,8 @@ struct RoomPollReader: View {
     @State private var finish = false
     @State private var revision = UUID()
     @State private var refreshPending = false
+    @State private var orderByCount: Bool?
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         Group {
@@ -138,9 +167,7 @@ struct RoomPollReader: View {
                     Button { Task { await load() } } label: { Label(issue + " · 刷新",systemImage:"arrow.clockwise") }
                         .font(.footnote).foregroundStyle(UniColor.danger)
                 }
-                ForEach(poll.options) { option in
-                    row(option,line:line,poll:poll,closed:closed)
-                }
+                choices(line, poll, closed: closed)
                 Text("只展示票数和你自己的选择。选择可以在截止前修改或撤回，退群后会移除你的票。"
                      + (poll.mode == .one ? "" : "每项占比按参与人数计算。"))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -175,41 +202,121 @@ struct RoomPollReader: View {
         .tint(poll.accent)
     }
 
-    private func row(_ option: RoomPollOption,line: RoomLine,poll: RoomPoll,closed: Bool) -> some View {
-        let picked = (closed ? poll.selected : selection.picks).contains(option.number)
-        let chosen = option.number == poll.chosen
-        let accent = poll.accent
-        let conflict = !closed && option.conflicts(minutes:poll.minutes,with:check)
-        let ratio = min(1,Double(option.votes)/Double(max(1,poll.voters)))
-        return Button {
-            withAnimation(reduced ? nil : UniMotion.change) {
-                selection.toggle(option.number,line:line)
+    private func choices(_ line: RoomLine, _ poll: RoomPoll, closed: Bool) -> some View {
+        let canRank = poll.mode != .time && poll.options.count > 2 && poll.validCounts && poll.voters > 0
+        let ranked = canRank && (orderByCount ?? closed)
+        let rows = ranked ? poll.options.sorted {
+            $0.votes == $1.votes ? $0.number < $1.number : $0.votes > $1.votes
+        } : poll.options
+        return VStack(alignment:.leading,spacing:11) {
+            if let balance = poll.balance {
+                PollBalancePanel(result:balance).id(line.id)
             }
-        } label: {
-            VStack(alignment:.leading,spacing:9) {
-                HStack(alignment:.firstTextBaseline,spacing:8) {
-                    Image(systemName:picked ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(picked ? accent : Color.secondary)
-                        .accessibilityHidden(true)
-                    Text(verbatim:option.title(minutes:poll.minutes)).font(.body.weight(.medium))
-                        .foregroundStyle(.primary).multilineTextAlignment(.leading)
-                    Spacer(minLength:2)
-                    Text("\(option.votes) 票").monospacedDigit().font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary).contentTransition(reduced ? .identity : .numericText())
+            if canRank {
+                HStack(spacing:12) {
+                    Text(ranked ? "当前排名" : "投票选项").font(.subheadline.weight(.semibold))
+                    Spacer(minLength:0)
+                    Button {
+                        withAnimation(reduced ? nil : UniMotion.settle) { orderByCount = !ranked }
+                    } label: {
+                        Label(ranked ? "恢复原序" : "按票数排序",systemImage:"arrow.up.arrow.down")
+                            .font(.footnote.weight(.medium)).foregroundStyle(UniColor.inkSoft)
+                            .frame(minHeight:44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(TactileButton(scale:0.98))
+                    .accessibilityIdentifier("group.poll.order")
+                    .accessibilityHint("只调整显示顺序，不更改已选项")
                 }
-                if chosen { Label("已定时间",systemImage:"calendar.badge.checkmark").font(.footnote).foregroundStyle(accent) }
-                if conflict { Text("与我的安排冲突，仍可选择").font(.footnote).foregroundStyle(UniColor.secondary) }
-                UniMeter(value:ratio).tint(chosen || picked ? accent : accent.opacity(0.38))
-                    .animation(reduced ? nil : UniMotion.transition,value:ratio)
             }
-            .padding(15)
-            .background(chosen || picked ? accent.opacity(0.09) : UniColor.paper,
-                        in:RoundedRectangle(cornerRadius:16,style:.continuous))
-            .overlay {
-                if picked || chosen { RoundedRectangle(cornerRadius:16).strokeBorder(accent.opacity(0.46),lineWidth:1) }
+            ForEach(rows) { option in
+                if closed || !canSend {
+                    row(option,poll:poll,closed:closed,ranked:ranked)
+                        .accessibilityElement(children:.combine)
+                } else {
+                    Button {
+                        withAnimation(reduced ? nil : UniMotion.change) {
+                            selection.toggle(option.number,line:line)
+                        }
+                    } label: {
+                        row(option,poll:poll,closed:false,ranked:ranked)
+                    }
+                    .buttonStyle(TactileButton(scale:0.986))
+                    .disabled(busy)
+                    .accessibilityAddTraits(selection.picks.contains(option.number) ? .isSelected : [])
+                    .accessibilityHint("更改本次选择，提交后计票")
+                    .accessibilityIdentifier("group.poll.choice.\(option.number)")
+                }
             }
-        }.buttonStyle(.plain).disabled(closed || busy || !canSend)
-            .accessibilityAddTraits(picked ? .isSelected : [])
+        }
+        .animation(reduced ? nil : UniMotion.transition, value:rows.map(\.number))
+    }
+
+    private func row(_ option: RoomPollOption,poll: RoomPoll,closed: Bool,ranked: Bool) -> some View {
+        let picked = (closed || !canSend ? poll.selected : selection.picks).contains(option.number)
+        let chosen = option.number == poll.chosen
+        let conflict = !closed && option.conflicts(minutes:poll.minutes,with:check)
+        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:7))
+                                     : AnyLayout(HStackLayout(alignment:.top,spacing:10))
+        return VStack(alignment:.leading,spacing:10) {
+            layout {
+                HStack(alignment:.top,spacing:10) {
+                    if !closed && canSend {
+                        CampusTaskMark(done:picked, square:poll.mode != .one)
+                    }
+                    VStack(alignment:.leading,spacing:4) {
+                        if ranked, let placement = poll.place(option) {
+                            Text(placement).font(.caption.weight(.semibold)).foregroundStyle(UniColor.secondary)
+                        }
+                        Text(verbatim:option.title(minutes:poll.minutes))
+                            .font(.body.weight(.medium)).foregroundStyle(UniColor.ink)
+                            .fixedSize(horizontal:false,vertical:true)
+                        if (closed || !canSend) && picked {
+                            Label("我的选择",systemImage:"checkmark.circle.fill")
+                                .font(.footnote.weight(.medium)).foregroundStyle(UniColor.inkSoft)
+                        }
+                    }
+                }
+                .frame(maxWidth:.infinity,alignment:.leading)
+                if poll.validCounts {
+                    totals(option,poll:poll)
+                }
+            }
+            if chosen {
+                Label("已定时间",systemImage:"calendar.badge.checkmark")
+                    .font(.footnote.weight(.medium)).foregroundStyle(UniColor.ink)
+            }
+            if conflict { Text("与我的安排冲突，仍可选择").font(.footnote).foregroundStyle(UniColor.secondary) }
+            if poll.validCounts {
+                PollShareTrack(votes:option.votes,total:poll.voters,emphasized:chosen || picked)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(15)
+        .frame(maxWidth:.infinity,minHeight:52,alignment:.leading)
+        .background(picked || chosen ? UniColor.ink.opacity(0.045) : UniColor.paper,
+                    in:RoundedRectangle(cornerRadius:17,style:.continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius:17,style:.continuous)
+                .strokeBorder(UniColor.ink.opacity(picked || chosen ? 0.58 : 0),lineWidth:1.35)
+                .allowsHitTesting(false)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func totals(_ option:RoomPollOption,poll:RoomPoll) -> some View {
+        let layout = size >= .xxLarge ? AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:8))
+                                     : AnyLayout(VStackLayout(alignment:.trailing,spacing:4))
+        return layout {
+            Text("\(option.votes) 票").font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
+                .contentTransition(reduced ? .identity : .numericText(value:Double(option.votes)))
+            if poll.voters > 0 {
+                Text(Double(option.votes)/Double(poll.voters),format:.percent.precision(.fractionLength(1)))
+                    .font(.caption).foregroundStyle(UniColor.secondary)
+            }
+        }
+        .monospacedDigit()
+        .fixedSize(horizontal:size < .xxLarge,vertical:true)
+        .animation(reduced ? nil : UniMotion.change,value:option.votes)
     }
 
     private func submitBar(_ line: RoomLine,_ poll: RoomPoll) -> some View {

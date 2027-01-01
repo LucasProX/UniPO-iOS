@@ -41,6 +41,7 @@ struct CourseBoard: View {
     private var focus:CourseFocus? { term.nextFocus(now) }
     @State private var dates = CourseDateSelection()
     @State private var todayRequest = 0
+    @State private var agendaTarget: String?
     @State private var editing: CourseEditRequest?
     @State private var panel: CoursePanel?
     @State private var selection: CampusLesson?
@@ -120,12 +121,7 @@ struct CourseBoard: View {
                         dates.browse(week:week, day:day, now:now)
                     }
                 }
-                ScrollViewReader { scroll in
-                    list
-                        .onChange(of: todayRequest) { _, _ in
-                            if typeSize.isAccessibilitySize { scroll.scrollTo(selectedDay, anchor: .top) }
-                        }
-                }
+                agenda
             }
             UniColor.mist.frame(height:0.5)
             weekFooter
@@ -302,7 +298,7 @@ struct CourseBoard: View {
                 Button { chooseLayout(mode) } label: {
                     Text(mode.rawValue)
                         .font(.footnote.weight(selected ? .semibold : .medium))
-                        .foregroundStyle(selected ? UniColor.link : UniColor.secondary)
+                        .foregroundStyle(selected ? UniColor.ink : UniColor.secondary)
                         .lineLimit(1).minimumScaleFactor(0.85)
                         .frame(minWidth:44,minHeight:30)
                         .background {
@@ -311,6 +307,7 @@ struct CourseBoard: View {
                                     .fill(UniColor.surface)
                                     .shadow(color:UniColor.artInk.opacity(0.09),radius:2,y:1)
                                     .matchedGeometryEffect(id:"mode",in:viewMark)
+                                    .transition(.identity)
                             }
                         }
                         .frame(minHeight:44)
@@ -328,7 +325,7 @@ struct CourseBoard: View {
             RoundedRectangle(cornerRadius:11,style:.continuous)
                 .fill(UniColor.paper).padding(.vertical,4)
         }
-        .animation(still ? nil : UniMotion.change,value:layout)
+        .animation(still ? nil : UniMotion.settle,value:layout)
         .sensoryFeedback(.selection,trigger:layout)
     }
 
@@ -410,7 +407,43 @@ struct CourseBoard: View {
         .accessibilityLabel("课表设置")
     }
 
-    private var list: some View {
+    private var agenda: some View {
+        let entries = lessons
+        let day = entries.filter { $0.course.day == selectedDay }
+        let next: CourseFocus? = focus.flatMap { item in
+            StudyClock.day(item.lesson.start) == StudyClock.day(now) ? item : nil
+        }
+        return ScrollViewReader { scroll in
+            VStack(spacing:0) {
+                if !typeSize.isAccessibilitySize, verticalSize != .compact, day.count > 1 {
+                    CourseAgendaTimeline(lessons:day, focus:next, target:agendaTarget) { lesson in
+                        agendaTarget = lesson.id
+                        withAnimation(still ? nil : UniMotion.transition) {
+                            scroll.scrollTo("agenda." + lesson.id, anchor:.center)
+                        }
+                    }
+                }
+                agendaList(entries, focus:next)
+            }
+            .onChange(of:selectedDay) { _, _ in agendaTarget = nil }
+            .onChange(of:week) { _, _ in agendaTarget = nil }
+            .onChange(of:term.id) { _, _ in agendaTarget = nil }
+            .onChange(of:todayRequest) { _, _ in
+                agendaTarget = nil
+                withAnimation(still ? nil : UniMotion.transition) {
+                    if let next, day.contains(where: { $0.id == next.lesson.id }) {
+                        scroll.scrollTo("agenda." + next.lesson.id, anchor:.center)
+                    } else if let first = day.first {
+                        scroll.scrollTo("agenda." + first.id, anchor:.top)
+                    } else if typeSize.isAccessibilitySize {
+                        scroll.scrollTo(selectedDay, anchor:.top)
+                    }
+                }
+            }
+        }
+    }
+
+    private func agendaList(_ lessons: [CampusLesson], focus: CourseFocus?) -> some View {
         UniDirectory {
             if lessons.isEmpty { empty }
             if !typeSize.isAccessibilitySize && !lessons.contains(where:{ $0.course.day == selectedDay }) {
@@ -432,9 +465,7 @@ struct CourseBoard: View {
                             }.accessibilityLabel("\(caption) 添加课程")
                         }
                         ForEach(today) { lesson in
-                            Button { selection = lesson } label: {
-                                CourseRow(course:lesson.course,caption:lesson.clock,look:look)
-                            }.buttonStyle(.plain).accessibilityIdentifier("course.agenda.\(lesson.course.id)")
+                            agendaLesson(lesson, focus:focus).id("agenda." + lesson.id)
                         }
                         if !today.isEmpty {
                             Button { create(day:day,cellWeek:week) } label: {
@@ -475,6 +506,37 @@ struct CourseBoard: View {
             }
             if library.guest { guestNote }
         }
+    }
+
+    private func agendaLesson(_ lesson: CampusLesson, focus: CourseFocus?) -> some View {
+        let selected = lesson.id == agendaTarget
+        let status = lesson.id == focus?.lesson.id ? focus : nil
+        return Button { selection = lesson } label: {
+            VStack(alignment:.leading,spacing:0) {
+                if let status {
+                    Label(status.active ? status.label + " · " + status.clockNote : status.label,
+                          systemImage:status.active ? "clock.fill" : "clock")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(UniColor.ink)
+                        .fixedSize(horizontal:false,vertical:true)
+                        .padding(.leading,16)
+                }
+                CourseRow(course:lesson.course,caption:lesson.clock,look:look)
+            }
+            .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
+            .contentShape(Rectangle())
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius:13,style:.continuous)
+                        .fill(UniColor.ink.opacity(0.055)).padding(-6)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .buttonStyle(TactileButton(scale:0.99))
+        .animation(still ? nil : UniMotion.change, value:selected)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("course.agenda.\(lesson.course.id)")
     }
 
     private var empty: some View {
@@ -528,4 +590,93 @@ struct CourseBoard: View {
         }
     }
 
+}
+
+/// The strip changes the reading position. Only the timetable may mark a class in progress.
+private struct CourseAgendaTimeline: View {
+    let lessons: [CampusLesson]
+    let focus: CourseFocus?
+    let target: String?
+    let choose: (CampusLesson) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    @ScaledMetric(relativeTo:.footnote) private var minimum: CGFloat = 64
+    @Namespace private var marker
+
+    private var position: String? {
+        if let target, lessons.contains(where: { $0.id == target }) { return target }
+        if let focus, lessons.contains(where: { $0.id == focus.lesson.id }) { return focus.lesson.id }
+        return nil
+    }
+
+    var body: some View {
+        let spot = position
+        GeometryReader { size in
+            let width = max(minimum, size.size.width / CGFloat(max(1, lessons.count)))
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators:false) {
+                    HStack(spacing:0) {
+                        ForEach(lessons) { lesson in
+                            time(lesson, width:width, selected:lesson.id == spot)
+                                .id("time." + lesson.id)
+                        }
+                    }
+                    .animation(still ? nil : UniMotion.settle, value:spot)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes:.horizontal)
+                .onAppear {
+                    if let spot { proxy.scrollTo("time." + spot, anchor:.center) }
+                }
+                .onChange(of:spot) { _, updated in
+                    guard let updated else { return }
+                    withAnimation(still ? nil : UniMotion.change) {
+                        proxy.scrollTo("time." + updated, anchor:.center)
+                    }
+                }
+            }
+        }
+        .frame(height:max(46,minimum * 0.65))
+        .padding(.horizontal,14)
+        .accessibilityElement(children:.contain)
+        .accessibilityLabel("按上课时间定位")
+    }
+
+    private func time(_ lesson: CampusLesson, width: CGFloat, selected: Bool) -> some View {
+        let status = lesson.id == focus?.lesson.id ? focus : nil
+        let active = status?.active == true
+        let start = String(lesson.clock.prefix(5))
+        return Button { choose(lesson) } label: {
+            VStack(spacing:4) {
+                Text(start)
+                    .font(.footnote.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(selected ? UniColor.actionInk : UniColor.inkSoft)
+                    .padding(.horizontal,9).padding(.vertical,3)
+                    .background {
+                        if selected {
+                            Capsule().fill(UniColor.actionFill)
+                                .matchedGeometryEffect(id:"time",in:marker)
+                                .transition(.identity)
+                        }
+                    }
+                HStack(spacing:4) {
+                    Rectangle().fill(UniColor.mist).frame(height:1.5)
+                        .opacity(lesson.id == lessons.first?.id ? 0 : 1)
+                    Circle()
+                        .fill(active ? UniInsetAccent.peach.bright : selected ? UniColor.actionFill : UniColor.tertiary)
+                        .frame(width:8,height:8)
+                        .scaleEffect(active || selected ? 1 : 0.65)
+                    Rectangle().fill(UniColor.mist).frame(height:1.5)
+                        .opacity(lesson.id == lessons.last?.id ? 0 : 1)
+                }
+            }
+            .frame(width:width)
+            .frame(minHeight:44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(TactileButton(scale:0.96))
+        .accessibilityLabel(start + "，" + lesson.course.name)
+        .accessibilityValue(status?.label ?? "")
+        .accessibilityHint("在当天日程中定位这节课")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("course.timeline.\(lesson.course.id)")
+    }
 }

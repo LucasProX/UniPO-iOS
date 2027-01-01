@@ -134,15 +134,18 @@ struct StudentDirectory: View {
                 .frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain)
             HStack(spacing:3) {
-                if working==value.id {
-                    UniBusy().frame(minWidth:52,minHeight:44)
-                } else if !value.following {
-                    Button(value.followedBy ? "回关":"关注") { run(value,.follow) }
-                        .buttonStyle(UniAction(primary:true)).buttonBorderShape(.capsule)
-                } else if value.followedBy {
-                    Button("私信") { run(value,.message) }.buttonStyle(UniAction()).buttonBorderShape(.capsule)
+                if value.following && value.followedBy {
+                    if working == value.id { UniBusy().frame(minWidth: 52, minHeight: 44) }
+                    else { Button("私信") { run(value,.message) }.buttonStyle(UniAction()).buttonBorderShape(.capsule) }
                 } else {
-                    Button("已关注") { unsubscribe=value }.buttonStyle(UniAction()).buttonBorderShape(.capsule).tint(.gray)
+                    let caption = value.following ? "已关注" : (value.followedBy ? "回关" : "关注")
+                    Button {
+                        if value.following { unsubscribe = value } else { run(value, .follow) }
+                    } label: {
+                        SocialFollowLabel(title: caption, following: value.following, busy: working == value.id)
+                    }
+                    .buttonStyle(TactileButton(scale: 0.95, preserveBusyLabel: true))
+                    .accessibilityLabel(caption)
                 }
                 UniMenu {
                     UniMenuOption("查看主页",systemImage:"person.crop.circle") { profile=value }

@@ -221,6 +221,8 @@ struct PinMedallion: View {
 struct CheckRecord: View {
     let book: SocialPassport
     @ScaledMetric(relativeTo:.subheadline) private var dayWidth: CGFloat = 34
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var daySelection
     @State private var page: SocialPassport?
     @State private var offset=0
     @State private var selected=""
@@ -229,7 +231,13 @@ struct CheckRecord: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AuthStore.self) private var auth
     private var month: AttendanceMonth? { AttendanceMonth.month(book.month,adding:offset) }
-    private var rows: [SocialPassport.Day] { offset==0 ? book.days : page?.days ?? [] }
+    private func records(_ month: AttendanceMonth) -> [String: SocialPassport.Day] {
+        let days = Set(month.days.prefix { $0 <= book.today })
+        let entries = offset == 0 ? book.days : (page?.days ?? [])
+        var result = [String: SocialPassport.Day]()
+        for row in entries where days.contains(row.date) { result[row.date] = row }
+        return result
+    }
     private let weekdays=["一","二","三","四","五","六","日"]
     var body: some View {
         NavigationStack {
@@ -289,60 +297,99 @@ struct CheckRecord: View {
     }
 
     private func dailyRows(_ month: AttendanceMonth) -> some View {
-        VStack(alignment:.leading,spacing:9) {
-            Text("本月已签到 \(rows.count) 天").font(.headline).padding(.vertical,8)
+        let days = records(month)
+        return VStack(alignment:.leading,spacing:9) {
+            Text("本月已签到 \(days.count) 天").font(.headline).padding(.vertical,8)
             ForEach(month.days.indices,id:\.self) { index in
                 let day=month.days[index]
                 if day <= book.today {
-                    dayRow(day,weekday:weekdays[(index+month.offset)%7])
+                    dayRow(day,weekday:weekdays[(index+month.offset)%7],record:days[day])
                     Divider()
                 }
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
 
-    private func dayRow(_ day: String,weekday: String) -> some View {
+    private func dayRow(_ day: String,weekday: String,record: SocialPassport.Day?) -> some View {
         VStack(alignment:.leading,spacing:5) {
             Text("\(Int(day.suffix(2)) ?? 0) 日  周\(weekday)" + (day==book.today ? " · 今天" : ""))
                 .font(.body.weight(.medium)).monospacedDigit()
-            if let row=rows.first(where:{ $0.date==day }) {
+            if let row=record {
                 Text("+\(row.xp) 经验 · 连续 \(row.streak) 天").foregroundStyle(UniColor.link)
             } else { Text("未签到").foregroundStyle(.secondary) }
         }.accessibilityElement(children:.combine)
     }
-
     private func calendar(_ month: AttendanceMonth) -> some View {
-        VStack(spacing:10) {
+        let days = records(month)
+        let elapsed = month.days.prefix { $0 <= book.today }.count
+        return VStack(spacing:10) {
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:0),count:7),spacing:3) {
                 ForEach(weekdays,id:\.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
                 ForEach(0..<month.offset,id:\.self) { _ in Color.clear.frame(height:32) }
-                ForEach(month.days,id:\.self) { day in
-                    let signed=rows.contains { $0.date==day }
-                    let picked=day==selected
-                    let tint = picked ? UniColor.actionFill : signed ? UniColor.link.opacity(0.13) : Color.clear
-                    Button { selected=day } label: {
-                        VStack(spacing:2) {
-                            Text(String(Int(day.suffix(2)) ?? 0)).monospacedDigit()
-                                .frame(width:dayWidth,height:dayWidth)
-                                .foregroundStyle(picked ? UniColor.actionInk : signed ? UniColor.link : Color.primary)
-                                .background(tint,in:Circle())
-                            Circle().fill(signed ? UniColor.link : Color.clear).frame(width:4,height:4)
-                        }.frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
-                    }
-                    .disabled(day>book.today)
-                    .accessibilityLabel(day).accessibilityValue(day>book.today ? "未到日期" : signed ? "已签到" : "未签到")
-                    .accessibilityAddTraits(picked ? .isSelected : [])
+                ForEach(Array(month.days.enumerated()),id:\.element) { index, day in
+                    let weekday = (index + month.offset) % 7
+                    let joinsLeft = weekday > 0 && index > 0 && days[month.days[index-1]] != nil
+                    let joinsRight = weekday < 6 && index+1 < month.days.count && days[month.days[index+1]] != nil
+                    stamp(day, signed: days[day] != nil, joinsLeft: joinsLeft, joinsRight: joinsRight)
                 }
             }.padding(.vertical,10)
-            Group {
-                if let day=rows.first(where:{ $0.date==selected }) {
-                    Text("\(day.date) · +\(day.xp) 经验 · 连续 \(day.streak) 天")
-                } else if !selected.isEmpty {
-                    Text(selected+(selected==book.today ? " · 今天还没有签到" : " · 未签到"))
-                } else { Text("本月已签到 \(rows.count) 天") }
+            HStack(spacing:13) {
+                CampusProgressRing(done:days.count, total:elapsed, label:"本月至今签到率")
+                    .accessibilityIdentifier("passport.month.progress")
+                VStack(alignment:.leading, spacing:5) {
+                    Text("本月已签到 \(days.count) 天")
+                        .font(.headline).foregroundStyle(UniColor.ink)
+                    if let day=days[selected] {
+                        Text("\(day.date) · +\(day.xp) 经验 · 连续 \(day.streak) 天")
+                    } else if month.days.contains(selected) {
+                        Text(selected+(selected==book.today ? " · 今天还没有签到" : " · 未签到"))
+                    } else { Text("选择日期查看当天记录") }
+                }.foregroundStyle(UniColor.secondary)
+                    .fixedSize(horizontal:false,vertical:true)
             }
             .monospacedDigit().padding(14).frame(maxWidth:.infinity,alignment:.leading)
-            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:UniRadius.control))
+            .uniInsetCard(.sun, radius:19)
         }
+    }
+
+    private func stamp(_ day: String, signed: Bool, joinsLeft: Bool, joinsRight: Bool) -> some View {
+        let picked = day == selected
+        let tint = UniInsetAccent.sun.bright.opacity(0.19)
+        return Button {
+            withAnimation(still ? nil : UniMotion.settle) { selected=day }
+        } label: {
+            VStack(spacing:2) {
+                Text(String(Int(day.suffix(2)) ?? 0)).monospacedDigit()
+                    .font(.subheadline.weight(signed || picked ? .semibold : .regular))
+                    .frame(width:dayWidth,height:dayWidth)
+                    .foregroundStyle(picked ? UniColor.actionInk : signed ? UniColor.ink : Color.primary)
+                    .background {
+                        if picked {
+                            Circle().fill(UniColor.actionFill)
+                                .matchedGeometryEffect(id:"day", in:daySelection)
+                                .transition(.identity)
+                        } else if day == book.today {
+                            Circle().strokeBorder(UniColor.inkSoft,lineWidth:1.4)
+                        }
+                    }
+                    .frame(maxWidth:.infinity)
+                    .background {
+                        if signed {
+                            let leading: CGFloat = joinsLeft ? 0 : dayWidth / 2
+                            let trailing: CGFloat = joinsRight ? 0 : dayWidth / 2
+                            UnevenRoundedRectangle(topLeadingRadius:leading, bottomLeadingRadius:leading,
+                                                   bottomTrailingRadius:trailing, topTrailingRadius:trailing)
+                                .fill(tint)
+                        }
+                    }
+                Circle().fill(signed ? UniColor.warmLabel : Color.clear).frame(width:4,height:4)
+            }.frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(day > book.today)
+        .accessibilityLabel(day + (day == book.today ? "，今天" : ""))
+        .accessibilityValue(day > book.today ? "未到日期" : signed ? "已签到" : "未签到")
+        .accessibilityAddTraits(picked ? .isSelected : [])
+        .accessibilityIdentifier("passport.day.\(day)")
     }
 }

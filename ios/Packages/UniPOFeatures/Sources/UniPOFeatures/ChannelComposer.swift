@@ -147,7 +147,7 @@ struct ChannelComposer: View {
                     if parentID == nil {
                         TextField("话题标题", text: $draft.title, axis: .vertical)
                             .font(.title3.weight(.semibold)).lineLimit(1...4)
-                        if draft.title.utf16.count > 100 { Text("标题最多 100 字").font(.caption).foregroundStyle(UniColor.danger) }
+                        UniWritingMeter("标题", text: draft.title, limit: 100, quiet: true)
                     }
                     TextField(parentID == nil ? "和圈内同学聊聊…" : "写下回复…", text: $draft.body, axis: .vertical)
                         .font(.body).lineLimit(4...16).frame(minHeight: 105, alignment: .topLeading)
@@ -161,8 +161,11 @@ struct ChannelComposer: View {
                     }
                     tray
                     attached
-                    Text("仅圈内可见 · \(draft.body.utf16.count)/2400")
-                        .font(.footnote).foregroundStyle(draft.body.utf16.count > 2400 ? UniColor.danger : UniColor.secondary)
+                    HStack(spacing: 9) {
+                        Text("仅圈内可见").font(.footnote).foregroundStyle(UniColor.secondary)
+                        Spacer(minLength: 0)
+                        UniWritingMeter("正文", text: draft.body, limit: 2400)
+                    }
                     if let storageWarning { Text(storageWarning).font(.footnote).foregroundStyle(UniColor.danger) }
                     else { Text("未发送的文字和图片自动保存在这台设备上。").font(.footnote).foregroundStyle(.secondary) }
                 } else if let accessIssue {

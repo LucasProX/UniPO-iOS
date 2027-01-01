@@ -133,7 +133,23 @@ public extension MarketItem {
         return changed + (status == "OFFLINE" ? "保存后仍为下架状态，重新上架后才会展示。" : "保存后，其他同学会看到更新后的物品信息。")
     }
 
+    /// A legacy hold can be released with an explicit seller action. It never
+    /// authorizes a new buyer inquiry or enables a new reservation.
+    func canManageListing(as viewer: Int64?, target: String) -> Bool {
+        guard mine, id > 0, version > 0, seller.id > 0, seller.id == viewer else { return false }
+        switch target {
+        case "LISTED": return status == "OFFLINE" || status == "RESERVED"
+        case "OFFLINE": return status == "LISTED"
+        case "SOLD": return status == "LISTED" || status == "OFFLINE" || status == "RESERVED"
+        case "DELETE": return editable || status == "SOLD"
+        default: return false
+        }
+    }
+
     func saleNotice(_ target: String) -> String {
+        if status == "RESERVED" && target == "LISTED" {
+            return "重新上架「\(title)」会结束原来的安排，让其他同学看到这件闲置。"
+        }
         switch target {
         case "LISTED": return "重新上架「\(title)」，让其他同学看到这件闲置？"
         case "DELETE": return "删除「\(title)」后无法找回。"

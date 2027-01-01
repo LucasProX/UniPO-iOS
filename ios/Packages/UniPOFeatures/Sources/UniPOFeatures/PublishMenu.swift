@@ -7,6 +7,7 @@ struct PublishMenu: View {
     let close: () -> Void
     @State private var closing = false
     @State private var drag: CGFloat = 0
+    @GestureState private var trackingGrip = false
     @State private var menuHeight: CGFloat = 367
     @State private var headerHeight: CGFloat = 62
     @Environment(\.verticalSizeClass) private var heightClass
@@ -63,19 +64,30 @@ struct PublishMenu: View {
     }
 
     private var dismissDrag: some Gesture {
-        DragGesture(minimumDistance: 7)
+        DragGesture(minimumDistance: 7, coordinateSpace: .global)
+            .updating($trackingGrip) { _, down, _ in down = true }
             .onChanged { event in
                 guard route == nil, !closing else { return }
                 let dy = event.translation.height
-                drag = dy < 0 ? -sqrt(-dy) : dy
+                // The upper stop resists over-travel. Stretch the bottom edge
+                // instead of pulling a transparent gap through the safe area.
+                drag = dy < 0 ? (reduce ? 0 : -18 * (-dy / (80 - dy))) : dy
             }
             .onEnded { event in
-                if drag > 104 || (drag > 22 && event.predictedEndTranslation.height > 190) {
+                guard route == nil, !closing else { return }
+                let delta = event.translation.height
+                let landing = event.predictedEndTranslation.height
+                if delta > 104 || (delta > 22 && landing > 190) {
                     dismiss()
                 } else {
-                    withAnimation(reduce ? nil : UniMotion.settle) { drag = 0 }
+                    returnGrip()
                 }
             }
+    }
+
+    private func returnGrip() {
+        guard drag != 0, !closing else { return }
+        withAnimation(reduce ? nil : UniMotion.settle) { drag = 0 }
     }
 
     private func dismiss() {
@@ -90,11 +102,16 @@ struct PublishMenu: View {
     private var grip: some View {
         VStack(spacing: 0) {
             Capsule().fill(UniColor.tertiary.opacity(0.27)).frame(width: 35, height: 4)
+                .scaleEffect(x: reduce ? 1 : (1 + min(0.30, abs(drag) / 230)), y: 1)
                 .padding(.top, 10).accessibilityHidden(true)
             header
         }
         .contentShape(Rectangle())
         .simultaneousGesture(dismissDrag)
+        .onChange(of: trackingGrip) { _, tracking in
+            // Interrupted drags do not always receive onEnded.
+            if !tracking { returnGrip() }
+        }
         .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
             if height > 0 && height.isFinite { headerHeight = height }
         }
@@ -118,7 +135,9 @@ struct PublishMenu: View {
         .background(UniColor.surface)
         .clipShape(PublishOutline(progress: ready || reduce ? 1 : 0))
         .shadow(color: UniColor.artInk.opacity(0.12), radius: 26, y: -4)
-        .offset(y: drag)
+        .scaleEffect(x: 1, y: 1 + max(0, -drag) / max(100, headerHeight + min(menuHeight, limit) + bottom),
+                     anchor: .bottom)
+        .offset(y: max(0, drag))
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { dismiss() }
     }
@@ -325,9 +344,12 @@ struct PublishMenu: View {
         let layout = textSize >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:0))
                                          : AnyLayout(HStackLayout(spacing:4))
         return layout { entries() }
-            .padding(.vertical,5).padding(.horizontal,8)
-            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
-            .transition(reduce ? .identity : .scale(scale: 0.96, anchor: .top).combined(with: .opacity))
+            .padding(.vertical,6).padding(.horizontal,8)
+            .uniInsetCard(.neutral, radius: 17)
+            .padding(.vertical, 4)
+            .transition(reduce ? .identity : .asymmetric(
+                insertion: .opacity.combined(with: .offset(y: -7)),
+                removal: .opacity.combined(with: .scale(scale: 0.98, anchor: .top))))
     }
 
     private func option(_ title:String,_ symbol:String,_ target:Route) -> some View {

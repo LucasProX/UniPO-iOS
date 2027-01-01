@@ -23,9 +23,12 @@ public struct UniBusy: View {
     public var body: some View {
         VStack(spacing: 9) {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced || scene != .active)) { time in
-                let period = 0.96
+                let period = 1.24
                 let angle = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
-                ring.rotationEffect(.degrees(reduced ? -48 : angle * 360))
+                let still = reduced || scene != .active
+                let wave = 0.5 - 0.5 * cos(angle * 2 * Double.pi)
+                ring(arc: still ? 0.34 : CGFloat(0.19 + 0.32 * wave))
+                    .rotationEffect(.degrees(still ? -48 : angle * 360))
                     .transaction { $0.animation = nil }
             }
             .frame(width: diameter, height: diameter)
@@ -37,11 +40,11 @@ public struct UniBusy: View {
         .accessibilityLabel(Text(title ?? "加载中"))
     }
 
-    private var ring: some View {
+    private func ring(arc: CGFloat) -> some View {
         let width: CGFloat = size == .mini ? 1.6 : 2
         return ZStack {
             Circle().stroke(.tint, lineWidth: width).opacity(contrast == .increased ? 0.34 : 0.16)
-            Circle().trim(from: 0.035, to: 0.37)
+            Circle().trim(from: 0, to: arc)
                 .stroke(.tint, style: StrokeStyle(lineWidth: width, lineCap: .round))
         }
         .padding(width / 2)

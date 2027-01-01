@@ -45,11 +45,16 @@ public struct MarketDraft: Codable, Equatable, Sendable {
         images.count == item.photos.count && images.compactMap(\.uploaded) == item.photos.map(\.id)
     }
 
+    /// New listings have no address field. Keep a previous editor's value visible
+    /// until the seller removes it. Older API versions still require a campus label.
+    public var publishedLocation: String { location.strip.isEmpty ? "校内" : location.strip }
+    public var hasPreviousLocation: Bool { publishedLocation != "校内" }
+
     public var warning: String? {
         if images.isEmpty || images.count > 9 { return "请选择一到九张实物照片" }
         if title.strip.isEmpty || title.utf16.count > 80 { return "用 80 字以内的标题介绍物品" }
         if detail.strip.isEmpty || detail.utf16.count > 1800 { return "请填写使用情况、配件或瑕疵，最多 1800 字" }
-        if location.strip.isEmpty || location.utf16.count > 80 { return "请填写方便交接的校内公共地点" }
+        if publishedLocation.utf16.count > 80 { return "上次填写的地点过长，请移除后再发布" }
         if CampusMoney.cents(price) == nil || (!original.isEmpty && CampusMoney.cents(original) == nil) {
             return "请输入有效价格，最多两位小数，不超过 100000 元"
         }

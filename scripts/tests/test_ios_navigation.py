@@ -394,7 +394,7 @@ class PagePresentationTests(unittest.TestCase):
         self.assertLess(extra.index('choose(app,id:11,'), extra.index("checkMoments(app,school:school)"))
         self.assertLess(extra.index('"light"'), extra.index("checkMoments(app,school:school)"))
         catalogue = capture_names()
-        self.assertEqual(len(catalogue), 79)
+        self.assertEqual(len(catalogue), 82)
         self.assertEqual(catalogue[24:29], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png",
                                          "trial-28-options.png", "trial-29-letter-wall.png"))
         wall = contents.split("tap(mailbox)", 1)[1].split('back(app, "表白墙"', 1)[0]
@@ -417,9 +417,26 @@ class PagePresentationTests(unittest.TestCase):
         self.assertIn("explore.isSelected", dismissed)
         self.assertIn("XCTAssertFalse(publish.isSelected)", dismissed)
 
+    def test_market_handoff_ends_at_a_removable_private_message_card(self):
+        core = IOS / "Packages/UniPOCore/Sources/UniPOCore"
+        for folder in (FEATURES, core):
+            for path in folder.glob("*.swift"):
+                with self.subTest(file=path.name):
+                    source = path.read_text(encoding="utf-8-sig")
+                    self.assertNotRegex(source, r'约面交|确认预约|market/meetings|market/items/[^\n"]+/meetings')
+                    if path.stem.startswith(("Market", "Exchange")):
+                        self.assertNotIn("确认交接", source)
+        product = (FEATURES / "MarketProduct.swift").read_text(encoding="utf-8-sig")
+        self.assertIn('barButton("感兴趣", true) { contact(item) }', product)
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        for marker in ("market.product.contact.801", "direct.draft.market.801", "移除来源",
+                       "market.inventory.802", "market.inquiries", "market.filter.summary",
+                       "market.filter.gift", "poll.balance.difference"):
+            self.assertIn(marker, journey)
+
     def test_deeper_journey_shows_content_and_preserves_source_identity(self):
         test = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
-        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,80)])
+        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,83)])
         self.assertEqual(test.count("app.screenshot()"), 1)
         for detail in ("group.info.members", "group.info.files", "chat.file.preview", "circle.file.832",
                        "market.saved.801", "course.editor.name", "activity.roster.summary", "passport.level",

@@ -40,6 +40,7 @@ struct PostDetailView: View {
     @State private var isLoading = true
     @State private var isSending = false
     @State private var errorMessage: String?
+    @State private var copiedComment: SocialCopy?
     @State private var startedConversation: ConversationView?
     @State private var conversationOwnerID: Int64?
     @State private var commentError: String?
@@ -712,7 +713,9 @@ struct PostDetailView: View {
     /// 长按评论：复制；自己的可以删除（F13），别人的可以举报。
     @ViewBuilder
     private func commentMenu(_ comment: CommentView) -> some View {
-        Button("复制", systemImage: "doc.on.doc") { UIPasteboard.general.string = comment.content }
+        Button("复制", systemImage: "doc.on.doc") {
+            copiedComment = SocialCopy.write(comment.content, item: comment.id)
+        }
         if auth.isAuthenticated, comment.author.uid == auth.profile?.publicUid {
             Button("删除", systemImage: "trash", role: .destructive) { deletingComment = comment }
         }
@@ -812,6 +815,7 @@ struct PostDetailView: View {
             if !time.isEmpty {
                 Text(time).uniFont(11).foregroundStyle(UniColor.tertiary)
                     .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: true)
+                    .copyCompletion($copiedComment, item: row.id)
             }
         }
     }
@@ -864,16 +868,16 @@ struct PostDetailView: View {
 
     private func commentHeart(_ comment: CommentView) -> some View {
         let state = commentLikes[comment.id] ?? (liked: comment.liked ?? false, count: comment.likeCount ?? 0)
-        return Button {
+        return ReactionButton(selected: state.liked) {
             Task { await toggleCommentLike(comment, current: state) }
-        } label: {
+        } label: { pulse in
             HStack(spacing: 4) {
-                ReactionMark(symbol: state.liked ? "heart.fill" : "heart", size: 15)
+                ReactionMark(symbol: state.liked ? "heart.fill" : "heart", size: 15, pulse: pulse)
                 if state.count > 0 {
-                    Text(String(state.count)).uniFont(12, weight: .medium).monospacedDigit()
-                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(state.count)))
+                    MetricDigits(count: state.count).uniFont(12, weight: .medium)
                 }
             }
+            .animation(reduceMotion ? nil : UniMotion.change, value: state.count > 0)
             .foregroundStyle(state.liked ? UniColor.link : UniColor.tertiary)
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             .contentShape(Rectangle())
@@ -905,8 +909,9 @@ struct PostDetailView: View {
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .background(UniColor.surface.ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { Rectangle().fill(UniColor.mist).frame(height: 0.7) }
+        .overlay(alignment: .top) { Rectangle().fill(UniColor.mist).frame(height: 0.7).allowsHitTesting(false) }
         .animation(reduceMotion ? nil : UniMotion.change, value: composerExpanded)
+        .animation(reduceMotion ? nil : UniMotion.transition, value: editor.parent)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("comment.composer")
     }
@@ -936,6 +941,7 @@ struct PostDetailView: View {
                 .buttonStyle(TactileButton()).disabled(isSending)
                 .accessibilityLabel("取消回复")
             }
+            .transition(reduceMotion ? .identity : .incomingDraft)
         } else if composerExpanded {
             HStack(spacing: 6) {
                 Text("参与讨论").uniFont(12, weight: .medium).foregroundStyle(UniColor.secondary)
@@ -978,24 +984,24 @@ struct PostDetailView: View {
     }
 
     private var sendButton: some View {
-        Button {
-            Task { await sendComment() }
-        } label: {
-            Group {
-                if isSending { UniBusy().tint(UniColor.link) }
-                else if commentError != nil { Text("重试").uniFont(14, weight: .semibold) }
-                else if !auth.isAuthenticated { Text("登录发送").uniFont(14, weight: .semibold) }
-                else {
-                    Image(systemName: canSendComment ? "arrow.up.circle.fill" : "arrow.up.circle")
-                        .font(.system(size: 30, weight: .medium))
+        Group {
+            if !isSending && (commentError != nil || !auth.isAuthenticated) {
+                Button {
+                    Task { await sendComment() }
+                } label: {
+                    Text(commentError == nil ? "登录发送" : "重试")
+                        .uniFont(14, weight: .semibold)
+                        .foregroundStyle(canSendComment ? UniColor.link : UniColor.tertiary)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButton(scale: 0.95))
+                .disabled(!canSendComment)
+            } else {
+                SocialSendButton(ready: canSendComment, sending: isSending) {
+                    Task { await sendComment() }
                 }
             }
-            .foregroundStyle(canSendComment ? UniColor.link : UniColor.tertiary)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(TactileButton(scale: 0.95))
-        .disabled(!canSendComment)
         .animation(reduceMotion ? nil : UniMotion.feedback, value: canSendComment)
         .accessibilityLabel(isSending ? "正在发送评论" : (auth.isAuthenticated ? "发送评论" : "登录后发送评论"))
         .accessibilityIdentifier("comment.send")

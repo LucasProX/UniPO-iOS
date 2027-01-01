@@ -541,6 +541,34 @@ final class TrialCommunityTests: XCTestCase {
         XCTAssertThrowsError(try request(c, newcomer, sent.path) as RoomLine)
     }
 
+    func testEveningPollUsesRecordedChoicesAndDoesNotRecreateRemovedSamples() throws {
+        let c = TrialCampus(directory:nil)
+        let first = try c.activate(1)
+        let ballot: CampusItem = try request(c, first, "campus/entries/840")
+        XCTAssertTrue(ballot.closed && ballot.showsChoiceTotals)
+        XCTAssertFalse(ballot.voted)
+        let entries: CampusPage = try request(c, first, "campus/entries", "GET", [:],
+                                              ["kind":"ENTRY","parentId":"840","mode":"top"])
+        let ranking = CampusStanding.results(ballot:840, choices:entries.items)
+        XCTAssertEqual(ranking.map(\.id),[8401,8402])
+        XCTAssertEqual(ranking.map { $0.choice.points },[5,3])
+        XCTAssertEqual(ballot.points,8)
+        XCTAssertThrowsError(try request(c, first, "campus/entries/8401/vote", "POST") as CampusItem)
+        var recorded: [Int64:Int] = [:]
+        for participant in [2,3,5,6,7,8,9,10] as [Int64] {
+            let viewer = try c.activate(participant)
+            let rows: CampusPage = try request(c, viewer, "campus/entries", "GET", [:],
+                                               ["kind":"ENTRY","parentId":"840"])
+            let marked = rows.items.filter(\.voted)
+            XCTAssertEqual(marked.count,1)
+            if let choice = marked.first { recorded[choice.id,default:0] += 1 }
+        }
+        XCTAssertEqual(recorded,[8401:5,8402:3])
+        c.state["trialEntries"] = c.rows("trialEntries").filter { $0.localID() != 8402 }
+        c.addTrialEveningPoll()
+        XCTAssertNil(c.trFind("trialEntries", 8402))
+    }
+
     func testBallotAndSystemMessagesArePersonal() throws {
         let c = TrialCampus(directory: nil)
         let session = try c.activate(1)

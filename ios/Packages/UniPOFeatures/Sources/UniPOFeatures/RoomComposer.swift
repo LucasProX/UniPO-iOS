@@ -26,24 +26,28 @@ struct RoomComposer: View {
             }
             if let item = draft.quote {
                 selection("arrowshape.turn.up.left",item.author.name + " · " + item.preview) { draft.reply(to:nil) }
+                    .transition(reduced ? .identity : .incomingDraft)
             }
             if let item = draft.mention {
                 selection("at",item.name) { draft.notify(nil) }
+                    .transition(reduced ? .identity : .incomingDraft)
             }
             ChatEntry(text:Binding(get:{ draft.text },set:{ draft.edit($0) }), file:draft.file,
                       focus:$typing, sending:draft.sending, valid:draft.valid, limit:1800,
                       menuTitle:"照片、文件、投票与提醒", attach:draft.attach, send:send,
                       promptMention:draft.mention == nil ? chooseStudent : nil) {
-                Button("发起投票或约时间",systemImage:"chart.bar") { typing = false; createPoll() }
-                Button("提醒群成员",systemImage:"at") { chooseStudent() }
+                UniMenuOption("发起投票或约时间",systemImage:"chart.bar") { typing = false; createPoll() }
+                UniMenuOption("提醒群成员",systemImage:"at") { chooseStudent() }
             }
         }
         .padding(.vertical,7)
         .background(UniColor.surface)
-        .overlay(alignment:.top) { Rectangle().fill(UniColor.ink.opacity(0.055)).frame(height:0.5) }
+        .overlay(alignment:.top) {
+            Rectangle().fill(UniColor.ink.opacity(0.055)).frame(height:0.5).allowsHitTesting(false)
+        }
         .disabled(draft.sending)
-        .animation(reduced ? nil : UniMotion.change,value:draft.quote?.id)
-        .animation(reduced ? nil : UniMotion.change,value:draft.mention?.id)
+        .animation(reduced ? nil : UniMotion.transition,value:draft.quote?.id)
+        .animation(reduced ? nil : UniMotion.transition,value:draft.mention?.id)
         .onChange(of:draft.quote?.id) { _,next in if next != nil { typing = true } }
         .onChange(of:draft.mention?.id) { _,next in if next != nil { typing = true } }
     }

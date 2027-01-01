@@ -97,9 +97,11 @@ struct DirectTranscript<Content: View>: View {
                 .overlay(alignment: .bottomTrailing) {
                     if !viewport.following, let last = viewport.last {
                         let count = unread.filter { $0 > last }.count
-                        jump(count > 0 ? "\(count) 条新消息" : "最新", "arrow.down") {
+                        jump(count > 0 ? "\(count) 条新消息" : "最新", "arrow.down", unread: count,
+                             latest: unread.last) {
                             end(proxy, animated: true)
                         }.accessibilityLabel("回到最新消息")
+                            .accessibilityValue(count > 0 ? "\(count) 条新消息" : "")
                     }
                 }
             }
@@ -123,13 +125,17 @@ struct DirectTranscript<Content: View>: View {
         }
     }
 
-    private func jump(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+    private func jump(_ title: String, _ icon: String, unread: Int? = nil, latest: Int64? = nil,
+                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(UniColor.link)
-                .padding(.horizontal, 14).frame(minHeight: 44)
-                .softActionSurface(radius:17)
+            Group {
+                if let unread { LatestMessageLabel(count: unread, title: title, latest: latest, live: active) }
+                else { Label(title, systemImage: icon) }
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(UniColor.link)
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            .softActionSurface(radius:17)
         }
         .buttonStyle(TactileButton(scale: 0.96)).padding(10)
     }

@@ -252,8 +252,14 @@ final class TrialJourneyTests: XCTestCase {
     }
 
     @MainActor private func checkLostItemAndSearch(_ app: XCUIApplication, school: XCUIElement) {
+        // Reading a post demotes exposed content on the next recommendation
+        // refresh. The wall's lost-and-found lane is a stable way to find it.
+        tap(app.buttons["campus.board.school"])
+        let lost = app.buttons["campus.wall.ITEM"]
+        tap(lost)
         let options = app.buttons["post.options.123"]
-        revealDetail(app, options)
+        require(options)
+        XCTAssertTrue(lost.isSelected)
         tap(options)
         tap(app.buttons["查看全文"])
         requirePage(app, "PO 详情")
@@ -281,6 +287,10 @@ final class TrialJourneyTests: XCTestCase {
         tap(app.buttons["放弃本次输入"])
         XCTAssertTrue(input.waitForNonExistence(timeout: 8))
         require(school)
+        XCTAssertTrue(lost.isSelected)
+        let forYou = app.buttons["campus.board.recommend"]
+        tap(forYou)
+        XCTAssertTrue(forYou.isSelected)
         let search = app.buttons["campus.search.open"]
         tap(search)
         let editor = app.textFields["campus.search.text"]
@@ -416,6 +426,7 @@ final class TrialJourneyTests: XCTestCase {
         capture(app, "trial-41-letter", anchor: letter)
         back(app, "校园来信", returningTo: published)
         back(app, "表白墙", returningTo: mailbox)
+        checkPollComparison(app)
         tap(market)
         let item = app.buttons["market.listing.801"]
         require(item)
@@ -434,6 +445,7 @@ final class TrialJourneyTests: XCTestCase {
         tap(toggle)
         XCTAssertEqual(item.frame.width, originalWidth, accuracy: 2)
         XCTAssertGreaterThan(second.frame.midX, item.frame.midX)
+        checkMarketFilters(app)
         tap(item)
         let product = app.descendants(matching:.any).matching(identifier:"market.product.name").firstMatch
         require(product)
@@ -501,6 +513,64 @@ final class TrialJourneyTests: XCTestCase {
     }
 
     @MainActor
+    private func checkPollComparison(_ app: XCUIApplication) {
+        let entry = app.buttons["校园投票"].firstMatch
+        tap(entry)
+        requirePage(app, "校园投票")
+        let closed = app.buttons["已结束"].firstMatch
+        tap(closed)
+        let ballot = app.descendants(matching: .any).matching(identifier: "campus.poll.open.840").firstMatch
+        require(ballot)
+        if !ballot.isHittable { revealDetail(app, ballot) }
+        tap(ballot)
+        let movie = app.buttons["poll.balance.left"]
+        require(movie)
+        XCTAssertTrue(movie.label.contains("草地电影"))
+        XCTAssertTrue(app.buttons["poll.balance.right"].label.contains("树下音乐会"))
+        let difference = app.descendants(matching: .any).matching(identifier: "poll.balance.difference").firstMatch
+        XCTAssertFalse(difference.exists)
+        tap(movie)
+        require(difference)
+        XCTAssertEqual(difference.label, "「草地电影」比「树下音乐会」多 2 票")
+        capture(app, "trial-80-poll-balance", anchor: difference)
+        tap(movie)
+        XCTAssertTrue(difference.waitForNonExistence(timeout: 5))
+        // Both pages share the same title. Prove the return using the original
+        // selected filter and list row, not a transient navigation title.
+        tap(app.navigationBars["校园投票"].buttons["BackButton"])
+        require(closed)
+        require(ballot)
+        XCTAssertTrue(closed.isSelected)
+        back(app, "校园投票", returningTo: entry)
+    }
+
+    @MainActor
+    private func checkMarketFilters(_ app: XCUIApplication) {
+        let filters = app.buttons["market.filters"]
+        tap(filters)
+        requirePage(app, "筛选与排序")
+        let summary = app.descendants(matching: .any).matching(identifier: "market.filter.summary").firstMatch
+        require(summary)
+        XCTAssertEqual(summary.label, "已载入 4 件 · 4 件符合")
+        let used = app.buttons["market.filter.condition.轻微使用"]
+        tap(used)
+        XCTAssertTrue(used.isSelected)
+        XCTAssertEqual(summary.label, "已载入 4 件 · 1 件符合")
+        let gift = app.switches.matching(identifier: "market.filter.gift").firstMatch
+        tap(gift)
+        XCTAssertEqual(summary.label, "已载入 4 件 · 0 件符合")
+        tap(app.buttons["market.filter.condition.不限"])
+        XCTAssertEqual(summary.label, "已载入 4 件 · 1 件符合")
+        capture(app, "trial-81-filter-counts", anchor: summary)
+        tap(app.buttons["market.filter.reset"])
+        XCTAssertEqual(summary.label, "已载入 4 件 · 4 件符合")
+        tap(used)
+        back(app, "筛选与排序", returningTo: filters)
+        require(app.buttons["market.listing.801"])
+        require(app.buttons["market.listing.802"])
+    }
+
+    @MainActor
     private func checkSellerAndFavorites(_ app: XCUIApplication) {
         let own = app.buttons["market.listing.802"]
         tap(own)
@@ -524,6 +594,11 @@ final class TrialJourneyTests: XCTestCase {
         tap(mine)
         requirePage(app, "我的闲置")
         let favorites = app.buttons["market.favorites"]
+        require(app.buttons["market.inquiries"])
+        let book = app.descendants(matching: .any).matching(identifier: "market.inventory.802").firstMatch
+        require(book)
+        XCTAssertFalse(app.buttons["约面交"].exists)
+        capture(app, "trial-82-inventory", anchor: book)
         tap(favorites)
         requirePage(app, "收藏的闲置")
         let laptop = app.buttons["market.saved.801"]
@@ -984,6 +1059,10 @@ final class TrialJourneyTests: XCTestCase {
         require(agenda)
         XCTAssertTrue(day.isSelected)
         XCTAssertTrue(agenda.label.contains(title))
+        let moment = app.buttons["course.timeline.\(lessonID)"]
+        tap(moment)
+        XCTAssertTrue(agenda.isSelected)
+        XCTAssertTrue(moment.isSelected)
         capture(app, "trial-46-course-day", anchor:agenda)
         tap(agenda)
         let detail = app.navigationBars["课程详情"]

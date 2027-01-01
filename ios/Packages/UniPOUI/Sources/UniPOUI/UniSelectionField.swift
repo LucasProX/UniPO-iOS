@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import UniPOCore
 
 /// A long choice reads like a single row. The next page keeps the current
 /// item visible, and filters long rosters locally without a request per letter.
@@ -200,6 +201,11 @@ public struct UniCounter: View {
     @Binding private var value: Int
     private let limits: ClosedRange<Int>
     private let step: Int
+    @State private var currentDirection = 0
+    @State private var downAt: TimeInterval?
+    @State private var gear = 1
+    @State private var feedback = 0
+    @Environment(\.scenePhase) private var phase
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var size
@@ -241,8 +247,22 @@ public struct UniCounter: View {
             .background(UniColor.link.opacity(0.075), in: Capsule())
             .animation(reduced ? nil : UniMotion.settle, value: expanded)
             .animation(reduced ? nil : UniMotion.feedback, value: value)
-            .sensoryFeedback(.selection, trigger: value)
+            .overlay(alignment: .top) {
+                if gear > 1 && currentDirection != 0 {
+                    Text("×\(gear)").font(.caption2.weight(.bold)).monospacedDigit()
+                        .foregroundStyle(UniColor.actionInk).padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(UniColor.actionFill, in: Capsule()).fixedSize()
+                        .offset(y: -10)
+                        .transition(reduced ? .identity : .scale(scale: 0.8, anchor: .bottom).combined(with: .opacity))
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+            .animation(reduced ? nil : UniMotion.release, value: gear)
+            .sensoryFeedback(.selection, trigger: feedback)
         }
+        .onChange(of: phase) { _, now in if now != .active { endPress() } }
+        .onChange(of: enabled) { _, now in if !now { endPress() } }
+        .onDisappear { endPress() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(Text("\(value) " + unit))
@@ -257,16 +277,30 @@ public struct UniCounter: View {
 
     private var expanded: Bool { value > limits.lowerBound || limits.lowerBound < 0 }
 
-    private func change(_ direction: Int) {
-        guard enabled else { return }
-        let target = value.addingReportingOverflow(direction * step)
-        let end = direction > 0 ? limits.upperBound : limits.lowerBound
-        let next = target.overflow ? end : min(limits.upperBound, max(limits.lowerBound, target.partialValue))
-        if next != value { value = next }
+    private func endPress() {
+        downAt = nil
+        currentDirection = 0
+        gear = 1
+    }
+
+    private func change(_ direction: Int, repeating: Bool = false) {
+        guard enabled, phase == .active else { return }
+        let held = repeating && direction == currentDirection
+        let elapsed = held ? downAt.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0 : 0
+        let rate = HeldStep.multiplier(at: elapsed, step: step, in: limits)
+        let next = HeldStep.next(value, direction: direction, step: step, multiplier: rate, in: limits)
+        guard value != next else { return }
+        // Do not vibrate at the full repeat rate. Give landmarks at each gear and bound.
+        if elapsed < 0.35 || rate != gear || next == limits.lowerBound || next == limits.upperBound {
+            feedback &+= 1
+        }
+        gear = rate
+        value = next
+        if next == limits.lowerBound || next == limits.upperBound { endPress() }
     }
 
     private func adjuster(_ direction: Int) -> some View {
-        Button { change(direction) } label: {
+        Button { change(direction, repeating: true) } label: {
             ZStack {
                 Circle().fill(direction > 0 && !expanded ? UniColor.actionFill : Color.clear)
                     .frame(width: 38, height: 38)
@@ -276,8 +310,32 @@ public struct UniCounter: View {
             .frame(width: 44, height: 44).contentShape(Rectangle())
             .foregroundStyle(direction > 0 && !expanded ? UniColor.actionInk : UniColor.link)
         }
-        .buttonStyle(TactileButton(scale: 0.94)).buttonRepeatBehavior(.enabled)
+        .buttonStyle(CounterPress { pressed in
+            if pressed {
+                currentDirection = direction
+                downAt = ProcessInfo.processInfo.systemUptime
+                gear = 1
+            } else if currentDirection == direction { endPress() }
+        })
+        .buttonRepeatBehavior(.enabled)
         .disabled(direction > 0 ? value >= limits.upperBound : value <= limits.lowerBound)
         .accessibilityLabel(direction > 0 ? "增加" : "减少")
+    }
+}
+
+/// Observe the system Button press. No long-press recognizer competes with
+/// a scrolling form, and a cancelled hold cannot keep a timer alive.
+private struct CounterPress: ButtonStyle {
+    let report: (Bool) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.42)
+            .scaleEffect(reduced || !configuration.isPressed ? 1 : 0.9)
+            .animation(reduced ? nil : (configuration.isPressed ? UniMotion.press : UniMotion.release),
+                       value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in report(enabled && pressed) }
+            .onDisappear { report(false) }
     }
 }

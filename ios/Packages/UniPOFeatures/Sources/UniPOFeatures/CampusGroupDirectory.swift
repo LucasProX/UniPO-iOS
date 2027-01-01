@@ -27,13 +27,17 @@ enum RoomDirectoryPage: String, CaseIterable, Identifiable {
 struct RoomUnread: View {
     let count: Int
     var quiet = false
+    @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         if count > 0 {
             Text(count > 99 ? "99+" : "\(count)")
-                .font(.caption2.bold()).monospacedDigit().foregroundStyle(.white)
+                .font(.caption2.bold()).monospacedDigit()
+                .foregroundStyle(quiet ? UniColor.surface : UniColor.actionInk)
                 .lineLimit(1).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .padding(.horizontal,5).frame(minWidth:18,minHeight:18)
-                .background(quiet ? Color(hex:0x626B79) : UniColor.dangerFill,in:Capsule())
+                .background(quiet ? UniColor.secondary : UniColor.actionFill, in: Capsule())
+                .contentTransition(still ? .identity : .numericText(value: Double(count)))
+                .animation(still ? nil : UniMotion.change, value: min(100, count))
                 .accessibilityLabel("\(count) 条未读")
         }
     }

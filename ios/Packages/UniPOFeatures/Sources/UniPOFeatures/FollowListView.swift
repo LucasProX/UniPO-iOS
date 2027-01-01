@@ -163,18 +163,12 @@ struct FollowUserRow: View {
             Spacer(minLength: 8)
             if user.publicUid != auth.profile?.publicUid {
                 Button(action: onToggle) {
-                    Group {
-                        if isBusy { UniBusy() }
-                        else { Text(user.following ? "已关注" : followTitle) }
-                    }
-                    .uniFont(12, weight: .semibold)
-                    .foregroundStyle(user.following ? UniColor.ink : UniColor.actionInk)
-                    .frame(minWidth: 68, minHeight: 34)
-                    .background(user.following ? UniColor.mist : UniColor.actionFill, in: Capsule())
-                    .frame(minHeight: 44)
+                    SocialFollowLabel(title: user.following ? "已关注" : followTitle,
+                                      following: user.following, busy: isBusy)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactileButton(scale: 0.95, preserveBusyLabel: true))
                 .disabled(isDisabled)
+                .accessibilityLabel(user.following ? "已关注" : followTitle)
             }
         }
         .padding(.vertical, 2)

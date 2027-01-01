@@ -105,7 +105,7 @@ final class TrialCampus: @unchecked Sendable {
         storageFailure = false
         let classmates = !state.localFlag("trialClassmates1") && isCampusSample(who)
         if !state.localFlag("trialPassportHistory") || !state.localFlag("photoEdition2")
-            || !state.localFlag("letterEdition1") || classmates {
+            || !state.localFlag("letterEdition1") || !state.localFlag("eveningBallot1") || classmates {
             let added = classmates ? upgradeTrialClassmates() : Set<Int64>()
             upgradeTrialPassports(adding:added)
             addCampusMoments()
@@ -114,6 +114,7 @@ final class TrialCampus: @unchecked Sendable {
                 upgradeStudentMessages()
                 state["trialClassmates1"] = true
             }
+            addTrialEveningPoll()
             // A failed atomic save leaves the prior file intact. The next write
             // or launch can safely retry without appending duplicates.
             try? save()

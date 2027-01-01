@@ -127,6 +127,10 @@ struct CourseDayRail: View {
     let range: CourseWindow?
     let choose: (Int) -> Void
     @ScaledMetric(relativeTo:.callout) private var diameter: CGFloat = 28
+    @Environment(\.accessibilityReduceMotion) private var still
+    // ViewThatFits measures two live candidates. Keep their moving dates independent.
+    @Namespace private var wideDate
+    @Namespace private var compactDate
 
     var body: some View {
         let monday = term.monday(week)
@@ -136,19 +140,19 @@ struct CourseDayRail: View {
                     .font(.footnote.weight(.semibold)).foregroundStyle(UniColor.secondary)
                     .lineLimit(1).minimumScaleFactor(0.76)
                     .frame(width:CourseWeekGrid.readingRail)
-                daysRow(monday).frame(minWidth: CGFloat(days * 44))
+                daysRow(monday,mark:wideDate).frame(minWidth: CGFloat(days * 44))
             }
-            daysRow(monday)
+            daysRow(monday,mark:compactDate)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .padding(.horizontal,6).padding(.top,7)
     }
 
-    private func daysRow(_ monday: Date) -> some View {
+    private func daysRow(_ monday: Date, mark:Namespace.ID) -> some View {
         HStack(spacing:0) {
             ForEach(1...days,id:\.self) { number in
                 let date = monday.addingTimeInterval(Double(number-1)*86400)
-                dayButton(number,date:date)
+                dayButton(number,date:date,mark:mark)
             }
         }
         .background {
@@ -156,15 +160,17 @@ struct CourseDayRail: View {
                 GeometryReader { frame in
                     let slot = frame.size.width / CGFloat(days)
                     RoundedRectangle(cornerRadius:13,style:.continuous)
-                        .fill(UniColor.jade.opacity(0.075))
+                        .fill(UniColor.ink.opacity(0.055))
                         .frame(width:slot*CGFloat(range.count))
                         .offset(x:slot*CGFloat(range.first-1))
+                        .animation(still ? nil : UniMotion.change,value:range.first)
                 }
             }
         }
+        .animation(still ? nil : UniMotion.settle,value:selected)
     }
 
-    private func dayButton(_ number:Int,date:Date) -> some View {
+    private func dayButton(_ number:Int,date:Date,mark:Namespace.ID) -> some View {
         let today = StudyClock.day(date) == StudyClock.day(now)
         let current = number == selected
         let inside = range?.days.contains(number) == true
@@ -172,7 +178,7 @@ struct CourseDayRail: View {
         let day = StudyClock.calendar.component(.day,from:date)
         let boundary = day == 1 && number > 1
         let value = boundary ? "\(StudyClock.calendar.component(.month,from:date))/1" : "\(day)"
-        let tone = inside || current || today ? UniColor.jade : UniColor.secondary
+        let tone = inside || current || today ? UniColor.ink : UniColor.secondary
         let size = min(35,diameter)
         return Button { choose(number) } label: {
             VStack(spacing:1) {
@@ -182,12 +188,18 @@ struct CourseDayRail: View {
                 Text(value)
                     .font(boundary ? .footnote.weight(.semibold) : .callout.weight(.semibold))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.70)
-                    .foregroundStyle(current ? Color.white : inside || today ? UniColor.jade : UniColor.ink)
+                    .foregroundStyle(current ? UniColor.actionInk : UniColor.ink)
                     .frame(width:size,height:size)
-                    .background(current ? UniColor.jadeFill : Color.clear,in:Circle())
+                    .background {
+                        if current {
+                            Circle().fill(UniColor.actionFill)
+                                .matchedGeometryEffect(id:"selection",in:mark)
+                                .transition(.identity)
+                        }
+                    }
                     .overlay {
                         if today && !current {
-                            Circle().strokeBorder(UniColor.jade,lineWidth:1)
+                            Circle().strokeBorder(UniColor.inkSoft,lineWidth:1)
                         }
                     }
                 Circle().fill(tone).frame(width:3,height:3).opacity(busy ? 1 : 0)

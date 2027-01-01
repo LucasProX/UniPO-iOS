@@ -220,6 +220,32 @@ struct CampusDetail: View {
         }
     }
 
+    private func publicStandings(_ ballot: CampusItem) -> [CampusStanding] {
+        guard phase == .active, !loading, problem == nil, cursor == nil,
+              ballot.showsChoiceTotals, ballot.closed || !ballot.ballotClosed(at:max(ballotClock,Date())) else { return [] }
+        let ordered = CampusStanding.results(ballot:ballot.id,choices:children)
+        var unaccounted = ballot.points
+        for row in ordered {
+            guard row.choice.points >= 0, row.choice.points <= unaccounted else { return [] }
+            unaccounted -= row.choice.points
+        }
+        return unaccounted == 0 ? ordered : []
+    }
+
+    @ViewBuilder private func comparison(_ rows: [CampusStanding]) -> some View {
+        // The two sides keep their original identity when the leader changes.
+        if rows.count == 2, let item, item.choiceUnavailable != true,
+           (item.choicePreview?.count ?? rows.count) <= 2 {
+            let options = rows.map(\.choice).sorted { $0.id < $1.id }
+            if let balance = PollBalance(
+                .init(name: options[0].title, votes: options[0].points),
+                .init(name: options[1].title, votes: options[1].points), total: item.points
+            ) {
+                PollBalancePanel(result: balance).id(item.id)
+            }
+        }
+    }
+
     @ViewBuilder private func contributions(_ entry: CampusItem) -> some View {
         if entry.kind == .poll && entry.live && entry.closed {
             finalResults(entry)
@@ -231,6 +257,8 @@ struct CampusDetail: View {
                 }
             }
         } else if let kind = entry.kind.child {
+            let standings = publicStandings(entry)
+            let ranking = Dictionary(uniqueKeysWithValues: standings.map { ($0.id, $0) })
             Section {
                 if entry.acceptsChildren {
                     Button { composing = true } label: {
@@ -255,6 +283,7 @@ struct CampusDetail: View {
                                 .buttonStyle(.borderless).accessibilityLabel("分享当前结果")
                         }
                     }
+                    if entry.showsChoiceTotals { comparison(standings) }
                     if entry.canSortSubmissions {
                         UniChoiceBar("作品排序", selection:$order, [("top","票数"),("latest","最新")]).disabled(loading)
                             .onChange(of:order) { _,_ in
@@ -276,6 +305,7 @@ struct CampusDetail: View {
                         if entry.showsChoiceTotals {
                             CampusOpenChoice(choice:child,total:entry.points,canVote:canVote,
                                              artwork:!entry.fixedBallot,
+                                             standing:ranking.count > 2 ? ranking[child.id] : nil,
                                              vote:{ if entry.canSupport(child,at:Date()) { confirmVote = child } },
                                              inspect:{ openChoice = child })
                         } else {
@@ -313,6 +343,7 @@ struct CampusDetail: View {
                 if !type.isAccessibilitySize { Spacer() }
                 Text("共 \(entry.points) 票").font(.subheadline.bold()).monospacedDigit()
             }
+            comparison(publicStandings(entry))
             if loading && ranking.isEmpty { UniBusy("正在核对结果") }
             else if ranking.isEmpty && problem == nil { Text("没有可见的选项").foregroundStyle(.secondary) }
             else if leaders.isEmpty && !ranking.isEmpty { Text("没有选项获得票数，本次不排名。").foregroundStyle(.secondary) }
@@ -545,12 +576,16 @@ private struct CampusOpenChoice: View {
     let total: Int
     let canVote: Bool
     let artwork: Bool
+    let standing: CampusStanding?
     let vote: () -> Void
     let inspect: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var size
 
-    private var share: Double { min(1,max(0,Double(choice.points)/Double(max(total,1)))) }
+    private var share: Double? {
+        guard total > 0, (0...total).contains(choice.points) else { return nil }
+        return Double(choice.points) / Double(total)
+    }
 
     var body: some View {
         Group {
@@ -569,15 +604,13 @@ private struct CampusOpenChoice: View {
     private var answer: some View {
         HStack(alignment:.top,spacing:11) {
             if canVote || choice.voted {
-                Image(systemName:choice.voted ? "checkmark.circle.fill" : "circle")
-                    .font(.title3.weight(.medium)).foregroundStyle(choice.voted ? UniColor.violet : UniColor.secondary)
-                    .accessibilityHidden(true)
+                CampusTaskMark(done:choice.voted)
             }
             titleAndScore
         }
         .padding(.horizontal,choice.voted ? 11 : 0).padding(.vertical,10)
         .frame(maxWidth:.infinity,minHeight:52,alignment:.leading)
-        .background(choice.voted ? UniColor.violet.opacity(0.085) : Color.clear,
+        .background(choice.voted ? UniColor.ink.opacity(0.055) : Color.clear,
                     in:RoundedRectangle(cornerRadius:14,style:.continuous))
         .contentShape(Rectangle())
     }
@@ -617,25 +650,24 @@ private struct CampusOpenChoice: View {
                     .lineLimit(2).multilineTextAlignment(.leading)
             }
             if choice.flagged { Label("有举报",systemImage:"flag.fill").font(.caption).foregroundStyle(UniColor.danger) }
-            if total > 0 {
-                UniMeter(value:share).tint(choice.voted ? UniColor.violet : UniColor.violet.opacity(0.60))
-                    .animation(still ? nil : UniMotion.transition,value:share).accessibilityHidden(true)
-            }
-            let votes = Text("\(choice.points) 票").monospacedDigit().foregroundStyle(.secondary)
-            let percent = Text(share,format:.percent.precision(.fractionLength(1))).monospacedDigit().foregroundStyle(.secondary)
-            let marked = Label("我的选择",systemImage:"checkmark.circle.fill").foregroundStyle(UniColor.violet)
-            ViewThatFits(in:.horizontal) {
-                HStack(spacing:8) {
-                    votes
-                    if total > 0 { percent }
-                    if choice.voted { marked }
-                }.fixedSize()
-                VStack(alignment:.leading,spacing:4) {
-                    votes
-                    if total > 0 { percent }
-                    if choice.voted { marked }
+            PollShareTrack(votes:choice.points,total:total,emphasized:choice.voted || standing?.rank == 1)
+            let counts = Text("\(choice.points) 票").monospacedDigit()
+                .contentTransition(still ? .identity : .numericText(value:Double(choice.points)))
+            let summary = size >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4))
+                                           : AnyLayout(HStackLayout(spacing:9))
+            summary {
+                counts.foregroundStyle(UniColor.inkSoft)
+                if let share {
+                    Text(share,format:.percent.precision(.fractionLength(1)))
+                        .monospacedDigit().foregroundStyle(UniColor.secondary)
                 }
-            }.font(.footnote)
+                if let standing, standing.rank != nil {
+                    Text(standing.caption).foregroundStyle(standing.rank == 1 ? UniColor.gold : UniColor.secondary)
+                }
+                if choice.voted {
+                    Label("我的选择",systemImage:"checkmark.circle.fill").foregroundStyle(UniColor.ink)
+                }
+            }.font(.footnote).fixedSize(horizontal:false,vertical:true)
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
 }
@@ -645,20 +677,11 @@ private struct CampusBallotResult: View {
     let total: Int
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var size
-    @State private var appeared = false
-
-    private var accent: Color {
-        switch standing.rank {
-        case 1: return UniColor.gold
-        case 2: return UniColor.violet
-        case 3: return UniColor.jade
-        default: return UniColor.secondary
-        }
-    }
+    private var accent: Color { standing.rank == 1 ? UniColor.gold : UniColor.inkSoft }
 
     var body: some View {
         let choice = standing.choice
-        let share = min(1,max(0,Double(choice.points) / Double(max(1,total))))
+        let knownShare = total > 0 && choice.points >= 0 && choice.points <= total
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)) : AnyLayout(HStackLayout(spacing:12))
         layout {
             if let url = choice.imageUrl.flatMap(AppConfig.absoluteURL) {
@@ -677,19 +700,19 @@ private struct CampusBallotResult: View {
                 }.foregroundStyle(accent)
                 Text(choice.title).font(standing.rank == 1 ? .title3.bold() : .headline)
                     .fixedSize(horizontal:false,vertical:true)
-                if total > 0 {
-                    UniMeter(value:appeared || still ? share : 0).tint(accent)
-                        .animation(still ? nil : UniMotion.transition,value:appeared).accessibilityHidden(true)
-                }
+                PollShareTrack(votes:choice.points,total:total,emphasized:standing.rank == 1 || choice.voted)
             }.frame(maxWidth:.infinity,alignment:.leading)
             VStack(alignment:size.isAccessibilitySize ? .leading : .trailing,spacing:4) {
                 Text("\(choice.points) 票").font(.headline).monospacedDigit().foregroundStyle(accent)
                     .fixedSize(horizontal:!size.isAccessibilitySize,vertical:true)
-                if total > 0 { Text(share,format:.percent.precision(.fractionLength(1))).font(.caption).foregroundStyle(.secondary) }
+                if knownShare {
+                    Text(Double(choice.points) / Double(total),format:.percent.precision(.fractionLength(1)))
+                        .font(.caption).monospacedDigit().foregroundStyle(UniColor.secondary)
+                }
             }
         }
         .padding(.vertical,8)
-        .onAppear { appeared = true }
+        .animation(still ? nil : UniMotion.transition,value:standing.rank)
         .accessibilityElement(children:.combine)
     }
 }

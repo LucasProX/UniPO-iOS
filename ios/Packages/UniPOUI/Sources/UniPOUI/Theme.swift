@@ -43,6 +43,8 @@ public enum UniColor {
 /// Callers pass nil under Reduce Motion. The system owns navigation and scrolling.
 public enum UniMotion {
     public static let feedback = Animation.linear(duration: 0.12)
+    public static let press = Animation.timingCurve(0.22, 0.72, 0.32, 1, duration: 0.085)
+    public static let release = Animation.spring(duration: 0.26, bounce: 0.12)
     public static let change = Animation.linear(duration: 0.20)
     public static let transition = Animation.timingCurve(0.23, 0.92, 0.26, 1, duration: 0.32)
     public static let expand = Animation.timingCurve(0.2, 0.90, 0.22, 1, duration: 0.40)

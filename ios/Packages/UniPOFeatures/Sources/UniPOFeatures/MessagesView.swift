@@ -3,6 +3,7 @@ import UniPOCore
 import UniPOUI
 
 struct MessagesView: View {
+    @State private var copied: SocialCopy?
     @Environment(AuthStore.self) private var auth
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -600,7 +601,8 @@ struct MessagesView: View {
         let mine = message.senderId == auth.profile?.id
         return HStack(alignment: .top, spacing: 8) {
             if mine {
-                Spacer(minLength: messageSize.isAccessibilitySize ? 8 : 40)
+                CopyMargin(minimum: messageSize.isAccessibilitySize ? 8 : 40, mine: true,
+                           item: message.id, receipt: $copied)
             } else {
                 // 对方的每条消息左侧带头像，点头像进对方主页。
                 UserProfileLink(uid: conversation.peer.uid, name: conversation.peer.nickname) {
@@ -643,7 +645,9 @@ struct MessagesView: View {
                         Button("引用回复",systemImage:"arrowshape.turn.up.left") { store.quote(message) }
                     }
                     if !message.content.isEmpty {
-                        Button("复制",systemImage:"doc.on.doc") { UIPasteboard.general.string = message.content }
+                        Button("复制",systemImage:"doc.on.doc") {
+                            copied = SocialCopy.write(message.content, item: message.id)
+                        }
                     }
                     if !mine {
                         Button("举报对方",systemImage:"exclamationmark.bubble") {
@@ -655,7 +659,10 @@ struct MessagesView: View {
                     Text(message.read == true ? "已读" : "已发送").uniFont(10, weight: .semibold).foregroundStyle(UniColor.tertiary)
                 }
             }
-            if !mine { Spacer(minLength: messageSize.isAccessibilitySize ? 8 : 40) }
+            if !mine {
+                CopyMargin(minimum: messageSize.isAccessibilitySize ? 8 : 40, mine: false,
+                           item: message.id, receipt: $copied)
+            }
         }
         .modifier(ChatReplyGesture(enabled:message.acceptsReply && !store.isSending) { store.quote(message) })
     }

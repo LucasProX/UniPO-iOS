@@ -11,10 +11,11 @@ public struct TactileButton: ButtonStyle {
     }
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? scale : 1)
+            .scaleEffect(enabled && configuration.isPressed && !reduceMotion ? scale : 1)
+            .offset(y: enabled && configuration.isPressed && !reduceMotion ? min(1.1, (1 - scale) * 28) : 0)
             .opacity(!enabled && !preserveBusyLabel ? 0.42 : configuration.isPressed ? (reduceMotion ? 0.68 : 0.86) : 1)
             .animation(reduceMotion ? nil : configuration.isPressed ?
-                       UniMotion.feedback : UniMotion.change,
+                       UniMotion.press : UniMotion.release,
                        value: configuration.isPressed)
     }
 }
@@ -107,9 +108,11 @@ public struct UniAction: ButtonStyle {
             .background(primary ? fill : ink.opacity(0.085),
                         in: RoundedRectangle(cornerRadius: small ? 9 : 12, style: .continuous))
             .contentShape(Rectangle())
-            .opacity(!enabled ? 0.42 : configuration.isPressed ? 0.76 : 1)
-            .scaleEffect(!reduced && configuration.isPressed ? 0.98 : 1)
-            .animation(reduced ? nil : UniMotion.feedback, value: configuration.isPressed)
+            .opacity(!enabled ? 0.42 : configuration.isPressed ? 0.88 : 1)
+            .scaleEffect(enabled && !reduced && configuration.isPressed ? 0.98 : 1)
+            .offset(y: enabled && !reduced && configuration.isPressed ? (primary ? 1.2 : 0.65) : 0)
+            .animation(reduced ? nil : (configuration.isPressed ? UniMotion.press : UniMotion.release),
+                       value: configuration.isPressed)
     }
 }
 

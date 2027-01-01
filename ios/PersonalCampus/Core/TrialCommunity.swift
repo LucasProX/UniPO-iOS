@@ -638,7 +638,41 @@ extension TrialCampus {
                   ["parentId": 849, "status": "BUNDLED", "bundledOption": true, "endsAt": iso(432000)])
         }
         state["trialEntries"] = entries
+        addTrialEveningPoll()
     }
+
+    /// A closed two-option poll for local preview. Derive every displayed
+    /// count from the same fictional ballots used for “我投过” and “我的选择”.
+    func addTrialEveningPoll() {
+        guard !state.localFlag("eveningBallot1") else { return }
+        state["eveningBallot1"] = true
+        guard var entries = state["trialEntries"] as? [TrialRow],
+              entries.contains(where: { $0.trNum() == 841 && $0.trText("kind") == "POLL" }),
+              !entries.contains(where: { [840, 8401, 8402].contains($0.trNum()) || $0.trNum("parentId") == 840 }),
+              isCampusSample(4) else { return }
+        let voters: [(Int64, Int64)] = [
+            (2,8401), (3,8402), (5,8401), (6,8401), (7,8402), (8,8401), (9,8402), (10,8401)
+        ]
+        guard voters.allSatisfy({ isCampusSample($0.0) }) else { return }
+        let votes = Dictionary(uniqueKeysWithValues: voters.map { (String($0.0), $0.1) })
+        let choices: [(Int64, String)] = [(8401, "草地电影"), (8402, "树下音乐会")]
+        let stamp: TrialRow = ["authorId":4, "status":"LIVE", "submittedAt":iso(-432000),
+                               "publishedAt":iso(-345600), "endsAt":iso(-86400)]
+        var topic = stamp
+        topic.merge(["id":840, "kind":"POLL", "category":"投票", "title":"校运会结束后，去哪儿放松？",
+                     "body":"跑完接力，想和大家在操场边再待一会儿。", "votes":votes,
+                     "options":choices.map { $0.1 }, "samples":choices.count, "points":votes.count]) { _, new in new }
+        entries.append(topic)
+        for (id, title) in choices {
+            var option = stamp
+            let count = votes.values.filter { $0 == id }.count
+            option.merge(["id":id, "parentId":840, "kind":"ENTRY", "category":"作品", "title":title,
+                          "body":"", "bundledOption":true, "points":count, "samples":0]) { _, new in new }
+            entries.append(option)
+        }
+        state["trialEntries"] = entries
+    }
+
     private func trialClosed(_ row: TrialRow) -> Bool {
         row["endsAt"] != nil && (ActivityTime.parse(row.trText("endsAt")) ?? .distantPast) <= Date()
     }

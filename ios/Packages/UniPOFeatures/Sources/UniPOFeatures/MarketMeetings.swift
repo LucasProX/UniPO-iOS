@@ -23,24 +23,6 @@ enum ListingChange: String {
     }
 
     func allowed(for item: MarketItem, viewer: Int64?) -> Bool {
-        guard item.mine, item.id > 0, item.version > 0, item.seller.id > 0, item.seller.id == viewer else { return false }
-        switch self {
-        case .relist: return item.status == "OFFLINE"
-        case .takeDown: return item.active
-        case .sell: return item.active || item.status == "OFFLINE"
-        case .delete: return item.editable || item.status == "SOLD"
-        }
-    }
-}
-
-extension MarketDraft {
-    /// Older API versions require a location. A broad campus label lets the
-    /// seller omit an address without losing the location in an existing draft.
-    var listingDetails: MarketDraft {
-        var result = self
-        if result.location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            result.location = "校内"
-        }
-        return result
+        item.canManageListing(as: viewer, target: rawValue)
     }
 }

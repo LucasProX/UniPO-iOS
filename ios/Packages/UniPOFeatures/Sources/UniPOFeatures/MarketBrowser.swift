@@ -21,7 +21,8 @@ struct MarketBrowser: View {
     @State private var condition = ""
     @State private var cap = ""
     @State private var sort = "new"
-    @State private var showFilters = false
+    @State private var filterViewer: TeamViewer?
+    @State private var listViewer: TeamViewer?
     @State private var compose = false
     @State private var refresh = 0
     @State private var watches = MarketWatchStore()
@@ -136,11 +137,24 @@ struct MarketBrowser: View {
             if !event.value.on { page.remove(id) }
         }
         .channelAlert($saveError)
-        .fullScreenCover(isPresented: $showFilters) {
-            MarketFilters(condition: $condition, cap: $cap, sort: $sort)
-
+        .uniNavigationDestination(item: $filterViewer) { viewer in
+            MarketFilters(condition: condition, cap: cap, order: sort, sample: filterSample, viewer: viewer) {
+                newCondition, newCap, newOrder in
+                guard viewer == filterViewer, viewer == TeamViewer(auth) else { return }
+                condition = newCondition
+                cap = newCap
+                sort = newOrder
+            }
         }
         .fullScreenCover(isPresented: $compose) { NavigationStack { MarketEditor(ownSheet: true) } }
+    }
+
+    // Counts are a preview of this query's loaded, unfiltered rows only. A
+    // previously restricted list cannot tell us how many other items exist.
+    private var filterSample: [ListingSample]? {
+        guard listViewer == TeamViewer(auth), condition.isEmpty, cap.isEmpty,
+              settled == key, page.fetched, !page.loading, page.error == nil, !page.rows.isEmpty else { return nil }
+        return page.rows.map { ListingSample(condition: $0.condition, cents: $0.priceCents) }
     }
 
     private var rows: Bool { listMode && !wide }
@@ -167,11 +181,11 @@ struct MarketBrowser: View {
                 .accessibilityValue(listMode ? "列表" : "双列")
                 .accessibilityIdentifier("market.layout")
             }
-            Button { showFilters = true } label: {
+            Button { filterViewer = TeamViewer(auth) } label: {
                 Image(systemName: filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                     .font(.title3).foregroundStyle(filtered ? UniColor.link : UniColor.ink)
                     .frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("筛选与排序")
+            }.accessibilityLabel("筛选与排序").accessibilityIdentifier("market.filters")
         }
         .buttonStyle(TactileButton()).padding(.leading, 14).padding(.trailing, 8)
     }
@@ -277,7 +291,8 @@ struct MarketBrowser: View {
     }
 
     private func load(_ more: Bool, clear: Bool = false) async {
-        let revision = auth.authenticationRevision
+        let viewer = TeamViewer(auth)
+        let revision = viewer.revision
         let read = CommunityMarks.shared.startRead()
         let requested = key
         await page.reload(clear: clear, more: more) { cursor in
@@ -285,7 +300,8 @@ struct MarketBrowser: View {
                 category: category == "全部" ? nil : category, condition: condition.isEmpty ? nil : condition,
                 maxCents: CampusMoney.cents(cap), sort: sort,
                 text: text.trimmingCharacters(in: .whitespacesAndNewlines), cursor: cursor)
-            guard !Task.isCancelled, key == requested, revision == auth.authenticationRevision else { throw CancellationError() }
+            guard !Task.isCancelled, key == requested, viewer == TeamViewer(auth) else { throw CancellationError() }
+            listViewer = viewer
             for item in snapshot.items {
                 CommunityMarks.shared.accept(item.saveMark,value:item.saveValue,revision:revision,read:read)
             }
@@ -453,55 +469,191 @@ struct ProductTile: View {
             }
             if !stacked { Spacer(minLength: 0) }
             let includeCondition = reason != nil || item.photos.isEmpty || stacked
-            Text((includeCondition ? item.condition + " · " : "") + item.location)
-                .lineLimit(stacked ? nil : 1).foregroundStyle(UniColor.tertiary)
+            let place = item.location == "校内" ? "" : item.location
+            let note = [includeCondition ? item.condition : "", place].filter { !$0.isEmpty }.joined(separator: " · ")
+            if !note.isEmpty {
+                Text(note).lineLimit(stacked ? nil : 1).foregroundStyle(UniColor.tertiary)
+            }
         }
         .font(wide ? .footnote : .caption).foregroundStyle(UniColor.secondary)
     }
 }
 
 private struct MarketFilters: View {
-    @Binding var condition: String
-    @Binding var cap: String
-    @Binding var sort: String
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedCondition = ""
-    @State private var maxPrice = ""
-    @State private var order = "new"
+    @Environment(AuthStore.self) private var auth
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.scenePhase) private var phase
+    @State private var selected: String
+    @State private var maxPrice: String
+    @State private var order: String
+    @State private var previousCap = ""
+    @FocusState private var typing: Bool
+
+    let sample: [ListingSample]?
+    let viewer: TeamViewer
+    let apply: (String, String, String) -> Void
+
+    init(condition: String, cap: String, order: String, sample: [ListingSample]?, viewer: TeamViewer,
+         apply: @escaping (String, String, String) -> Void) {
+        _selected = State(initialValue: condition)
+        _maxPrice = State(initialValue: cap)
+        _order = State(initialValue: order)
+        self.sample = sample
+        self.viewer = viewer
+        self.apply = apply
+    }
+
+    private var cents: Int? { CampusMoney.cents(maxPrice) }
+    private var valid: Bool { maxPrice.isEmpty || cents != nil }
+    private var current: Bool { viewer == TeamViewer(auth) && phase == .active }
+    private var gift: Binding<Bool> {
+        Binding(get: { cents == 0 }, set: { free in
+            typing = false
+            if free {
+                previousCap = maxPrice
+                maxPrice = "0"
+            } else {
+                maxPrice = previousCap
+                previousCap = ""
+            }
+        })
+    }
 
     var body: some View {
-        NavigationStack {
-            UniEditor {
-                Section("排序") {
-                    UniChoiceBar("价格排序", selection: $order, [("new","最新"),("low","低价优先"),("high","高价优先")])
-                }
-                Section("成色和预算") {
-                    UniSelectionField("成色", selection: $selectedCondition,
-                                      [("", "不限")] + MarketItem.conditions.map { ($0, $0) }, inline: true)
-                    HStack {
-                        Text("最高价")
-                        TextField("不限", text: $maxPrice).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                        Text("元")
-                    }
-                    Toggle("只看免费赠送", isOn: Binding(
-                        get: { CampusMoney.cents(maxPrice) == 0 },
-                        set: { maxPrice = $0 ? "0" : "" }
-                    ))
-                    if !maxPrice.isEmpty && CampusMoney.cents(maxPrice) == nil {
-                        Text("最多两位小数，最高 100000 元").font(.footnote).foregroundStyle(UniColor.danger)
-                    }
-                }
-                Button("重置所有条件") { selectedCondition = ""; maxPrice = ""; order = "new" }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                UniChoiceBar("价格排序", selection: $order,
+                             [("new","最近上新"), ("low","低价优先"), ("high","高价优先")])
+                conditionChoices
+                budget
             }
-            .navigationTitle("筛选与排序").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                UniTopItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                UniTopItem(placement: .confirmationAction) {
-                    Button("应用") { condition = selectedCondition; cap = maxPrice; sort = order; dismiss() }
-                        .disabled(!maxPrice.isEmpty && CampusMoney.cents(maxPrice) == nil)
-                }
-            }
-            .onAppear { selectedCondition = condition; maxPrice = cap; order = sort }
+            .padding(.horizontal, 18).padding(.vertical, 16)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) { footer }
+        .navigationTitle("筛选与排序").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            UniTopItem(placement: .topBarTrailing) {
+                Button("重置") {
+                    typing = false
+                    selected = ""
+                    maxPrice = ""
+                    previousCap = ""
+                    order = "new"
+                }
+                .accessibilityIdentifier("market.filter.reset")
+            }
+        }
+        .onChange(of: TeamViewer(auth)) { _, updated in if viewer != updated { dismiss() } }
+    }
+
+    private var conditionChoices: some View {
+        let minimum: CGFloat = size.isAccessibilitySize ? 222 : (size >= .xLarge ? 133 : 101)
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("成色").font(.headline)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: 9)], spacing: 10) {
+                ForEach([""] + MarketItem.conditions, id: \.self) { option in
+                    chip(option)
+                }
+            }
+        }
+    }
+
+    private func chip(_ option: String) -> some View {
+        let on = selected == option
+        let title = option.isEmpty ? "不限" : option
+        let count = valid && current ? matches(option) : nil
+        let tile = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        return Button {
+            typing = false
+            withAnimation(reduced ? nil : UniMotion.change) { selected = option }
+        } label: {
+            HStack(spacing: 4) {
+                Text(title).font(.subheadline.weight(on ? .semibold : .regular))
+                if let count {
+                    Text("\(count)").font(.caption.monospacedDigit())
+                        .foregroundStyle(on ? UniColor.actionInk : UniColor.secondary)
+                        .contentTransition(reduced ? .identity : .numericText(value: Double(count)))
+                        .animation(reduced ? nil : UniMotion.change, value: count)
+                }
+            }
+            .foregroundStyle(on ? UniColor.actionInk : UniColor.ink)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(on ? UniColor.actionFill : UniColor.paper, in: tile)
+            .contentShape(tile)
+        }
+        .buttonStyle(TactileButton())
+        .accessibilityIdentifier("market.filter.condition." + title)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(count.map { "已载入 \($0) 件" } ?? ""))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var budget: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack(spacing: 10) {
+                UniInsetIcon("tag.fill", accent: .sun, size: 34)
+                Text("最高价").font(.headline)
+                Spacer(minLength: 4)
+                UniAmountStatus(maxPrice)
+            }
+            HStack(spacing: 8) {
+                Text("¥").font(.title3.weight(.medium)).accessibilityHidden(true)
+                TextField("不限", text: $maxPrice).keyboardType(.decimalPad)
+                    .font(.title2.weight(.semibold).monospacedDigit())
+                    .accessibilityLabel("最高价，元").accessibilityIdentifier("market.filter.amount")
+                    .focused($typing)
+                    .onChange(of: maxPrice) { _, _ in
+                        if typing { previousCap = "" }
+                    }
+                if !maxPrice.isEmpty {
+                    Button { maxPrice = ""; previousCap = "" } label: {
+                        UniBarGlyph(.clear, size: 15)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(TactileButton()).accessibilityLabel("清除最高价")
+                }
+            }
+            .frame(minHeight: 48)
+            if !valid {
+                Text("最多两位小数，最高 100000 元").font(.footnote).foregroundStyle(UniColor.danger)
+            }
+            UniInsetRule()
+            Toggle("只看免费赠送", isOn: gift)
+                .accessibilityIdentifier("market.filter.gift")
+        }
+        .padding(18).uniInsetCard(.sun)
+    }
+
+    private func matches(_ choice: String) -> Int? {
+        let limit = cents
+        return sample?.reduce(0) { $0 + ($1.fits(choice, cap: limit) ? 1 : 0) }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 12) {
+            if current, valid, let sample, let count = matches(selected) {
+                Text("已载入 \(sample.count) 件 · \(count) 件符合")
+                    .font(.footnote.monospacedDigit()).foregroundStyle(UniColor.secondary)
+                    .contentTransition(reduced ? .identity : .numericText(value: Double(count)))
+                    .animation(reduced ? nil : UniMotion.change, value: count)
+                    .accessibilityIdentifier("market.filter.summary")
+            }
+            Button {
+                guard current, valid else { return }
+                apply(selected, cents.map(CampusMoney.amount) ?? "", order)
+                dismiss()
+            } label: {
+                Text("应用筛选").frame(maxWidth: .infinity, minHeight: 28)
+            }
+            .buttonStyle(UniAction(primary: true))
+            .accessibilityIdentifier("market.filter.apply")
+            .disabled(!current || !valid)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 10)
+        .background(UniColor.surface)
     }
 }

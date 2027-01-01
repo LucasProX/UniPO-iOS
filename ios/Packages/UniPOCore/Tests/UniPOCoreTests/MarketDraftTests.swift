@@ -3,6 +3,24 @@ import XCTest
 @testable import UniPOCore
 
 final class MarketDraftTests: XCTestCase {
+    func testAddressIsOptionalAndExistingValueCanBeClearedWithoutLosingTheRest() {
+        var draft = MarketDraft(nil)
+        draft.title = "台灯"
+        draft.detail = "夹式"
+        draft.images = [.init(uploaded: 18)]
+        draft.price = "13"
+        XCTAssertNil(draft.warning)
+        XCTAssertFalse(draft.hasPreviousLocation)
+        XCTAssertEqual(draft.publishedLocation, "校内")
+        draft.location = " 图书馆 "
+        XCTAssertTrue(draft.hasPreviousLocation)
+        XCTAssertEqual(draft.publishedLocation, "图书馆")
+        draft.location = "   "
+        XCTAssertEqual(draft.publishedLocation, "校内")
+        XCTAssertEqual(draft.images.first?.uploaded, 18)
+        XCTAssertNil(draft.warning)
+    }
+
     func testDiscardDoesNotReplaceStoredPhotosAndChangedDraftSurvivesLateReceipt() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory:true)
         defer { try? FileManager.default.removeItem(at:folder) }

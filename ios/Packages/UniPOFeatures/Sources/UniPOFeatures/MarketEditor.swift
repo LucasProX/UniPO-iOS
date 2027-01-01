@@ -55,13 +55,8 @@ struct MarketEditor: View {
         return input != baseline
     }
     private var protectsExit: Bool { busy || changed }
-    private var listingWarning: String? {
-        if draft.location.utf16.count > 80 { return "校区最多填写 80 个字符" }
-        return draft.listingDetails.warning
-    }
-
     private var canSubmit: Bool {
-        guard active, listingWarning == nil, editingVersion == item?.version else { return false }
+        guard active, draft.warning == nil, editingVersion == item?.version else { return false }
         guard let item else { return true }
         return item.editable && item.seller.id == page?.space.owner && changed
     }
@@ -94,10 +89,16 @@ struct MarketEditor: View {
                 .font(.title3.weight(.semibold)).lineLimit(1...3)
                 .frame(minHeight: 36)
                 .accessibilityIdentifier("market.editor.title")
+            UniWritingMeter("名称", text: draft.title, limit: 80, quiet: true)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             TextField("物品描述", text: $draft.detail,
                       prompt: Text("说说用了多久、成色和配件，有瑕疵也写清楚").foregroundColor(UniColor.tertiary), axis: .vertical)
                 .font(.body).lineLimit(3...10).frame(minHeight: 70, alignment: .topLeading)
                 .accessibilityLabel("物品描述")
+            if !draft.detail.isEmpty {
+                UniWritingMeter("描述", text: draft.detail, limit: 1800)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             if draft.images.isEmpty {
                 PhotosPicker(selection: $selection, maxSelectionCount: 9,
                              selectionBehavior: .ordered, matching: .images) {
@@ -146,17 +147,21 @@ struct MarketEditor: View {
             UniSelectionField("分类", selection: $draft.category, values: MarketItem.categories, inline: true) { $0 }
             UniInsetRule()
             UniSelectionField("成色", selection: $draft.condition, values: MarketItem.conditions, inline: true) { $0 }
-            UniInsetRule()
-            HStack(spacing: 9) {
-                Image(systemName: "mappin.and.ellipse").foregroundStyle(UniColor.secondary).accessibilityHidden(true)
-                TextField("所在校区", text: $draft.location,
-                          prompt: Text("所在校区（选填）").foregroundColor(UniColor.tertiary), axis: .vertical)
-                    .font(.subheadline).lineLimit(1...3).accessibilityLabel("所在校区，选填")
+            if draft.hasPreviousLocation {
+                UniInsetRule()
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("原有地点").font(.caption).foregroundStyle(UniColor.secondary)
+                        Text(draft.publishedLocation).font(.subheadline).foregroundStyle(UniColor.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 4)
+                    Button("移除") { draft.location = "" }
+                        .buttonStyle(UniAction()).accessibilityLabel("移除原有地点")
+                }.padding(.vertical, 8)
             }
-            .padding(.horizontal, 12).frame(minHeight: 44)
-            .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 12)).padding(.top, 8)
         }
-        .padding(.horizontal, 16).padding(.top, 3).padding(.bottom, 15).uniGroupedSurface()
+        .padding(.horizontal, 16).padding(.vertical, 3).uniGroupedSurface()
     }
 
     var body: some View {
@@ -199,7 +204,7 @@ struct MarketEditor: View {
                     Text("正在读取物品信息…").foregroundStyle(.secondary).font(.caption)
                 } else if editingVersion != item?.version {
                     Text("物品已更新，请重新打开编辑页核对。").foregroundStyle(UniColor.danger).font(.caption)
-                } else if let warning = listingWarning { Text(warning).foregroundStyle(.secondary).font(.caption) }
+                } else if let warning = draft.warning { Text(warning).foregroundStyle(.secondary).font(.caption) }
                 HStack(spacing: 14) {
                     if item == nil {
                         Button("存草稿") { Task { await saveDraft() } }
@@ -269,6 +274,7 @@ struct MarketEditor: View {
                     .frame(maxWidth: 160)
                 if !text.wrappedValue.isEmpty {
                     Text("元").font(.subheadline).foregroundStyle(UniColor.secondary).accessibilityHidden(true)
+                    UniAmountStatus(text.wrappedValue)
                 }
             }
         }.frame(minHeight: 51)
@@ -450,7 +456,7 @@ struct MarketEditor: View {
             let savedItem = try await APIClient.shared.saveMarketItem(item, title:current.title.strip,
                 description:current.detail.strip, category:current.category, condition:current.condition,
                 priceCents:value, originalPriceCents:CampusMoney.cents(current.original), handover:current.handover,
-                location:current.listingDetails.location.strip, images:current.images.compactMap(\.uploaded), requestKey:current.key,
+                location:current.publishedLocation, images:current.images.compactMap(\.uploaded), requestKey:current.key,
                 expectedSchoolId:ticket.space.school,expectedRevision:ticket.revision)
             guard savedItem.id > 0, savedItem.mine, savedItem.seller.id == ticket.space.owner,
                   item == nil || item?.id == savedItem.id else {

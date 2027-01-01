@@ -53,6 +53,7 @@ struct HomeBoardPicker: View {
                 }
                 .buttonStyle(TactileButton(scale:0.975))
                 .accessibilityLabel(item.1)
+                .accessibilityIdentifier("campus.board." + item.0)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .id(item.0)
             }

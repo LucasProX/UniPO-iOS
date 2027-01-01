@@ -8,6 +8,7 @@ struct PublicProfileView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var value: PublicUserProfile?
     @State private var posts: [PostView] = []
     @State private var loading = true
@@ -221,18 +222,12 @@ struct PublicProfileView: View {
             if !value.mine && !value.isBlockedEitherWay {
                 actions {
                     Button { Task { await toggleFollow() } } label: {
-                        HStack(spacing: 7) {
-                            if followBusy { UniBusy().tint(UniColor.actionInk) }
-                            else { Image(systemName: value.relationship.symbolName) }
-                            Text(value.relationship.title)
-                        }
-                        .uniFont(14, weight: .semibold)
-                        .foregroundStyle(UniColor.actionInk)
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(value.relationship == .notFollowing ? UniColor.actionFill : UniColor.selectedFill, in: Capsule())
+                        SocialFollowLabel(title: value.relationship.title, following: value.following,
+                                          busy: followBusy, wide: true)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactileButton(scale: 0.97, preserveBusyLabel: true))
                     .disabled(followBusy || blockBusy || value.isBlockedEitherWay || user.statusIsUnavailable)
+                    .accessibilityLabel(value.relationship.title)
                     .accessibilityIdentifier("profile.follow")
                     Button { Task { await startMessage() } } label: {
                         HStack(spacing: 7) {
@@ -255,6 +250,8 @@ struct PublicProfileView: View {
     private func statistic(_ count: Int, _ title: String) -> some View {
         VStack(spacing: 3) {
             Text("\(count)").uniFont(20, weight: .bold).monospacedDigit().foregroundStyle(UniColor.ink)
+                .contentTransition(reduced ? .identity : .numericText(value: Double(count)))
+                .animation(reduced ? nil : UniMotion.change, value: count)
             Text(title).uniFont(10, weight: .semibold).foregroundStyle(UniColor.secondary)
         }.frame(maxWidth: .infinity)
     }

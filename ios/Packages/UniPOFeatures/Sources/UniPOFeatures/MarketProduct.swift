@@ -273,11 +273,12 @@ struct MarketProduct: View {
                 }
             }
             .font(.footnote).foregroundStyle(UniColor.secondary)
-            Label {
-                Text(item.location)
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: { Image(systemName: "mappin.and.ellipse").foregroundStyle(UniColor.link) }
-            .font(.subheadline.weight(.medium)).foregroundStyle(UniColor.inkSoft)
+            if item.location != "校内" && !item.location.isEmpty {
+                Label {
+                    Text(item.location).fixedSize(horizontal: false, vertical: true)
+                } icon: { Image(systemName: "mappin.and.ellipse").foregroundStyle(UniColor.link) }
+                .font(.subheadline.weight(.medium)).foregroundStyle(UniColor.inkSoft)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18).padding(.vertical, 16)
@@ -410,11 +411,14 @@ struct MarketProduct: View {
                 if item.editable, typeSize < .xxLarge {
                     Button("编辑") { editing = true }.buttonStyle(TactileButton()).frame(minWidth: 44, minHeight: 44)
                 }
-                if item.active {
+                if item.status == "LISTED" {
                     barButton("下架", false) { decision = Decision(item:item,action:.takeDown) }
                     barButton("标记售出", true) { decision = Decision(item:item,action:.sell) }
-                } else if item.status == "OFFLINE" {
-                    barButton("重新上架", true) { change(item, .relist) }
+                } else if item.status == "OFFLINE" || item.status == "RESERVED" {
+                    barButton("重新上架", true) {
+                        if item.status == "RESERVED" { decision = Decision(item:item, action:.relist) }
+                        else { change(item, .relist) }
+                    }
                     barButton("标记售出", false) { decision = Decision(item:item,action:.sell) }
                 } else {
                     Text(item.stateName).foregroundStyle(.secondary).frame(maxWidth: .infinity)
@@ -499,15 +503,14 @@ struct MarketProduct: View {
         work {
             guard self.item?.version == item.version, self.item?.id == item.id else { return }
             if action == .delete {
-                try await APIClient.shared.deleteMarketItem(item.id,version:item.version)
+                try await APIClient.shared.deleteMarketItem(item.id, version:item.version, expectedRevision:auth.authenticationRevision)
                 guard phase == .active, identity == visitor, presentation == lifetime, readFor == visitor,
                       self.item?.id == item.id, self.item?.version == item.version else { return }
                 NotificationCenter.default.post(name: .marketChanged, object: id)
                 dismiss()
             } else {
-                let next = try await APIClient.shared.changeSale(item, to:action.rawValue)
+                let next = try await APIClient.shared.changeSale(item, to:action.rawValue, viewer:auth.profile?.id, expectedRevision:auth.authenticationRevision)
                 guard phase == .active, identity == visitor, presentation == lifetime, readFor == visitor,
-                      next.id == item.id, next.seller.id == item.seller.id, next.mine,
                       self.item?.version == item.version else { return }
                 update(next)
             }

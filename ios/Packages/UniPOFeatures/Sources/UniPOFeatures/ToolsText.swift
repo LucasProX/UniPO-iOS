@@ -10,13 +10,13 @@ enum ToolWordFormat: String, CaseIterable {
 }
 
 private enum ToolWordEngine {
+    private static let sectionInk = UIColor(white: 0.22, alpha: 1)
     static func formatted(_ blocks: [(String, String)], heading: String = "") -> NSAttributedString {
         let value = NSMutableAttributedString(string: "")
         let style = NSMutableParagraphStyle()
         style.lineSpacing = 4
         style.paragraphSpacing = 8
-        let ink = UIColor(red: 0.043, green: 0.059, blue: 0.09, alpha: 1)
-        let blue = UIColor(red: 0.376, green: 0.251, blue: 0.824, alpha: 1)
+        let ink = UIColor(white: 0.11, alpha: 1)
         func append(_ line: String, size: CGFloat, weight: UIFont.Weight, color: UIColor) {
             value.append(NSAttributedString(string: line + "\n", attributes: [
                 .font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .paragraphStyle: style
@@ -24,7 +24,7 @@ private enum ToolWordEngine {
         }
         if !heading.isEmpty { append(heading, size: 25, weight: .bold, color: ink) }
         for (title, text) in blocks where !text.isEmpty {
-            if !title.isEmpty { append(title, size: 15, weight: .semibold, color: blue) }
+            if !title.isEmpty { append(title, size: 15, weight: .semibold, color: sectionInk) }
             append(text, size: 12, weight: .regular, color: ink)
         }
         // Only remove our last paragraph separator, preserving any line breaks entered by the student.
@@ -59,7 +59,7 @@ private enum ToolWordEngine {
                     renderer.beginPage()
                     let ctx = renderer.cgContext
                     ctx.saveGState()
-                    ctx.setFillColor(UIColor(red: 0.424, green: 0.29, blue: 0.894, alpha: 1).cgColor)
+                    ctx.setFillColor(sectionInk.cgColor)
                     ctx.fill(CGRect(x: 44, y: 32, width: 48, height: 3))
                     ctx.textMatrix = .identity
                     ctx.translateBy(x: 0, y: page.height)

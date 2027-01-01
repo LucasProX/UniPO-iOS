@@ -80,50 +80,32 @@ extension APIClient {
                                         expectedRevision:expectedRevision,headers:["Idempotency-Key":requestKey])
     }
 
-    public func favoriteMarketItem(_ id: Int64, enabled: Bool) async throws -> MarketItem {
-        try await request(path: "market/items/\(id)/favorite", method: "PUT",
-                          query: parameters(["enabled": String(enabled)]))
+    public func favoriteMarketItem(_ id: Int64, enabled: Bool,
+                                   expectedRevision: UInt64? = nil) async throws -> MarketItem {
+        guard id > 0 else { throw APIError.invalidURL }
+        let saved: MarketItem = try await request(path: "market/items/\(id)/favorite", method: "PUT",
+            query: parameters(["enabled": String(enabled)]), expectedRevision:expectedRevision)
+        guard saved.id == id, !saved.mine, saved.favorite == enabled else { throw URLError(.cannotParseResponse) }
+        return saved
     }
 
-    public func changeSale(_ item: MarketItem, to status: String) async throws -> MarketItem {
-        try await request(path: "market/items/\(item.id)/status", method: "PUT",
-                          body: ["version": item.version, "status": status])
+    public func changeSale(_ item: MarketItem, to status: String, viewer: Int64?,
+                           expectedRevision: UInt64) async throws -> MarketItem {
+        guard status != "DELETE", item.canManageListing(as:viewer, target:status) else {
+            throw APIError.invalidURL
+        }
+        let updated: MarketItem = try await request(path: "market/items/\(item.id)/status", method: "PUT",
+            body: ["version": item.version, "status": status], expectedRevision:expectedRevision)
+        guard updated.id == item.id, updated.seller.id == item.seller.id, updated.mine,
+              updated.status == status, updated.version > item.version else { throw URLError(.cannotParseResponse) }
+        return updated
     }
 
-    public func deleteMarketItem(_ id: Int64, version: Int) async throws {
+    public func deleteMarketItem(_ id: Int64, version: Int, expectedRevision: UInt64? = nil) async throws {
         guard id > 0, version > 0 else { throw APIError.invalidURL }
         let removed: Bool = try await request(path: "market/items/\(id)", method: "DELETE",
-                                              query: parameters(["version": String(version)]))
+            query: parameters(["version": String(version)]), expectedRevision:expectedRevision)
         guard removed else { throw URLError(.cannotParseResponse) }
-    }
-
-    public func marketMeetings(_ mode: String = "all", itemID: Int64? = nil,
-                               cursor: String? = nil) async throws -> CommunityPage<MarketMeeting> {
-        try await request(path: "market/meetings",
-                          query: parameters(["mode": mode, "itemId": itemID.map(String.init)], cursor: cursor))
-    }
-
-    public func requestMeeting(_ item: MarketItem, when: Date, place: String, cents: Int) async throws -> MarketMeeting {
-        try await request(path: "market/items/\(item.id)/meetings", method: "POST", body: [
-            "meetAt": ISO8601DateFormatter().string(from: when), "place": place, "offerCents": cents,
-            "listingVersion": item.version
-        ])
-    }
-
-    public func changeMeeting(_ meeting: MarketMeeting, action: String) async throws -> MarketMeeting {
-        try await request(path: "market/meetings/\(meeting.id)", method: "PUT",
-                          query: parameters(["action": action, "revision": String(meeting.revision)]))
-    }
-
-    public func reviseMeeting(_ meeting: MarketMeeting, when: Date, place: String, cents: Int) async throws -> MarketMeeting {
-        try await request(path: "market/meetings/\(meeting.id)/proposal", method: "PUT", body: [
-            "meetAt": ISO8601DateFormatter().string(from: when), "place": place, "offerCents": cents,
-            "revision": meeting.revision
-        ])
-    }
-
-    public func thankPeer(_ meeting: MarketMeeting, tag: String) async throws -> MarketMeeting {
-        try await request(path: "market/meetings/\(meeting.id)/thanks", method: "PUT", body: ["tag": tag])
     }
 
     public func campusCircles(_ mode: String = "all", text: String = "", category: String? = nil,

@@ -78,14 +78,14 @@ struct ChannelSaveButton: View {
 
     var body: some View {
         let mark = CommunityMarks.shared.visible(file.saveMark,value:file.saveValue,revision:auth.authenticationRevision)
-        Button {
+        ReactionButton(selected: mark.on) {
             communityTap(file.saveMark,value:file.saveValue,auth:auth,issue:{ issue = $0 }) { on in
                 let result = try await APIClient.shared.favoriteResource(file,enabled:on)
                 guard result.id == file.id, result.circleId == file.circleId else { throw ToolIssue("文件状态已变更，请刷新。") }
                 return result.saveValue
             }
-        } label: {
-            ReactionMark(symbol:mark.on ? "bookmark.fill" : "bookmark",size:17)
+        } label: { pulse in
+            ReactionMark(symbol: mark.on ? "bookmark.fill" : "bookmark", size: 17, pulse: pulse)
                 .foregroundStyle(mark.on ? UniColor.link : UniColor.secondary)
                 .frame(width:44,height:44).contentShape(Rectangle())
         }.buttonStyle(TactileButton()).accessibilityLabel(mark.on ? "取消收藏文件" : "收藏文件")

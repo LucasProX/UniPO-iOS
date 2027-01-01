@@ -236,6 +236,7 @@ struct WallTopics: View {
                         discussFirst = discussion
                         selected = post
                     }
+                        .accessibilityHidden(lane != category)
                         .tag(category)
                 }
             }.tabViewStyle(.page(indexDisplayMode: .never)).id(scope)
@@ -254,6 +255,7 @@ struct WallTopics: View {
             if change.blocked && selected?.author.uid == change.uid { selected = nil }
         }
         .postPage($selected, comments: discussFirst, onReturn: returnedFromDetail)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("campus.wall")
     }
 

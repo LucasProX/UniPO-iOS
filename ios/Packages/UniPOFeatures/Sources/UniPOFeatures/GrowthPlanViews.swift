@@ -8,6 +8,8 @@ import UniPOUI
 /// 活动那一项由签到自动完成，完成度统一以服务端汇总为准。
 struct TermPlanSection: View {
     @Environment(AuthStore.self) private var auth
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var store: TermPlanStore
     /// 主线任务完成/撤回后，成长页顶部的经验与进度一起刷新。
     var onAchievementChange: (AchievementView) -> Void = { _ in }
@@ -17,9 +19,9 @@ struct TermPlanSection: View {
     @State private var editor: PersonalTaskEditorTarget?
     @State private var deleteCandidate: PersonalTask?
     @State private var undoCandidate: AchievementTaskView?
-    /// 勾选立即生效的本地覆盖；服务端重新拉取后移除，失败时移除即回滚。
-    @State private var pendingPersonal: [Int64: Bool] = [:]
-    @State private var pendingOfficial: [Int64: Bool] = [:]
+    /// Pending actions only indicate a request. Both checks and totals follow the refreshed plan.
+    @State private var pendingPersonal: Int64?
+    @State private var pendingOfficial: Int64?
     @State private var openedTask: TaskRef?
 
     var body: some View {
@@ -117,35 +119,35 @@ struct TermPlanSection: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
+            let metrics = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 14))
+            metrics {
+                CampusProgressRing(done: plan.summary.done, total: plan.summary.total, label: "本学期完成度")
+                    .accessibilityIdentifier("term.progress")
+                VStack(alignment: .leading, spacing: 6) {
                     Text(plan.summary.total > 0 ? "已完成 \(plan.summary.done)/\(plan.summary.total)" : "还没有安排")
-                        .uniFont(15, weight: .bold)
+                        .uniFont(17, weight: .bold)
                         .foregroundStyle(UniColor.ink)
-                    Spacer()
-                    if !plan.current {
-                        Button("回到本学期") { Task { await store.showCurrent() } }
-                            .uniFont(12, weight: .semibold)
-                            .foregroundStyle(UniColor.blue)
-                            .frame(minHeight: 44)
+                        .monospacedDigit()
+                        .contentTransition(still ? .identity : .numericText())
+                        .animation(still ? nil : UniMotion.change, value: plan.summary.done)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { statPills(plan.summary) }
+                        VStack(alignment: .leading, spacing: 6) { statPills(plan.summary) }
                     }
-                }
-                if plan.summary.total > 0 {
-                    UniMeter(value: plan.summary.fraction)
-                        .tint(UniColor.blue)
-                        .accessibilityLabel("本学期完成度")
-                        .accessibilityValue("\(Int(plan.summary.fraction * 100))%")
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 14) { statPills(plan.summary) }
-                    VStack(alignment: .leading, spacing: 6) { statPills(plan.summary) }
-                }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !plan.current {
+                Button("回到本学期") { Task { await store.showCurrent() } }
+                    .uniFont(13, weight: .semibold)
+                    .foregroundStyle(UniColor.link)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .disabled(store.isLoading)
             }
         }
         .padding(18)
-        .background(UniColor.surface, in: RoundedRectangle(cornerRadius: UniRadius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: UniRadius.card, style: .continuous)
-            .stroke(UniColor.mist.opacity(0.7), lineWidth: 1))
+        .uniInsetCard(.graphite, radius: 22)
         .opacity(store.isLoading ? 0.6 : 1)
     }
 
@@ -206,12 +208,15 @@ struct TermPlanSection: View {
     private func officialBlock(_ stage: AchievementStageView) -> some View {
         PlanBlock(title: "主线 · \(stage.title)", caption: "\(stage.completedCount)/\(stage.totalCount)") {
             ForEach(stage.tasks) { task in
-                let done = pendingOfficial[task.id] ?? task.completed
+                let done = task.completed
                 HStack(spacing: 10) {
                     PlanCheckButton(done: done, disabled: store.isMutating,
+                                    pending: pendingOfficial == task.id,
                                     label: done ? "已完成，点按撤回" : "标记完成") {
                         if done { undoCandidate = task } else { Task { await setOfficial(task, completed: true) } }
                     }
+                    .accessibilityValue(task.title)
+                    .accessibilityIdentifier("term.official.\(task.id)")
                     Button { openedTask = TaskRef(id: task.id) } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -247,8 +252,9 @@ struct TermPlanSection: View {
     }
 
     private func setOfficial(_ task: AchievementTaskView, completed: Bool) async {
-        pendingOfficial[task.id] = completed
-        defer { pendingOfficial[task.id] = nil }
+        guard !store.isMutating else { return }
+        pendingOfficial = task.id
+        defer { pendingOfficial = nil }
         await store.perform {
             let view = completed
                 ? try await APIClient.shared.completeTask(id: task.id)
@@ -281,12 +287,15 @@ struct TermPlanSection: View {
                                 : nil)
             } else {
                 ForEach(plan.personalTasks) { task in
-                    let done = pendingPersonal[task.id] ?? task.completed
+                    let done = task.completed
                     HStack(spacing: 10) {
                         PlanCheckButton(done: done, disabled: store.isMutating,
+                                        pending: pendingPersonal == task.id,
                                         label: done ? "已完成，点按取消" : "标记完成") {
                             Task { await togglePersonal(task, completed: !done) }
                         }
+                        .accessibilityValue(task.title)
+                        .accessibilityIdentifier("term.personal.\(task.id)")
                         Button { editor = PersonalTaskEditorTarget(task: task, termStart: plan.termStart) } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -324,8 +333,9 @@ struct TermPlanSection: View {
     }
 
     private func togglePersonal(_ task: PersonalTask, completed: Bool) async {
-        pendingPersonal[task.id] = completed
-        defer { pendingPersonal[task.id] = nil }
+        guard !store.isMutating else { return }
+        pendingPersonal = task.id
+        defer { pendingPersonal = nil }
         await store.perform {
             try await APIClient.shared.setPersonalTaskCompleted(id: task.id, completed: completed)
         }
@@ -380,35 +390,48 @@ private struct PlanBlock<Trailing: View, Content: View>: View {
 private struct PlanCheckButton: View {
     let done: Bool
     let disabled: Bool
+    let pending: Bool
     let label: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .uniFont(20, weight: .semibold)
-                .foregroundStyle(done ? UniColor.blue : UniColor.tertiary)
+            CampusTaskMark(done: done, square: true)
+                .opacity(pending ? 0 : 1)
+                .overlay { if pending { UniBusy().accessibilityHidden(true) } }
                 .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .accessibilityLabel(label)
+        .buttonStyle(TactileButton(scale: 0.92, preserveBusyLabel: pending))
+        .disabled(disabled || pending)
+        .accessibilityLabel(pending ? "正在保存" : label)
     }
 }
 
 private struct PlanTitle: View {
     let text: String
     let done: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         Text(text)
-            .uniFont(14, weight: .semibold)
             .foregroundStyle(done ? UniColor.secondary : UniColor.ink)
-            .strikethrough(done, color: UniColor.tertiary)
+            .overlay(alignment: .leading) {
+                // Match wrapping and the baseline of each line, including larger text sizes.
+                Text(text)
+                    .strikethrough(true, color: UniColor.tertiary)
+                    .foregroundStyle(.clear)
+                    .mask(alignment: .leading) {
+                        Rectangle().scaleEffect(x: done ? 1 : 0, y: 1, anchor: .leading)
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .uniFont(14, weight: .semibold)
             .multilineTextAlignment(.leading)
+            .animation(still ? nil : UniMotion.change, value: done)
     }
 }
-
 private struct PlanEmptyRow: View {
     let text: String
     var action: (String, () -> Void)?

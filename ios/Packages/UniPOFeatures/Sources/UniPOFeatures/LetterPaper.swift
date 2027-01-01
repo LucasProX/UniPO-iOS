@@ -127,6 +127,8 @@ struct LetterPaper: View {
                           prompt: Text("写给谁（选填）").foregroundColor(UniColor.tertiary), axis: .vertical)
                     .font(.system(.title3,design:.serif,weight:.semibold))
                     .lineLimit(1...3)
+                UniWritingMeter("抬头", text: LetterStamp.heading(for: title), limit: 120, quiet: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 UniColor.mist.frame(height:1)
                 ZStack(alignment:.topLeading) {
                     if content.isEmpty {
@@ -141,17 +143,13 @@ struct LetterPaper: View {
                 HStack(alignment:.firstTextBaseline,spacing:10) {
                     Label(author,systemImage:"pencil").font(.footnote.weight(.medium)).lineLimit(2)
                     Spacer(minLength:0)
-                    Text("\(content.utf16.count) / 5000").font(.caption).monospacedDigit()
-                        .foregroundStyle(content.utf16.count > 5000 ? UniColor.danger : UniColor.tertiary)
+                    UniWritingMeter("来信", text: content, limit: 5000)
+                        .accessibilityIdentifier("compose.letter.budget")
                 }
                 .foregroundStyle(UniColor.secondary)
             }
             .padding(15)
-            .background(UniColor.surface,in:RoundedRectangle(cornerRadius:15,style:.continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius:15,style:.continuous).strokeBorder(UniColor.mist,lineWidth:1)
-                    .allowsHitTesting(false)
-            }
+            .uniInsetCard(.rose, radius: 22)
             Label("署名公开，先审后发。用称呼代替姓名，避免写出具体行踪、电话或寝室号。",systemImage:"lock")
                 .font(.footnote).foregroundStyle(UniColor.secondary)
                 .fixedSize(horizontal:false,vertical:true)

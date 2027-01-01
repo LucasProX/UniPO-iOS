@@ -129,17 +129,21 @@ struct CourseWeekPicker: View {
 
     private var semesterProgress: some View {
         let current = term.week(now)
-        let progress = CGFloat(max(0,min(current,term.length))) / CGFloat(max(1,term.length))
         let label = term.outsideTermLabel(now) ?? "本周 \(current) / \(term.length)"
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8))
                                              : AnyLayout(HStackLayout(spacing:12))
         return layout {
-            GeometryReader { proxy in
-                Capsule().fill(UniColor.mist)
-                    .overlay(alignment:.leading) {
-                        Capsule().fill(UniColor.link.opacity(0.75)).frame(width:proxy.size.width * progress)
-                    }
-            }.frame(height:4).accessibilityHidden(true)
+            // One tick per teaching week. Browsing another week never advances the clock.
+            HStack(spacing:2) {
+                ForEach(0..<max(0,term.length),id:\.self) { index in
+                    let active = index + 1 == current
+                    Capsule()
+                        .fill(active ? UniColor.actionFill : index < current ? UniColor.secondary : UniColor.mist)
+                        .frame(height:active ? 9 : 4)
+                }
+            }
+            .frame(maxWidth:.infinity, minHeight:10)
+            .accessibilityHidden(true)
             Text(label).font(.caption.weight(.medium)).monospacedDigit()
                 .foregroundStyle(UniColor.secondary).fixedSize(horizontal:false,vertical:true)
                 .layoutPriority(1)

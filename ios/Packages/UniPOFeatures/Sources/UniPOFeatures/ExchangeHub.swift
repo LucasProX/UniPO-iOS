@@ -101,8 +101,10 @@ private struct InventoryRow: View {
             }
             .buttonStyle(TactileButton(scale: 0.99))
             .accessibilityIdentifier("market.inventory.\(item.id)")
-            Label(item.location,systemImage:"mappin.and.ellipse")
-                .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            if item.location != "校内" && !item.location.isEmpty {
+                Label(item.location,systemImage:"mappin.and.ellipse")
+                    .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            }
             let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) : AnyLayout(HStackLayout(spacing:10))
             actions {
                 UniNavigationLink("查看咨询") { SourceInbox(type: "MARKET",id:item.id) }.frame(maxWidth:.infinity,minHeight:44)
@@ -110,9 +112,12 @@ private struct InventoryRow: View {
             }.font(.subheadline.weight(.medium)).buttonStyle(TactileButton()).disabled(busy)
             if item.active || item.status == "OFFLINE" {
                 actions {
-                    if item.status == "OFFLINE" {
-                        Button { change(.relist) } label: { Text("重新上架").frame(maxWidth:.infinity,minHeight:32) }
-                            .buttonStyle(UniAction(primary:true)).tint(ExchangeColor.green)
+                    if item.status == "OFFLINE" || item.status == "RESERVED" {
+                        Button {
+                            if item.status == "RESERVED" { confirm = .relist }
+                            else { change(.relist) }
+                        } label: { Text("重新上架").frame(maxWidth:.infinity,minHeight:32) }
+                            .buttonStyle(UniAction(primary:true))
                     } else {
                         Button { confirm = .takeDown } label: { Text("下架").frame(maxWidth:.infinity,minHeight:32) }
                     }
@@ -143,10 +148,8 @@ private struct InventoryRow: View {
             defer { busy = false }
             guard revision == auth.authenticationRevision else { return }
             do {
-                let updated = try await APIClient.shared.changeSale(item, to:action.rawValue)
+                _ = try await APIClient.shared.changeSale(item, to:action.rawValue, viewer:auth.profile?.id, expectedRevision:revision)
                 guard revision == auth.authenticationRevision else { return }
-                guard updated.id == item.id, updated.seller.id == item.seller.id, updated.mine,
-                      updated.status == action.rawValue else { throw URLError(.cannotParseResponse) }
                 NotificationCenter.default.post(name: .marketChanged, object: item.id)
             } catch let issue {
                 if revision == auth.authenticationRevision { error = issue.localizedDescription }

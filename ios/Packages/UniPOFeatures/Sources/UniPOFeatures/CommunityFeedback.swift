@@ -40,30 +40,35 @@ struct SaveListing: View {
     let issue: (String) -> Void
     @Environment(AuthStore.self) private var auth
     @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         let state = CommunityMarks.shared.visible(item.saveMark, value:item.saveValue, revision:auth.authenticationRevision)
-        Button {
+        ReactionButton(selected: state.on) {
+            let revision = auth.authenticationRevision
             communityTap(item.saveMark, value:item.saveValue, auth:auth, issue:issue) { on in
-                let result = try await APIClient.shared.favoriteMarketItem(item.id, enabled:on)
+                let result = try await APIClient.shared.favoriteMarketItem(item.id, enabled:on, expectedRevision:revision)
+                guard result.seller.id == item.seller.id else { throw URLError(.cannotParseResponse) }
                 return result.saveValue
             }
-        } label: {
+        } label: { pulse in
             if onImage {
-                ReactionMark(symbol:state.on ? "heart.fill" : "heart", size:17)
+                ReactionMark(symbol: state.on ? "star.fill" : "star", size: 17, pulse: pulse)
                     .foregroundStyle(state.on ? UniColor.link : UniColor.ink)
                     .frame(width:35,height:35)
                     .background(UniColor.surface.opacity(solid ? 1 : 0.93), in:Circle())
                     .frame(width:46,height:46).contentShape(Rectangle())
             } else {
                 VStack(spacing:3) {
-                    ReactionMark(symbol:state.on ? "heart.fill" : "heart", size:20)
+                    ReactionMark(symbol: state.on ? "star.fill" : "star", size: 20, pulse: pulse)
                     Text(state.on ? "已收藏" : "收藏").font(.caption)
+                        .contentTransition(reduced ? .identity : .opacity)
+                        .animation(reduced ? nil : UniMotion.change, value: state.on)
                 }.frame(minWidth:47,minHeight:44).foregroundStyle(state.on ? UniColor.link : UniColor.ink)
             }
         }
-        .buttonStyle(.plain)
-        .disabled(!item.active && !state.on)
+        .buttonStyle(TactileButton(scale: 0.94))
+        .disabled(item.mine || (item.status != "LISTED" && !state.on))
         .accessibilityLabel(state.on ? "取消收藏" : "收藏")
         .accessibilityValue(item.title)
     }

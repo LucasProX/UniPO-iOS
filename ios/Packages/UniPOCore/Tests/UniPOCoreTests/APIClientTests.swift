@@ -420,6 +420,58 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(actions,["approve","reject","checkin","revoke-checkin","approve"])
     }
 
+    func testListedItemGoesStraightToChatThenSellerCanChangeStatusWithoutBooking() async throws {
+        let api = client()
+        await api.setAccessToken("viewer-fixture",revision:14)
+        let seller = CampusPerson(id:3, uid:"90123456", nickname:"同学", avatarUrl:nil)
+        func lamp(_ mine: Bool, _ status: String = "LISTED", _ version: Int = 5) -> MarketItem {
+            MarketItem(id:37,seller:seller,title:"台灯",description:"夹式",category:"生活用品",condition:"几乎全新",
+                priceCents:1200,originalPriceCents:3200,handover:"校内面交",location:"校内",
+                status:status,version:version,photos:[],favoriteCount:0,favorite:false,mine:mine,
+                createdAt:"2026-10-15",updatedAt:"2026-10-15")
+        }
+        let peer: [String:Any] = ["id":3,"uid":seller.uid,"nickname":"同学","role":"USER","level":1]
+        let source: [String:Any] = ["type":"MARKET","id":37,"title":"台灯","priceCents":1200]
+        let thread = try successBody(["id":19,"peer":peer,"draftSource":source] as [String:Any])
+        var calls: [String] = []
+        StubProtocol.handler = { request in
+            let path = try XCTUnwrap(request.url?.path)
+            calls.append(path)
+            let body = try XCTUnwrap(JSONSerialization.jsonObject(with:self.requestBody(request)) as? [String:Any])
+            if calls.count == 1 {
+                XCTAssertTrue(path.hasSuffix("/messages/conversations"))
+                XCTAssertEqual(request.httpMethod,"POST")
+                XCTAssertEqual(Set(body.keys),["peerUid","sourceType","sourceId"])
+                XCTAssertEqual(body["peerUid"] as? String,seller.uid)
+                XCTAssertEqual(body["sourceType"] as? String,"MARKET")
+                XCTAssertEqual(body["sourceId"] as? Int,37)
+                return (200,thread)
+            }
+            XCTAssertTrue(path.hasSuffix("/market/items/37/status"))
+            XCTAssertEqual(request.httpMethod,"PUT")
+            XCTAssertEqual(Set(body.keys),["version","status"])
+            XCTAssertEqual(body["status"] as? String,"SOLD")
+            XCTAssertEqual(body["version"] as? Int,5)
+            let result = lamp(true, "SOLD", calls.count == 2 ? 5 : 6)
+            return (200,try self.successBody(JSONSerialization.jsonObject(with: JSONEncoder().encode(result))))
+        }
+        let question = try XCTUnwrap(MarketInquiry(item:lamp(false), viewer:9))
+        let conversation = try await api.marketConversation(question,expectedRevision:14)
+        XCTAssertEqual(conversation.draftSource?.priceCents,1200)
+        XCTAssertEqual(calls.count,1)
+        await api.setAccessToken("seller-fixture",revision:15)
+        do { _ = try await api.changeSale(lamp(true),to:"SOLD",viewer:3,expectedRevision:14); XCTFail() }
+        catch is CancellationError {}
+        do { _ = try await api.changeSale(lamp(true),to:"RESERVED",viewer:3,expectedRevision:15); XCTFail() }
+        catch APIError.invalidURL {}
+        XCTAssertEqual(calls.count,1)
+        do { _ = try await api.changeSale(lamp(true),to:"SOLD",viewer:3,expectedRevision:15); XCTFail() }
+        catch let error as URLError { XCTAssertEqual(error.code,.cannotParseResponse) }
+        let sold = try await api.changeSale(lamp(true),to:"SOLD",viewer:3,expectedRevision:15)
+        XCTAssertEqual(sold.version,6)
+        XCTAssertEqual(calls.count,3)
+    }
+
     func testMarketDeleteUsesConfirmedVersionAndDoesNotRetryOnConflict() async throws {
         let api = client()
         var versions = [String]()

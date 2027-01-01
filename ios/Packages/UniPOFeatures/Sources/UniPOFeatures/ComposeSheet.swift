@@ -111,6 +111,7 @@ struct ComposeSheet: View {
         scene == .active && draftFailure == nil && (editing != nil || (target != nil && !needsTargetConfirmation)) &&
         draftOwner == auth.profile?.id && draftSchool == auth.profile?.schoolId &&
         !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !WritingLimit(publishedTitle, limit: 120).over && !WritingLimit(content, limit: 5000).over &&
         (keepsOriginalCard || attachmentURL == nil || (preview?.url == attachmentURL && cardIssue == nil))
     }
 
@@ -459,6 +460,8 @@ struct ComposeSheet: View {
                 .uniFont(20, weight: .bold).lineLimit(1...3)
                 .frame(minHeight: 44)
                 .accessibilityLabel("PO 标题（选填）")
+            UniWritingMeter("标题", text: publishedTitle, limit: 120, quiet: true)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             UniInsetRule()
             ZStack(alignment: .topLeading) {
                 if content.isEmpty {
@@ -474,6 +477,9 @@ struct ComposeSheet: View {
                     .accessibilityHint(WallInput.prompt(tags.first))
                     .accessibilityIdentifier("compose.post.body")
             }
+            UniWritingMeter("正文", text: content, limit: 5000)
+                .accessibilityIdentifier("compose.post.budget")
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
@@ -693,7 +699,7 @@ struct ComposeSheet: View {
         let requestID = UUID()
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400))
         let image = renderer.image { context in
-            UIColor(red: 0.424, green: 0.29, blue: 0.894, alpha: 1).setFill()
+            UIColor(white: 0.14, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
             let text = "UniPO" as NSString
             text.draw(at: CGPoint(x: 40, y: 170), withAttributes: [

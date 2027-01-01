@@ -3,6 +3,7 @@ import UniPOCore
 import UniPOUI
 
 struct ChannelTopicRow: View {
+    @State private var copied: SocialCopy?
     let topic: ChannelTopic
     let group: CampusCircle?
     var compact = true
@@ -169,7 +170,9 @@ struct ChannelTopicRow: View {
                         }
                     }
                 }
-                UniMenuOption("复制文字", systemImage: "doc.on.doc") { UIPasteboard.general.string = topic.content }
+                UniMenuOption("复制文字", systemImage: "doc.on.doc") {
+                    copied = SocialCopy.write(topic.content, item: topic.id)
+                }
                 if topic.author.id != auth.profile?.id {
                     UniMenuOption("举报", systemImage: "flag") { report = true }
                 }
@@ -177,7 +180,9 @@ struct ChannelTopicRow: View {
                     UniMenuOption("删除", systemImage: "trash", role: .destructive) { remove = true }
                 }
             } label: {
-                UniBarGlyph(.more, size: 20).foregroundStyle(UniColor.secondary).frame(width:44,height:44).contentShape(Rectangle())
+                UniBarGlyph(.more, size: 20).foregroundStyle(UniColor.secondary)
+                    .copyCompletion($copied, item: topic.id)
+                    .frame(width:44,height:44).contentShape(Rectangle())
             }.accessibilityLabel("发言选项")
         }
         if stackOrigin { origin }
@@ -278,22 +283,21 @@ struct ChannelTopicRow: View {
                     Button("回复", action: open).frame(minHeight: 40)
                 }
             }
-            Button(action:like) {
+            ReactionButton(selected: heart.on, action: like) { pulse in
                 HStack(spacing:4) {
-                    ReactionMark(symbol:heart.on ? "heart.fill" : "heart", size:16)
+                    ReactionMark(symbol: heart.on ? "heart.fill" : "heart", size: 16, pulse: pulse)
                     if !typeSize.isAccessibilitySize {
-                        Text(heart.count > 0 ? String(heart.count) : "赞")
-                            .contentTransition(still ? .identity : .numericText(value:Double(heart.count)))
+                        MetricDigits(count: heart.count, fallback: "赞")
                     }
                 }.foregroundStyle(heart.on ? UniColor.link : UniColor.secondary)
-                    .frame(minWidth:44,minHeight:44)
+                    .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
             }.accessibilityLabel(heart.on ? "取消赞" : "点赞")
                 .accessibilityValue(String(heart.count))
             if isRoot {
-                Button(action:saveTopic) {
-                    ReactionMark(symbol:star.on ? "bookmark.fill" : "bookmark", size:16)
+                ReactionButton(selected: star.on, action: saveTopic) { pulse in
+                    ReactionMark(symbol: star.on ? "bookmark.fill" : "bookmark", size: 16, pulse: pulse)
                         .foregroundStyle(star.on ? UniColor.link : UniColor.secondary)
-                        .frame(width:44,height:44)
+                        .frame(width:44,height:44).contentShape(Rectangle())
                 }.accessibilityLabel(star.on ? "取消收藏话题" : "收藏话题")
                     .accessibilityIdentifier("circle.topic.save.\(topic.id)")
             }

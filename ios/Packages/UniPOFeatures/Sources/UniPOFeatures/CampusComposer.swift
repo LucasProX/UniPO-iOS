@@ -233,13 +233,16 @@ struct CampusComposer: View {
                     } else {
                         TextField(titlePrompt, text: $draft.title, axis: .vertical).lineLimit(1...3)
                     }
+                    if WritingLimit(draft.title, limit: 80).approaching {
+                        UniWritingMeter("标题", text: draft.title, limit: 80)
+                    }
                     if kind == .cat { TextField("别名（可选）", text: $subtitle) }
                     if kind == .dish { TextField("食堂、楼层与窗口", text: $subtitle) }
                     if kind == .place { TextField("校区与区域", text: $subtitle) }
                     if !draft.quickPoll {
                         TextField(bodyPrompt, text: $draft.body, axis: .vertical).lineLimit(4...12)
-                        Text("标题 \(draft.title.utf16.count)/80 · 正文 \(draft.body.utf16.count)/1200")
-                            .uniFont(12).foregroundStyle(.secondary)
+                        UniWritingMeter("正文", text: draft.body, limit: 1200)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 }
                 extraFields
@@ -247,6 +250,7 @@ struct CampusComposer: View {
                     Section {
                         DisclosureGroup("说明与封面（选填）",isExpanded:$extras) {
                             TextField(bodyPrompt,text:$draft.body,axis:.vertical).lineLimit(2...8)
+                            UniWritingMeter("说明", text: draft.body, limit: 1200, quiet: true)
                         }
                     }
                 }
