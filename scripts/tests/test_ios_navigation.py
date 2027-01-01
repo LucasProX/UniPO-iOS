@@ -207,6 +207,18 @@ class PagePresentationTests(unittest.TestCase):
         post = feature("PostDetailView").split("private func sendComment()", 1)[1]
         self.assertLess(post.index("editor.acknowledge("), post.index("commentReceipt &+="))
 
+    def test_market_taps_once_and_observes_both_destinations(self):
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        settle, explore = journey.split("private func waitForMarketLayout", 1)[1].split("private func checkExplore", 1)
+        self.assertIn("stable(last.0, first), stable(last.1, next)", settle)
+        self.assertIn("systemUptime < deadline", settle)
+        self.assertNotIn("tap(", settle)
+        self.assertNotIn("sleep", settle)
+        toggle = explore.split("let originalWidth = item.frame.width", 1)[1].split("checkMarketFilters(app)", 1)[0]
+        self.assertEqual(toggle.count("tap(toggle)"), 2)
+        self.assertLess(toggle.index("rows: true)"), toggle.index("trial-70-market-rows"))
+        self.assertLess(toggle.index("rows: false)"), toggle.index("XCTAssertEqual(item.frame.width, originalWidth, accuracy: 2)"))
+
     def test_collapsed_lens_has_its_own_layout_and_input_path(self):
         motion = (IOS / "Packages/UniPOUI/Sources/UniPOUI/UniSearchMotion.swift").read_text(encoding="utf-8-sig")
         self.assertIn("ZStack(alignment: .leading)", motion)

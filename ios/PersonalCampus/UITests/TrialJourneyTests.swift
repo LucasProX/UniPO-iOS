@@ -430,6 +430,32 @@ final class TrialJourneyTests: XCTestCase {
         capture(app, "trial-79-receipt", anchor: experience)
     }
 
+    // XCTest may report an idle app while the two tiles are still moving.
+    // Sample the same products in successive snapshots, never toggle a second
+    // time to correct an unfinished or incorrect transition.
+    @MainActor
+    private func waitForMarketLayout(_ item: XCUIElement, _ second: XCUIElement,
+                                     originalWidth: CGFloat, rows: Bool,
+                                     file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = ProcessInfo.processInfo.systemUptime + 7
+        var last: (CGRect, CGRect)?
+        func stable(_ a: CGRect, _ b: CGRect) -> Bool {
+            abs(a.width - b.width) <= 0.5 && abs(a.minX - b.minX) <= 0.5 && abs(a.minY - b.minY) <= 0.5
+        }
+        repeat {
+            let first = item.frame
+            let next = second.frame
+            let arranged = rows
+                ? first.width > originalWidth * 1.5 && next.minY > first.midY
+                : abs(first.width - originalWidth) <= 2 && next.midX > first.midX
+            if arranged, !first.isEmpty, !next.isEmpty, let last,
+               stable(last.0, first), stable(last.1, next) { return }
+            last = (first, next)
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        XCTFail("闲置切换未落定，单列 \(rows)，双列原宽 \(originalWidth)，商品区域 \(String(describing: last))",
+                file: file, line: line)
+    }
+
     @MainActor
     private func checkExplore(_ app: XCUIApplication) {
         tap(app.tabBars.buttons["探索"])
@@ -499,10 +525,12 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertGreaterThan(second.frame.midX, item.frame.midX)
         tap(toggle)
         require(item)
+        waitForMarketLayout(item, second, originalWidth: originalWidth, rows: true)
         XCTAssertGreaterThan(item.frame.width, originalWidth * 1.5)
         XCTAssertGreaterThan(second.frame.minY, item.frame.midY)
         capture(app, "trial-70-market-rows", anchor: item)
         tap(toggle)
+        waitForMarketLayout(item, second, originalWidth: originalWidth, rows: false)
         XCTAssertEqual(item.frame.width, originalWidth, accuracy: 2)
         XCTAssertGreaterThan(second.frame.midX, item.frame.midX)
         checkMarketFilters(app)
