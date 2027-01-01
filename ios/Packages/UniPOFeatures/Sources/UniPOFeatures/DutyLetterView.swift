@@ -88,8 +88,9 @@ struct DutyLetterHost: ViewModifier {
                             .background(UniColor.surface, in: RoundedRectangle(cornerRadius: 24))
                         }
                     }
+                    // The page behind the letter is already hidden above.
+                    // VoiceOver should read a document, not a system alert.
                     .accessibilityElement(children: .contain)
-                    .accessibilityAddTraits(.isModal)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
@@ -251,8 +252,9 @@ private struct DutyLetterPaper: View {
                 Text(verbatim: letter.position).font(.title2.bold())
                     .accessibilityIdentifier("duty.letter.position")
                 if let end = letter.expiration {
-                    Text("任期至 \(end.formatted(.dateTime.year().month().day().hour().minute()))")
+                    Text(verbatim: "任期至 \(BulletinDraft.campusStamp(end))")
                         .font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                        .accessibilityIdentifier("duty.letter.expiration")
                 }
             }.fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 10) {

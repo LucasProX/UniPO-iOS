@@ -138,7 +138,7 @@ struct SchoolHome: View {
 
 // A form may need to save or confirm a discard before dismissing. Never
 // offer the generic close button alongside its own cancellation action.
-private struct SchoolEditorCloseKey: PreferenceKey {
+struct SchoolEditorCloseKey: PreferenceKey {
     static var defaultValue: Bool { false }
     static func reduce(value: inout Bool, nextValue: () -> Bool) {
         value = value || nextValue()

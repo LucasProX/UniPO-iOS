@@ -233,6 +233,10 @@ final class TrialJourneyTests: XCTestCase {
         if captureFirst {
             require(app.staticTexts["代码研习社"].firstMatch)
             require(app.staticTexts["管理本人发起的活动"].firstMatch)
+            let expiration = app.staticTexts["duty.letter.expiration"].firstMatch
+            require(expiration)
+            for part in ["任期至", "年", "月", "日"] { XCTAssertTrue(expiration.label.contains(part)) }
+            XCTAssertFalse(app.alerts.firstMatch.exists)
             XCTAssertFalse(app.staticTexts["核实社团、院学生会及专业联络人申请"].exists)
             capture(app, "trial-86-duty-letter", anchor: done)
         }

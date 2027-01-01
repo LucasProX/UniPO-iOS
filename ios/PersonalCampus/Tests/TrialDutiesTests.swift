@@ -324,6 +324,11 @@ final class TrialDutiesTests: XCTestCase {
         let first: BulletinDetail = try runRoute(notice, "PUT", draft.body)
         XCTAssertEqual(first.current.publisherName, draft.sourceName)
         XCTAssertTrue(first.current.official)
+        XCTAssertEqual(first.current.id, draft.id)
+        XCTAssertEqual(first.current.version, draft.version + 1)
+        let opened: BulletinDetail = try runRoute("bulletins/\(first.current.id)")
+        XCTAssertEqual(opened.current.title, draft.title)
+        XCTAssertEqual(opened.current.version, first.current.version)
         return (path, notice, draft, first)
     }
 

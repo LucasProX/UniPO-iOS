@@ -247,6 +247,20 @@ class PagePresentationTests(unittest.TestCase):
                       'tap(app.buttons["清空搜索"])'):
             self.assertIn(check, tested)
 
+    def test_new_bulletins_open_the_confirmed_edition_and_protect_unsent_corrections(self):
+        source = (FEATURES / "SchoolBulletinViews.swift").read_text(encoding="utf-8-sig")
+        editor = source.split("struct BulletinEditor: View", 1)[1]
+        self.assertIn("if let publication { PublicationLanding(receipt: publication) }", editor)
+        write = editor.split("let result = try await APIClient.shared.saveBulletin(draft)", 1)[1]
+        steps = ["owner == identity", "result.current.id == draft.id", "result.current.version - 1 == draft.version",
+                 "PrivateNotebook.shared.remove", "saved(result)", 'draft.version == 0 && draft.state != "WITHDRAWN"',
+                 "SentPublication(.bulletin(result.current.id), in: auth)", "dismiss()"]
+        self.assertEqual([write.index(x) for x in steps], sorted(write.index(x) for x in steps))
+        landing = (FEATURES / "PublicationLanding.swift").read_text(encoding="utf-8-sig")
+        self.assertIn(".onPreferenceChange(SchoolEditorCloseKey.self)", landing)
+        self.assertIn("host != .pushed && !readerHandlesBack", landing)
+        self.assertIn('Text("发送成功")', landing)
+
     def test_notice_correction_checks_the_writer_edition_and_actual_receipt(self):
         source = (FEATURES / "SchoolBulletinViews.swift").read_text(encoding="utf-8-sig").split("struct BulletinReader: View", 1)[1]
         for guard in ("feedback.belongs(to:id,owner:identity)", "feedback.write(value,on:item,owner:owner)",
@@ -562,6 +576,22 @@ class PagePresentationTests(unittest.TestCase):
         self.assertIn("school.exists && school.isHittable", journey)
         self.assertIn("market.exists && market.isHittable", journey)
         self.assertIn("!app.alerts.firstMatch.exists", journey)
+
+    def test_letters_and_wheels_isolate_focus_without_claiming_alert_semantics(self):
+        ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
+        letter = (FEATURES / "DutyLetterView.swift").read_text(encoding="utf-8-sig")
+        wheel = (ui / "UniDateField.swift").read_text(encoding="utf-8-sig")
+        host = (ui / "UniCommandLayer.swift").read_text(encoding="utf-8-sig")
+        for body in (letter, wheel):
+            self.assertNotIn(".accessibilityAddTraits(.isModal)", body)
+            self.assertIn(".accessibilityElement(children: .contain)", body)
+            self.assertIn(".accessibilityAction(.escape", body)
+            self.assertIn(".accessibilityFocused($reading)", body)
+        self.assertIn(".accessibilityHidden(visible)", letter)
+        self.assertIn(".allowsHitTesting(!visible)", letter)
+        self.assertIn("BulletinDraft.campusStamp(end)", letter)
+        self.assertIn("controller.view.accessibilityViewIsModal = true", host)
+        self.assertIn(".uniCommandLayer($editing, kind: .wheel)", wheel)
 
     def test_market_handoff_ends_at_a_removable_private_message_card(self):
         core = IOS / "Packages/UniPOCore/Sources/UniPOCore"

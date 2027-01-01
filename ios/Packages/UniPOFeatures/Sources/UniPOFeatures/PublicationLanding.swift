@@ -31,6 +31,7 @@ struct PublicationLanding: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var announced = false
+    @State private var readerHandlesBack = false
     @State private var visible = false
 
     var body: some View {
@@ -85,9 +86,12 @@ struct PublicationLanding: View {
 
     private var content: some View {
         CampusDestination.link(receipt.link).page
+            // A reader with an unsent correction owns the single protected
+            // return action until the correction is submitted or discarded.
+            .onPreferenceChange(SchoolEditorCloseKey.self) { readerHandlesBack = $0 }
             .managesSchoolClose(host != .pushed)
             .toolbar {
-                if host != .pushed {
+                if host != .pushed && !readerHandlesBack {
                     UniTopItem(placement: .topBarLeading) {
                         UniBarButton(.back) { dismiss() }
                             .accessibilityIdentifier("publication.back")

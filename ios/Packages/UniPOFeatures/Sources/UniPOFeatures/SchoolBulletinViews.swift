@@ -967,6 +967,7 @@ struct BulletinEditor: View {
     @Environment(\.scenePhase) private var phase
     @Environment(AuthStore.self) private var auth
     @State private var form: BulletinDraft
+    @State private var publication: SentPublication?
     @State private var base: BulletinDraft?
     @State private var owner = ""
     @State private var name = ""
@@ -1013,6 +1014,11 @@ struct BulletinEditor: View {
     }
 
     var body: some View {
+        if let publication { PublicationLanding(receipt: publication) }
+        else { editingPage }
+    }
+
+    private var editingPage: some View {
         NavigationStack {
             Group {
                 if let access, owner == identity, space != nil {
@@ -1218,11 +1224,19 @@ struct BulletinEditor: View {
             }
             if let copy { _ = try PublicationCopy.restore(slot,space:space,requested:copy,in:.shared) }
             let result = try await APIClient.shared.saveBulletin(draft)
-            guard request == ticket, owner == identity, phase == .active, result.current.id == draft.id else { return }
+            guard request == ticket, owner == identity, phase == .active, !Task.isCancelled else { return }
+            guard result.current.id == draft.id, result.current.version > 0,
+                  result.current.version - 1 == draft.version else {
+                throw ToolIssue("通知版本与提交内容不一致，请先回到列表核对。")
+            }
             if let copy { try? PrivateNotebook.shared.remove(copy,space:space,shelf:.publications) }
             NotificationCenter.default.post(name:.unipoBulletinChanged,object:nil)
             saved(result)
-            dismiss()
+            if draft.version == 0 && draft.state != "WITHDRAWN" && result.current.state != "WITHDRAWN" {
+                publication = SentPublication(.bulletin(result.current.id), in: auth)
+            } else {
+                dismiss()
+            }
         } catch {
             if request == ticket && owner == identity && phase == .active { failure = error.localizedDescription }
         }

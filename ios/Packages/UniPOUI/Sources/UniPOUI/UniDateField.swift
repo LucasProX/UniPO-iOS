@@ -183,8 +183,9 @@ private struct UniDatePopup: View {
                 .animation(reduced ? nil : UniMotion.release, value: drag == 0)
                 .opacity(reduced && !opened ? 0 : 1)
                 .allowsHitTesting(opened && !closing)
+                // UniCommandLayer isolates this hosted view for VoiceOver.
+                // The wheel itself is an adjustable control, not an alert.
                 .accessibilityElement(children: .contain)
-                .accessibilityAddTraits(.isModal)
                 .accessibilityIdentifier("time.popup")
                 .accessibilityAction(.escape) { close(save: false) }
             }
