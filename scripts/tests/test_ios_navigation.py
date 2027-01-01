@@ -28,6 +28,15 @@ def app_sources():
 
 
 class PagePresentationTests(unittest.TestCase):
+    def test_inbox_search_waits_for_the_software_keyboard_before_the_first_filter_tap(self):
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        block = journey.split("private func _messagesSearch(", 1)[1].split("tap(direct)", 1)[0]
+        steps = ["require(inbox)", "require(app.keyboards.firstMatch)", "dismissTyping(app, on: files)",
+                 "XCTAssertFalse(files.isSelected)", "tap(files)", "XCTAssertTrue(files.isSelected)",
+                 '"inbox.search.group.861"', "require(hit)"]
+        self.assertEqual([block.index(s) for s in steps], sorted(block.index(s) for s in steps))
+        self.assertEqual(block.count("tap(files)"), 1)
+
     def test_no_business_sheet(self):
         # UIActivityViewController must keep its platform presentation context.
         # ToolImaging.sheet is a photo-processing method, not a View modifier.
@@ -494,7 +503,7 @@ class PagePresentationTests(unittest.TestCase):
         self.assertLess(extra.index('choose(app,id:11,'), extra.index("checkMoments(app,school:school)"))
         self.assertLess(extra.index('"light"'), extra.index("checkMoments(app,school:school)"))
         catalogue = capture_names()
-        self.assertEqual(len(catalogue), 98)
+        self.assertEqual(len(catalogue), 99)
         self.assertEqual(catalogue[24:29], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png",
                                          "trial-28-options.png", "trial-29-letter-wall.png"))
         wall = contents.split("tap(mailbox)", 1)[1].split('back(app, "表白墙"', 1)[0]
@@ -573,7 +582,7 @@ class PagePresentationTests(unittest.TestCase):
 
     def test_deeper_journey_shows_content_and_preserves_source_identity(self):
         test = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
-        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,99)])
+        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,100)])
         self.assertEqual(test.count("app.screenshot()"), 1)
         capture = test.split("private func capture(", 1)[1].split("let shot = XCTAttachment", 1)[0]
         for check in ("banner.waitForNonExistence", "alert.waitForNonExistence",

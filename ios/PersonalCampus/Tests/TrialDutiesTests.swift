@@ -61,6 +61,9 @@ final class TrialDutiesTests: XCTestCase {
         XCTAssertNil(detail.kase.targetUserUid)
         XCTAssertNil(detail.reports.first?.reporterUid)
         let active: ReportCase = try runRoute(item + "/claim","POST",["version":detail.kase.version])
+        let query = ["status":"MINE","severity":"RED"]
+        let before:ReportCasePage = try runRoute(path,query:query)
+        XCTAssertFalse(before.items.contains { $0.id == active.id })
         let decision: TrialRow = ["version":active.version,"action":"DELETE_CONTENT","reason":"核实后移除证件信息"]
         XCTAssertThrowsError(try runRoute(item + "/resolve","POST",decision.tdPlus(["version":detail.kase.version])) as ReportCase)
         let done: ReportCase = try runRoute(item + "/resolve","POST",decision)
@@ -70,6 +73,14 @@ final class TrialDutiesTests: XCTestCase {
         XCTAssertNil(c.visiblePost(123))
         let actions = Set(c.rows("trialReviewLog").map { $0.tdText("action") })
         XCTAssertTrue(actions.isSuperset(of:["REPORT_VIEW","REPORT_CLAIM","REPORT_DELETE_CONTENT"]))
+        let history:ReportCasePage = try runRoute(path,query:query)
+        let handled = try XCTUnwrap(history.items.first(where:{ $0.id == done.id }))
+        XCTAssertEqual(handled.resolutionNote,"核实后移除证件信息")
+        XCTAssertNotNil(handled.handledAt)
+        XCTAssertNil(handled.snapshot)
+        c.change("trialCases",id:done.id) { $0["handledBy"] = 6 }
+        let other:ReportCasePage = try runRoute(path,query:query)
+        XCTAssertFalse(other.items.contains { $0.id == done.id })
     }
 
     func testProofAccessIsBoundToReviewerCaseAndOriginalReport() throws {
@@ -123,6 +134,46 @@ final class TrialDutiesTests: XCTestCase {
                                         query: [String:String] = [:], as type: T.Type = T.self) throws -> T {
         let args = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         return try c.perform(TrialRequest(path, method, args, form), token: token, as: type)
+    }
+
+    func testEscalatedDraftRequiresCurrentLeaseAndExplicitPostDecision() throws {
+        for (action,state) in [("APPROVE_CONTENT","published"),("HIDE_CONTENT","hidden"),("DELETE_CONTENT","deleted")] {
+            try select(1)
+            let draft:TrialRow = ["title":"借一束阳光","content":"图书馆窗边见","tags":["表白墙","感谢"],
+                                  "anonymous":true,"board":"school","images":[String]()]
+            let posted:PostView = try runRoute("posts/letters/anonymous","POST",draft)
+            try select(9)
+            let envelope = try XCTUnwrap(c.rows("trialLetters").first { $0.tdInt("targetId") == posted.id })
+            let route = "governance/letters/\(envelope.tdID)"
+            let _:Outcome = try runRoute(route,"PUT",["action":"CLAIM","version":envelope.tdInt("version")])
+            let held = try XCTUnwrap(c.trFind("trialLetters",envelope.tdID))
+            let _:Outcome = try runRoute(route,"PUT",["action":"ESCALATE","version":held.tdInt("version")])
+
+            try select(4)
+            let list:ReportCasePage = try runRoute("admin/report-cases",query:["postId":"\(posted.id)"])
+            let ticket = try XCTUnwrap(list.items.first)
+            XCTAssertNil(ticket.snapshot)
+            let path = "admin/report-cases/\(ticket.id)"
+            let claimed:ReportCase = try runRoute(path+"/claim","POST",["version":ticket.version])
+            let detail:ReportCaseDetail = try runRoute(path)
+            XCTAssertNil(detail.kase.reviewExcerpt)
+            XCTAssertEqual(detail.reviewPost(viewer:claimed.assigneeUid)?.id,posted.id)
+            XCTAssertNil(detail.reviewPost(viewer:"another"))
+            XCTAssertEqual(detail.post?.author.uid,"00000000")
+            for invalid in ["NO_VIOLATION","HANDLED"] {
+                XCTAssertThrowsError(try runRoute(path+"/resolve","POST",["version":claimed.version,
+                    "action":invalid,"reason":"待审核稿件应先处置"]) as ReportCase)
+            }
+            XCTAssertEqual(c.trFind("posts",posted.id)?.tdText("status"),"pending")
+            let result:ReportCase = try runRoute(path+"/resolve","POST",["version":claimed.version,
+                "action":action,"reason":"已核对这封转交来信"])
+            XCTAssertFalse(result.isOpen)
+            XCTAssertEqual(c.trFind("posts",posted.id)?.tdText("status"),state)
+            let closed:ReportCaseDetail = try runRoute(path)
+            XCTAssertNil(closed.kase.snapshot)
+            if state != "published" { XCTAssertNil(closed.post) }
+            XCTAssertEqual(c.trFind("trialCases",ticket.id)?.tdText("snapshot"),"图书馆窗边见")
+        }
     }
 
     private func rights() throws -> Capabilities { try runRoute("users/me/capabilities") }

@@ -156,10 +156,14 @@ extension TrialCampus {
 
     private func trialStats(_ id: Int64) -> TrialRow {
         let students = rows("people")
-        return ["favorites":rows("posts").filter { flag("saved:\($0.localID())",owner:id) }.count,
-                "likedPosts":rows("posts").filter { flag("liked:\($0.localID())",owner:id) }.count,
+        // Apply one rule to all participants so a count cannot identify a letter writer.
+        let counted = rows("posts").filter { who == id || !$0.localFlag("anonymous") }
+        let posts = Set(counted.map { $0.localID() })
+        return ["favorites":counted.filter { flag("saved:\($0.localID())",owner:id) }.count,
+                "likedPosts":counted.filter { flag("liked:\($0.localID())",owner:id) }.count,
                 "sharedPosts":0, "completed":0, "upcoming":0, "avoidedRisks":0,
-                "comments":rows("comments").filter { $0.localID("authorId") == id && $0.localText("status") == "published" }.count,
+                "comments":rows("comments").filter { $0.localID("authorId") == id && $0.localText("status") == "published"
+                    && posts.contains($0.localID("postId")) }.count,
                 "following":students.filter { follows(id,$0.localID()) }.count,
                 "followers":students.filter { follows($0.localID(),id) }.count,
                 "posts":rows("posts").filter { $0.localID("authorId") == id && !$0.localFlag("anonymous") && $0.localText("status") == "published" }.count]

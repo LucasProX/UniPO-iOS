@@ -54,7 +54,14 @@ final class TrialPublicationTests: XCTestCase {
         XCTAssertEqual(peer.author.uid,"00000000")
         XCTAssertNil(peer.author.avatarUrl)
         XCTAssertNil(peer.author.major)
+        let before:PublicUserProfile = try get("users/QY101")
         try select(1)
+        let _:Bool = try get(postPath+"/like","POST")
+        let _:Bool = try get(postPath+"/favorite","POST")
+        for route in ["users/me/likes","users/QY101/post-favorites"] {
+            let own:[PostView] = try get(route)
+            XCTAssertTrue(own.contains { $0.id == posted.id })
+        }
         let reply:CommentView = try get(postPath+"/comments","POST",["content":"已经归还。"],key:"comment-key")
         let retry:CommentView = try get(postPath+"/comments","POST",["content":"已经归还。"],key:"comment-key")
         XCTAssertEqual(reply.id,retry.id)
@@ -64,8 +71,14 @@ final class TrialPublicationTests: XCTestCase {
         let comments:[CommentView] = try get(postPath+"/comments")
         XCTAssertEqual(comments.count,1)
         XCTAssertEqual(comments.first?.author.uid,"00000000")
-        let student:[PostView] = try get("users/QY101/posts")
-        XCTAssertFalse(student.contains { $0.id == posted.id })
+        let after:PublicUserProfile = try get("users/QY101")
+        XCTAssertEqual(before.stats.comments,after.stats.comments)
+        XCTAssertEqual(before.stats.favorites,after.stats.favorites)
+        XCTAssertEqual(before.stats.likedPosts,after.stats.likedPosts)
+        for route in ["posts","likes","post-favorites"] {
+            let student:[PostView] = try get("users/QY101/"+route)
+            XCTAssertFalse(student.contains { $0.id == posted.id })
+        }
     }
 
     func testLetterPhotoRequiresCurrentLeaseAndIsNeverPublicOrReusable() throws {

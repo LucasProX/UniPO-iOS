@@ -14,8 +14,15 @@ final class TrialJourneyTests: XCTestCase {
     @MainActor
     private func require(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         guard element.exists || element.waitForExistence(timeout: 12) else {
+            // An editor over the inbox is at the tail of the hierarchy. Prefer
+            // visible control identifiers over the presenting stack's wrappers.
             let tree = XCUIApplication().debugDescription
-            XCTFail("没有找到 \(element)\n\(tree.prefix(12000))", file:file, line:line)
+            let controls = tree.split(separator:"\n").filter { line in
+                line.contains("identifier:") || line.contains("NavigationBar,") ||
+                line.contains("TextField,") || line.contains("TextView,") ||
+                line.contains("Keyboard,") || line.contains("Button,")
+            }.map { String($0).trimmingCharacters(in:.whitespaces) }.joined(separator:"\n")
+            XCTFail("没有找到 \(element)\n\(controls.suffix(11500))", file:file, line:line)
             return
         }
     }
@@ -571,7 +578,28 @@ final class TrialJourneyTests: XCTestCase {
         revealDetail(app,remove)
         capture(app,"trial-96-review-actions",anchor:remove)
         back(app,details,returningTo:review)
-        back(app,"PO 详情",returningTo:report)
+        // Operate only on the synthetic privacy ticket in this disposable campus.
+        // Verify that claiming refreshes the same post menu and that the final
+        // decision returns to the queue, not to a stale copy of the hidden PO.
+        tap(app.navigationBars["PO 详情"].buttons["更多操作"])
+        require(app.buttons["删除该帖"])
+        tap(app.buttons["隐藏该帖"])
+        let confirm = app.buttons["report.confirm"]
+        require(confirm)
+        XCTAssertFalse(confirm.isEnabled)
+        tap(app.buttons["泄露他人隐私"])
+        requireEnabled(confirm)
+        tap(confirm)
+        requirePage(app,"举报审核")
+        XCTAssertTrue(report.waitForNonExistence(timeout:8))
+        let history = app.buttons["工作记录"]
+        tap(history)
+        require(app.descendants(matching:.any).matching(identifier:"report.my.decisions").firstMatch)
+        require(report)
+        XCTAssertTrue(history.isSelected)
+        XCTAssertTrue(report.label.contains("泄露他人隐私"))
+        XCTAssertTrue(report.label.contains("已隐藏"))
+        capture(app,"trial-99-review-history",anchor:report)
         back(app,"举报审核",returningTo:entry)
         back(app,"平台工作台",returningTo:profiles)
         openSelector(app)
@@ -1136,12 +1164,16 @@ final class TrialJourneyTests: XCTestCase {
         let inbox = app.navigationBars["搜索消息"]
         require(inbox)
         let files = elements.matching(identifier:"inbox.search.files").firstMatch
+        // The search bar is present before UIKit finishes installing the
+        // software keyboard. Wait for that state before exercising FIRST tap.
+        require(app.keyboards.firstMatch)
         dismissTyping(app, on: files)
+        require(inbox)
         XCTAssertFalse(files.isSelected)
         tap(files)
+        XCTAssertTrue(files.isSelected)
         let hit = elements.matching(identifier:"inbox.search.group.861").firstMatch
         require(hit)
-        XCTAssertTrue(files.isSelected)
         XCTAssertTrue(hit.label.contains("周六摄影路线"))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:6))
         capture(app,"trial-35-inbox-search",anchor:hit)

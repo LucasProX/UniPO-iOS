@@ -136,6 +136,15 @@ public struct ReportCase: Codable, Identifiable, Hashable {
 
     public var isPendingPost: Bool { targetType == "POST" && targetStatus == "pending" }
 
+    /// Old servers could return an entire private submission in this string.
+    /// Only an ordinary report against a currently published PO may use the excerpt.
+    public var reviewExcerpt: String? {
+        if targetType != "POST" { return snapshot }
+        guard targetStatus == "published", !categories.isEmpty,
+              !categories.contains(where: { $0.category.hasPrefix("filter:") }) else { return nil }
+        return snapshot
+    }
+
     public var statusLabel: String {
         switch status {
         case "PENDING": return "待领取"
@@ -147,7 +156,7 @@ public struct ReportCase: Codable, Identifiable, Hashable {
 
     public var resolutionLabel: String? {
         switch resolution {
-        case "REMOVED": return targetType == "COMMENT" ? "已隐藏评论" : "已下架"
+        case "REMOVED": return targetType == "COMMENT" ? "已隐藏评论" : "已隐藏"
         case "DELETED": return "已删除"
         case "APPROVED": return "已通过审核"
         case "NO_VIOLATION": return "未违规"
@@ -196,6 +205,21 @@ public struct ReportCaseDetail: Codable, Hashable {
     public let kase: ReportCase
     public let reports: [Report]
     public var post: PostView? = nil
+
+    public func reviewPost(viewer: String?) -> PostView? {
+        guard let post, let status = post.status, kase.targetType == "POST", kase.targetId == post.id,
+              kase.targetStatus == status, ["published","pending","removed"].contains(status) else { return nil }
+        if status == "pending" {
+            let unassigned = kase.status == "PENDING" && kase.assigneeUid == nil
+            let claimed = kase.status == "IN_PROGRESS" && viewer != nil && kase.assigneeUid == viewer
+            guard unassigned || claimed else { return nil }
+        }
+        if post.anonymous == true {
+            guard status != "removed", post.author.uid == "00000000", post.author.id == 0,
+                  post.author.avatarUrl == nil else { return nil }
+        }
+        return post
+    }
 }
 
 /// 处置方式，与服务端 `ResolveRequest.action` 一致。
@@ -233,8 +257,10 @@ public enum CaseAction: String, CaseIterable, Identifiable {
                 }
             }
         }
-        actions.append(.noViolation)
-        actions.append(.handled)
+        if !kase.isPendingPost {
+            actions.append(.noViolation)
+            actions.append(.handled)
+        }
         return actions
     }
 }

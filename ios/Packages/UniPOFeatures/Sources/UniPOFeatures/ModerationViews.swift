@@ -6,9 +6,9 @@ import UniPOUI
 private extension ReportSeverity {
     var shade: Color {
         switch self {
-        case .red: return UniInsetAccent.rose.ink
-        case .orange: return UniInsetAccent.peach.ink
-        case .blue: return UniInsetAccent.aqua.ink
+        case .red: return UniColor.danger
+        case .orange: return UniColor.foundLabel
+        case .blue: return UniColor.shareCount
         case .gray: return UniColor.secondary
         }
     }
@@ -34,22 +34,111 @@ private struct ReviewPriority: View {
     }
 }
 
+/// Slide across the levels to preview a choice. The queue reloads once on
+/// release. A cancelled gesture, or scrolling the large-type rail, changes nothing.
+private struct ReportPrioritySwitch: View {
+    @Binding var selection: ReportSeverity?
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var direction
+    @ScaledMetric(relativeTo: .subheadline) private var rowHeight: CGFloat = 44
+    @GestureState private var hover: Int?
+    @Namespace private var marker
+    private let values: [ReportSeverity?] = [nil] + ReportSeverity.allCases.map { Optional($0) }
+
+    var body: some View {
+        Group {
+            if typeSize >= .xxLarge {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    controls(expand: false)
+                }
+            } else {
+                GeometryReader { bounds in
+                    controls(expand: true)
+                        .contentShape(Rectangle())
+                        .highPriorityGesture(slide(width: bounds.size.width))
+                }
+            }
+        }
+        .frame(height: max(44, rowHeight))
+        .padding(.horizontal, 3)
+        .background(UniColor.ink.opacity(0.045), in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("举报优先级")
+    }
+
+    private func controls(expand: Bool) -> some View {
+        HStack(spacing: 0) {
+            ForEach(values.indices, id: \.self) { index in
+                let value = values[index]
+                let active = value == selection
+                let highlight = hover.map { $0 == index } ?? active
+                Button { selection = value } label: {
+                    HStack(spacing: 4) {
+                        if let value {
+                            Circle().fill(value.shade).frame(width: 7, height: 7)
+                                .accessibilityHidden(true)
+                        }
+                        Text(value?.title ?? "全部")
+                            .font(.subheadline.weight(highlight ? .semibold : .regular))
+                            .lineLimit(1).minimumScaleFactor(0.86)
+                    }
+                    .padding(.horizontal, expand ? 1 : 13)
+                    .frame(minWidth: 44, maxWidth: expand ? .infinity : nil, maxHeight: .infinity)
+                    .foregroundStyle(highlight ? UniColor.ink : UniColor.secondary)
+                    .background {
+                        if highlight {
+                            Capsule().fill(UniColor.surface)
+                                .overlay(Capsule().strokeBorder(UniColor.ink.opacity(0.07)))
+                                .shadow(color: .black.opacity(0.07), radius: 3, y: 1)
+                                .padding(.vertical, 4)
+                                .matchedGeometryEffect(id: "report.priority", in: marker)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? [.isSelected] : [])
+                .accessibilityIdentifier("report.level." + (value?.rawValue ?? "ALL"))
+            }
+        }
+        .animation(still ? nil : UniMotion.change, value: selection)
+        .animation(still ? nil : UniMotion.feedback, value: hover)
+    }
+
+    private func index(_ move: DragGesture.Value, width: CGFloat) -> Int? {
+        guard width > 0, abs(move.translation.width) > abs(move.translation.height),
+              move.location.y >= -22, move.location.y <= max(44, rowHeight) + 22 else { return nil }
+        let unit = min(1, max(0, move.location.x / width))
+        let column = min(values.count - 1, Int(unit * CGFloat(values.count)))
+        return direction == .rightToLeft ? values.count - 1 - column : column
+    }
+
+    private func slide(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 8)
+            .updating($hover) { move, preview, _ in preview = index(move, width: width) }
+            .onEnded { move in
+                if let index = index(move, width: width) { selection = values[index] }
+            }
+    }
+}
+
 struct ModerationQueueView: View {
     enum Tab: String, CaseIterable, Identifiable {
-        case open, resolved, rejected
+        case open, resolved, rejected, mine
         var id: String { rawValue }
         var title: String {
             switch self {
             case .open: return "待处理"
             case .resolved: return "已处理"
             case .rejected: return "已驳回"
+            case .mine: return "工作记录"
             }
         }
         var status: String? { self == .open ? nil : rawValue.uppercased() }
     }
     @Environment(AuthStore.self) private var auth
     @Environment(\.scenePhase) private var phase
-    @Environment(\.accessibilityReduceMotion) private var still
     @State private var tab: Tab = .open
     @State private var level: ReportSeverity?
     @State private var cases: [ReportCase] = []
@@ -67,9 +156,15 @@ struct ModerationQueueView: View {
         VStack(spacing:0) {
             UniChoiceBar("范围", selection:$tab, values:Tab.allCases) { $0.title }
                 .padding(.horizontal,14).padding(.top,4)
-            levels
+            ReportPrioritySwitch(selection: $level)
+                .padding(.horizontal, 14).padding(.top, 8)
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:12) {
+                    if tab == .mine {
+                        Label("只显示我在本校处理过的举报", systemImage:"person.crop.circle.badge.checkmark")
+                            .font(.footnote).foregroundStyle(UniColor.secondary)
+                            .accessibilityIdentifier("report.my.decisions")
+                    }
                     if isLoading && cases.isEmpty {
                         UniLoadingState("读取本校举报…")
                     } else if let errorMessage {
@@ -113,37 +208,6 @@ struct ModerationQueueView: View {
         }
     }
 
-    private var levels: some View {
-        ScrollView(.horizontal,showsIndicators:false) {
-            HStack(spacing:6) {
-                levelButton(nil)
-                ForEach(ReportSeverity.allCases) { priority in levelButton(priority) }
-            }.padding(.horizontal,14)
-        }.padding(.top,8)
-    }
-
-    private func levelButton(_ value:ReportSeverity?) -> some View {
-        let selected = value == level
-        return Button {
-            withAnimation(still ? nil : .easeOut(duration:0.16)) { level = value }
-        } label: {
-            HStack(spacing:4) {
-                if let value {
-                    Circle().fill(value.shade).frame(width:7,height:7).accessibilityHidden(true)
-                }
-                Text(value?.title ?? "全部").font(.subheadline.weight(selected ? .semibold : .regular))
-            }
-            .foregroundStyle(selected ? UniColor.ink : UniColor.secondary)
-            .padding(.horizontal,10).padding(.vertical,7)
-            .background(selected ? UniColor.surface : .clear,in:Capsule())
-            .overlay(Capsule().strokeBorder(selected ? UniColor.ink.opacity(0.18) : .clear))
-            .frame(minHeight:44).contentShape(Rectangle())
-        }
-        .buttonStyle(TactileButton())
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-        .accessibilityIdentifier("report.level." + (value?.rawValue ?? "ALL"))
-    }
-
     private func row(_ kase: ReportCase) -> some View {
         VStack(alignment:.leading,spacing:10) {
             HStack(spacing:8) {
@@ -152,14 +216,19 @@ struct ModerationQueueView: View {
                 Spacer(minLength:2)
                 Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(UniColor.tertiary)
             }
-            Text(kase.snapshot ?? "暂无内容摘录")
-                .font(.callout).foregroundStyle(UniColor.inkSoft).lineLimit(3)
+            if tab == .mine {
+                Text(kase.resolutionNote ?? "本次处置未附说明")
+                    .font(.callout).foregroundStyle(UniColor.inkSoft).lineLimit(3)
+            } else {
+                Text(kase.reviewExcerpt ?? (kase.isPendingPost ? "待审稿件，打开后核对查看权限。" : "原文未在队列展示"))
+                    .font(.callout).foregroundStyle(UniColor.inkSoft).lineLimit(3)
+            }
             HStack(alignment:.firstTextBaseline,spacing:8) {
                 Text(kase.targetLabel)
                 Text(kase.isSystemOnly ? "系统识别" : "\(kase.reportCount) 条举报")
                 Spacer(minLength:3)
                 Text(kase.resolutionLabel ?? kase.statusLabel)
-                Text(RelativeTime.text(from:kase.lastReportedAt))
+                Text(RelativeTime.text(from:tab == .mine ? kase.handledAt : kase.lastReportedAt))
             }
             .font(.caption).foregroundStyle(UniColor.secondary)
         }
@@ -390,16 +459,17 @@ struct ReportCaseDetailView: View {
             if kase.targetType == "USER", let name = kase.targetUserNickname {
                 LabeledContent("被举报人",value:name)
             }
-            if let post = detail.post, kase.targetType == "POST", kase.targetId == post.id, kase.targetStatus != "deleted" {
+            if let post = detail.reviewPost(viewer:auth.profile?.publicUid) {
                 originalArticle(post)
-                if let snapshot = kase.snapshot, snapshot != post.title + "\n" + post.content {
+                if let snapshot = kase.reviewExcerpt, snapshot != post.title + "\n" + post.content {
                     VStack(alignment:.leading,spacing:6) {
                         Text("举报时的摘录").font(.caption.weight(.semibold)).foregroundStyle(UniColor.secondary)
                         Text(snapshot).font(.subheadline).foregroundStyle(UniColor.inkSoft)
                     }
                 }
             } else {
-                Text(kase.snapshot ?? "暂无内容摘录").font(.body).foregroundStyle(UniColor.ink)
+                Text(kase.reviewExcerpt ?? (kase.isPendingPost && kase.status == "PENDING" ? "请先领取，再核对当前稿件。" : "原文当前不可查看。"))
+                    .font(.body).foregroundStyle(UniColor.ink)
             }
         }
         Section("举报记录（\(detail.reports.count)）") {
@@ -411,10 +481,10 @@ struct ReportCaseDetailView: View {
                         Text(report.isSystem ? "系统识别" : RelativeTime.text(from:report.createdAt))
                             .font(.caption).foregroundStyle(UniColor.secondary)
                     }
-                    if let note = report.detail, !note.isEmpty {
+                    if !report.isSystem, let note = report.detail, !note.isEmpty {
                         Text(note).font(.subheadline).foregroundStyle(UniColor.inkSoft)
                     }
-                    if let ids = report.evidenceIds, !ids.isEmpty {
+                    if !report.isSystem, let ids = report.evidenceIds, !ids.isEmpty {
                         HStack(spacing:9) {
                             ForEach(Array(ids.prefix(3)),id:\.self) { id in
                                 Button { photoID = id } label: {
@@ -487,6 +557,13 @@ struct ReportCaseDetailView: View {
             } footer: {
                 Text("领取后其他审核员不能处理这张单。")
             }
+        } else if mine && kase.isPendingPost && detail?.reviewPost(viewer:auth.profile?.publicUid) == nil {
+            Section {
+                Button("重新核对稿件") { Task { await load() } }
+                    .disabled(isWorking)
+            } footer: {
+                Text("未取得有效原文，暂时无法处置。")
+            }
         } else if mine {
             Section {
                 ForEach(CaseAction.available(for: kase)) { action in
@@ -502,7 +579,8 @@ struct ReportCaseDetailView: View {
             } header: {
                 Text("处置")
             } footer: {
-                Text("结果会通知举报人。隐藏后作者可以申诉，删除后将停止展示并保留处理记录。")
+                Text(kase.isPendingPost ? "请核对稿件后选择通过、隐藏或删除。隐藏后作者可以申诉，删除仍保留处理记录。" :
+                     "结果会通知举报人。隐藏后作者可以申诉，删除后将停止展示并保留处理记录。")
             }
         } else {
             Section {
@@ -605,7 +683,8 @@ struct ReportCaseDetailView: View {
 
     private func resolve(_ kase: ReportCase, action: CaseAction, reason: String) async {
         guard !isWorking, let ticket = opening, ticket.isActive(opening,in:auth), phase == .active,
-              kase.id == caseID, kase.version == detail?.kase.version, CaseAction.available(for:kase).contains(action)
+              kase.id == caseID, kase.version == detail?.kase.version, CaseAction.available(for:kase).contains(action),
+              !kase.isPendingPost || detail?.reviewPost(viewer:auth.profile?.publicUid) != nil
         else { return }
         isWorking = true
         defer { isWorking = false }

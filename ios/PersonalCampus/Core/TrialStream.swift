@@ -507,9 +507,15 @@ extension TrialCampus {
         let posts = rows("posts").filter(canSeePost)
         let published = posts.filter { $0.localText("status") == "published" }
         if head == "users" {
-            if r.path == "users/me/likes" { return published.filter { flag("liked:\($0.localID())") }.map(presentPost) }
-            if r.path == "users/me/post-favorites" { return published.filter { flag("saved:\($0.localID())") }.map(presentPost) }
+            guard r.parts.count == 3 else { return nil }
             let owner = r.parts[1] == "me" ? who : (rows("people").first { $0.localText("uid") == r.parts[1] }?.localID() ?? 0)
+            guard owner > 0, !blocked(owner) else { return [TrialRow]() }
+            if let action = r.parts.last, action == "likes" || action == "post-favorites" {
+                let key = action == "likes" ? "liked:" : "saved:"
+                return published.filter { row in
+                    (who == owner || !row.localFlag("anonymous")) && flag(key + String(row.localID()),owner:owner)
+                }.map(presentPost)
+            }
             return posts.filter { $0.localID("authorId") == owner && (owner == who || !$0.localFlag("anonymous")) }.map(presentPost)
         }
         switch r.path {

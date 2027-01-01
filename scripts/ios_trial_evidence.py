@@ -51,7 +51,7 @@ PHOTOS = ("trial-01-home.png", "trial-02-profile.png", "trial-03-identities.png"
           "trial-89-report-form.png", "trial-90-lost-editor.png", "trial-91-dish-editor.png",
           "trial-92-story-editor.png", "trial-93-school-words.png", "trial-94-reports.png",
           "trial-95-review-post.png", "trial-96-review-actions.png", "trial-97-anonymous-editor.png",
-          "trial-98-letter-receipt.png")
+          "trial-98-letter-receipt.png", "trial-99-review-history.png")
 
 
 def confirmed_journey(lines: list[str]) -> str:

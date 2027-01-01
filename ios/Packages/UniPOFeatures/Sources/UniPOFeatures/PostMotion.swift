@@ -222,15 +222,17 @@ struct StreamMetric: View {
         switch symbol {
         case "heart.fill": return UniColor.heart
         case "bookmark.fill", "star.fill": return UniColor.saved
-        case "arrowshape.turn.up.right" where (count ?? 0) > 0: return UniColor.shared
+        case "heart": return UniColor.heartCount
+        case "bookmark", "star": return UniColor.savedCount
+        case "arrowshape.turn.up.right": return UniColor.shared
         default: return tint
         }
     }
 
     private var countInk: Color {
         switch symbol {
-        case "heart.fill": return UniColor.heartCount
-        case "bookmark.fill", "star.fill": return UniColor.savedCount
+        case "heart", "heart.fill": return UniColor.heartCount
+        case "bookmark", "bookmark.fill", "star", "star.fill": return UniColor.savedCount
         case "arrowshape.turn.up.right": return UniColor.shareCount
         default: return tint
         }

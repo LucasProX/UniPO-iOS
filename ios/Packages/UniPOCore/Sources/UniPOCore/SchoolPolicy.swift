@@ -24,12 +24,16 @@ public struct SchoolWordList: Codable, Hashable, Sendable {
         guard input.count <= 500 else { throw ToolIssue("词库最多 500 条。") }
         var seen = Set<String>()
         return try input.map { source in
-            let value = canonical(source)
-            guard source.utf16.count <= 128, !value.isEmpty, value.utf16.count <= 32,
-                  !value.unicodeScalars.contains(where: {
+            // Reject controls on the input so trimming cannot silently remove an edge newline.
+            guard source.utf16.count <= 128,
+                  !source.unicodeScalars.contains(where: {
                       CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)
                           || $0.properties.generalCategory == .format
-                  }) else { throw ToolIssue("每条限 1 到 32 字，不能包含换行或控制字符。") }
+                  }) else { throw ToolIssue("词条过长或包含换行、控制字符。") }
+            let value = canonical(source)
+            guard !value.isEmpty, value.utf16.count <= 32 else {
+                throw ToolIssue("每条限 1 到 32 字。")
+            }
             guard seen.insert(value).inserted else { throw ToolIssue("已有相同词条，请检查。") }
             return value
         }
