@@ -6,6 +6,7 @@ struct PublishMenu: View {
     @Environment(AuthStore.self) private var auth
     let close: () -> Void
     @State private var closing = false
+    @AccessibilityFocusState private var headingFocused: Bool
     @State private var drag: CGFloat = 0
     @GestureState private var trackingGrip = false
     @State private var menuHeight: CGFloat = 367
@@ -138,7 +139,9 @@ struct PublishMenu: View {
         .scaleEffect(x: 1, y: 1 + max(0, -drag) / max(100, headerHeight + min(menuHeight, limit) + bottom),
                      anchor: .bottom)
         .offset(y: max(0, drag))
-        .accessibilityAddTraits(.isModal)
+        // RootView already isolates the tab underneath. Keep each action
+        // reachable without turning the decorative grip into an AX alert.
+        .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { dismiss() }
     }
 
@@ -163,6 +166,11 @@ struct PublishMenu: View {
         .onAppear {
             guard !closing else { return }
             withAnimation(reduce ? nil : UniMotion.expand) { ready = true }
+        }
+        .task {
+            await Task.yield()
+            guard !Task.isCancelled, !closing, route == nil else { return }
+            headingFocused = true
         }
         .task(id: watch) { await refreshPublishing() }
         .onReceive(NotificationCenter.default.publisher(for:.marketChanged)) { _ in
@@ -240,6 +248,8 @@ struct PublishMenu: View {
         HStack(spacing:12) {
             Text("发布").uniFont(21, weight: .bold).foregroundStyle(UniColor.ink)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("publish.heading")
+                .accessibilityFocused($headingFocused)
             Spacer(minLength:0)
             Button { route = .drafts } label: {
                 ViewThatFits(in:.horizontal) {

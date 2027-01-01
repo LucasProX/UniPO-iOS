@@ -1039,6 +1039,7 @@ final class TrialJourneyTests: XCTestCase {
         let write = app.buttons["publish.post"]
         require(cancel)
         require(write)
+        require(app.descendants(matching: .any).matching(identifier: "publish.heading").firstMatch)
         require(app.buttons["草稿箱"])
         require(app.buttons["圈内话题"])
         let letter = app.buttons["publish.letter"]
@@ -1578,6 +1579,8 @@ final class TrialJourneyTests: XCTestCase {
         tap(publishTab)
         let cancelPublish = app.buttons["取消发布"]
         require(cancelPublish)
+        require(app.descendants(matching: .any).matching(identifier: "publish.heading").firstMatch)
+        XCTAssertFalse(school.exists && school.isHittable, "发布时底层校名不能接管点按")
         require(app.buttons["publish.post"])
         require(app.buttons["圈内话题"])
         let letterTile = app.buttons["publish.letter"]

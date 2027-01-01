@@ -111,7 +111,7 @@ struct InboxActions: View {
                     .frame(width: proxy.size.width, height: max(44, center.y * 2))
             }
             .clipShape(InboxAperture(center: center, progress: revealed || reduce ? 1 : 0))
-            .accessibilityAddTraits(.isModal)
+            .accessibilityElement(children: .contain)
             .accessibilityAction(.escape) { finish(nil) }
         }
         .task {

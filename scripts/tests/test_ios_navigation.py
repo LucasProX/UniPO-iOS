@@ -514,6 +514,26 @@ class PagePresentationTests(unittest.TestCase):
         self.assertIn("explore.isSelected", dismissed)
         self.assertIn("XCTAssertFalse(publish.isSelected)", dismissed)
 
+    def test_launcher_groups_actions_without_announcing_the_grip_as_an_alert(self):
+        for menu, parent, lock, hidden in (
+            ("PublishMenu", "RootView", "!showCompose", "showCompose || auth.loginRequested"),
+            ("InboxActions", "InboxView", "menu == nil", "menu != nil"),
+        ):
+            with self.subTest(menu=menu):
+                source = (FEATURES / (menu + ".swift")).read_text(encoding="utf-8-sig")
+                self.assertNotIn(".isModal", source)
+                for key in (".accessibilityElement(children: .contain)", ".accessibilityAction(.escape)",
+                            ".accessibilityFocused(", ".accessibilityAddTraits(.isHeader)"):
+                    self.assertIn(key, source)
+                host = (FEATURES / (parent + ".swift")).read_text(encoding="utf-8-sig")
+                self.assertIn(f".allowsHitTesting({lock})", host)
+                self.assertIn(f".accessibilityHidden({hidden})", host)
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        self.assertEqual(journey.count('matching(identifier: "publish.heading")'), 2)
+        self.assertIn("school.exists && school.isHittable", journey)
+        self.assertIn("market.exists && market.isHittable", journey)
+        self.assertIn("!app.alerts.firstMatch.exists", journey)
+
     def test_market_handoff_ends_at_a_removable_private_message_card(self):
         core = IOS / "Packages/UniPOCore/Sources/UniPOCore"
         for folder in (FEATURES, core):
