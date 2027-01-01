@@ -106,6 +106,9 @@ public final class MessagesStore {
     public private(set) var historyError: String?
     public private(set) var syncError: String?
     public private(set) var scrollToBottomRevision = 0
+    /// Changes only for the composer whose send was accepted. Scroll, history
+    /// reconciliation and price checks are independent of this animation.
+    public private(set) var composerReceipt = 0
 
     public var pendingMessages: [PendingMessage] {
         guard let selected else { return [] }
@@ -746,6 +749,11 @@ public final class MessagesStore {
             outgoing.removeAll { $0.id == item.id }
             acknowledge(item, identity:identity)
             if selected?.id == item.conversationID, selected.map(DirectPeer.init) == item.peer {
+                if isCurrent(identity, generation: generation), matchesDraft(item),
+                   message.id > 0, message.senderId == identity.userID, message.receiverId == item.peer.id,
+                   message.clientMessageId == nil || message.clientMessageId == item.id {
+                    composerReceipt &+= 1
+                }
                 mergeMessages([message], visuals:visuals)
                 clearAcknowledgedDraft(item)
                 scrollToBottomRevision += 1

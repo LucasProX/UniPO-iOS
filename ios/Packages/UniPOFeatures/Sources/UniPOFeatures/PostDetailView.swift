@@ -21,7 +21,11 @@ struct PostDetailView: View {
     @State private var retryDetail = 0
     @State private var editor = PostReplyEditor()
     @State private var changingRecipient: RecipientChange?
-    @State private var confirmClose = false
+    @State private var closeRequest: CommentExit?
+    private struct CommentExit {
+        let identity: String
+        let draft: PostReplyEditor.ExitDraft
+    }
     private struct RecipientChange: Identifiable {
         let id = UUID()
         let target: Int64?
@@ -39,6 +43,7 @@ struct PostDetailView: View {
     @State private var commentCount: Int
     @State private var isLoading = true
     @State private var isSending = false
+    @State private var commentReceipt = 0
     @State private var errorMessage: String?
     @State private var copiedComment: SocialCopy?
     @State private var startedConversation: ConversationView?
@@ -85,6 +90,11 @@ struct PostDetailView: View {
     }
 
     private var currentDetail: Bool { verifiedFor == identityKey && !auth.isSessionRecoveryPending }
+    // A saved draft is still an unsent comment. The normal swipe must
+    // remain available on a read-only page or with an empty composer.
+    private var protectsComment: Bool {
+        isSending || (currentDetail && !isPending && editor.exitDraft != nil)
+    }
     private var canRecord: Bool {
         currentDetail && post.status == "published" && auth.isAuthenticated && phase == .active
     }
@@ -156,12 +166,16 @@ struct PostDetailView: View {
         }
         .navigationTitle(post.isLetter ? "校园来信" : "PO 详情")
         .navigationBarTitleDisplayMode(.inline)
-        .uniBackProtected(pushed && (editor.unsavedInput || isSending))
+        .uniBackProtected(pushed && protectsComment)
         .toolbar {
-            if !pushed || editor.unsavedInput || isSending {
+            if !pushed || protectsComment {
                 UniTopItem(placement: .topBarLeading) {
                     UniBarButton(pushed ? .back : .close) {
-                        if editor.unsavedInput { confirmClose = true } else { dismiss() }
+                        guard !isSending else { return }
+                        if protectsComment, let draft = editor.exitDraft {
+                            commentFocused = false
+                            closeRequest = CommentExit(identity: identityKey, draft: draft)
+                        } else { dismiss() }
                     }
                     .accessibilityIdentifier(pushed ? "post.unsent.back" : "post.detail.close")
                     .disabled(isSending)
@@ -198,8 +212,34 @@ struct PostDetailView: View {
         }
     }
 
-    private var detailDialogs: some View {
+    private func resolveCommentExit(_ request: CommentExit, keeping: Bool) {
+        guard currentDetail, !isSending, phase == .active, request.identity == identityKey,
+              editor.resolveExit(request.draft, keeping: keeping) else { return }
+        dismiss()
+    }
+
+    private var commentExitDialog: some View {
         detailPage
+            .interactiveDismissDisabled(protectsComment)
+            .uniConfirmationDialog(closeRequest?.draft.isSaved == true ? "评论还没发送" : "本次输入尚未保存，仍然关闭？",
+                isPresented: Binding(get: { closeRequest != nil }, set: { if !$0 { closeRequest = nil } }),
+                titleVisibility: .visible, presenting: closeRequest) { request in
+                if request.draft.isSaved {
+                    Button("保留草稿并返回") { resolveCommentExit(request, keeping: true) }
+                }
+                Button("放弃本次输入", role: .destructive) {
+                    resolveCommentExit(request, keeping: false)
+                }
+                Button("继续写", role: .cancel) {
+                    guard phase == .active, currentDetail, !isSending,
+                          request.identity == identityKey, editor.exitDraft == request.draft else { return }
+                    commentFocused = true
+                }
+            }
+    }
+
+    private var detailDialogs: some View {
+        commentExitDialog
             .fullScreenCover(item: $shareItem) { item in
                 let identity = identityKey
                 let postID = post.id
@@ -213,11 +253,6 @@ struct PostDetailView: View {
             .fullScreenCover(isPresented: $isEditing) {
                 ComposeSheet(editing: post) { updated in post = updated }
                     .environment(auth)
-            }
-            .interactiveDismissDisabled(editor.unsavedInput || isSending)
-            .uniConfirmationDialog("本次输入尚未保存，仍然关闭？",isPresented:$confirmClose,titleVisibility:.visible) {
-                Button("放弃本次输入",role:.destructive) { dismiss() }
-                Button("继续写",role:.cancel) {}
             }
             .uniConfirmationDialog("保留文字并更换回复对象？",isPresented:Binding(
                 get:{ changingRecipient != nil },set:{ if !$0 { changingRecipient = nil } }),
@@ -316,7 +351,7 @@ struct PostDetailView: View {
     private func resetDetailIdentity() {
         chatRequest = nil
         changingRecipient = nil
-        confirmClose = false
+        closeRequest = nil
         if let conversationOwnerID, auth.profile?.id != conversationOwnerID, !auth.isSessionRecoveryPending {
             startedConversation = nil
             self.conversationOwnerID = nil
@@ -1021,7 +1056,7 @@ struct PostDetailView: View {
                 .buttonStyle(TactileButton(scale: 0.95))
                 .disabled(!canSendComment)
             } else {
-                SocialSendButton(ready: canSendComment, sending: isSending) {
+                SocialSendButton(ready: canSendComment, sending: isSending, receipt: commentReceipt) {
                     Task { await sendComment() }
                 }
             }
@@ -1077,7 +1112,7 @@ struct PostDetailView: View {
     private func concealDetail() {
         chatRequest = nil
         changingRecipient = nil
-        confirmClose = false
+        closeRequest = nil
         reading.cancel()
         verifiedFor = nil
         verifying = nil
@@ -1182,7 +1217,7 @@ struct PostDetailView: View {
               post.id == request.postID, post.author.uid == request.author,
               post.wall?.version == request.wallVersion else { return false }
         return viewing == nil && shareItem == nil && reportTarget == nil && !isEditing &&
-            !auth.loginRequested && !confirmClose && !confirmingDelete && changingRecipient == nil &&
+            !auth.loginRequested && closeRequest == nil && !confirmingDelete && changingRecipient == nil &&
             deletingComment == nil && wallAction == nil && errorMessage == nil
     }
 
@@ -1265,11 +1300,13 @@ struct PostDetailView: View {
             let created = try await APIClient.shared.addComment(postId: post.id, content: text,
                                                                 parentId:parent,requestKey:intentKey)
             guard isCurrentIdentity(userID:userID,revision:revision), (auth.profile?.schoolId ?? 0) == owner.school else { return }
+            let sameComposer = editor.intent == intentKey && editor.parent == parent
             guard editor.acknowledge(created,intent:intentKey,parent:parent,author:userID,viewer:owner) else {
                 if commentRequestID == requestID { commentError = "未能核对评论回执，已保留输入，请刷新后重试。" }
                 return
             }
             guard currentDetail, commentRequestID == requestID else { return }
+            if sameComposer, phase == .active { commentReceipt &+= 1 }
             discussion.received(created,reveal:reading.generation == position)
             commentCount = discussion.total
             broadcastMetrics()

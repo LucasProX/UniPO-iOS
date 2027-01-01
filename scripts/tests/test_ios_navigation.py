@@ -178,6 +178,32 @@ class PagePresentationTests(unittest.TestCase):
                        "study.route.step.", "passport.daily", "unipo.dialog", "unipo.menu", "edgeBack(app)"):
             self.assertIn(action, trial)
 
+    def test_leave_options_distinguish_unsent_comments_from_unsaved_input(self):
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        detail = (FEATURES / "PostDetailView.swift").read_text(encoding="utf-8-sig")
+        editor = (IOS / "Packages/UniPOCore/Sources/UniPOCore/PostReplyEditor.swift").read_text(encoding="utf-8-sig")
+        self.assertIn("editor.exitDraft != nil", detail)
+        self.assertIn("request.identity == identityKey", detail)
+        self.assertIn("editor.resolveExit(", detail)
+        self.assertIn("request == exitDraft", editor)
+        self.assertIn("prior.key == version", editor)
+        for marker in ("edgeBack(app)", "contentBack(app)", "继续写", "保留草稿并返回",
+                       "放弃本次输入", "bulletin.correction.back", "放弃反馈并返回"):
+            self.assertIn(marker, journey)
+
+    def test_send_motion_observes_receipts_and_respects_disabled_animations(self):
+        def feature(name):
+            return (FEATURES / (name + ".swift")).read_text(encoding="utf-8-sig")
+        send = feature("SocialMotion").split("struct SocialSendButton:", 1)[1].split("extension AnyTransition", 1)[0]
+        for key in ("trigger: receipt", "accessibilityReduceMotion", "phase != .active", "正在发送"):
+            self.assertIn(key, send)
+        self.assertNotIn("launch &+=", send)
+        self.assertIn("receipt:store.composerReceipt", feature("ChatEntry"))
+        room = feature("CampusGroupChat").split("let sent = try await draft.send(", 1)[1]
+        self.assertLess(room.index("guard sent,"), room.index("sendReceipt &+="))
+        post = feature("PostDetailView").split("private func sendComment()", 1)[1]
+        self.assertLess(post.index("editor.acknowledge("), post.index("commentReceipt &+="))
+
     def test_the_clock_and_the_writer_wait_for_real_values(self):
         ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
         date = (ui / "UniDateField.swift").read_text(encoding="utf-8-sig")

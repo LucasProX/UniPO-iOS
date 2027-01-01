@@ -129,6 +129,7 @@ final class MessagesStoreTests: XCTestCase {
         XCTAssertEqual(api.prices.calls[0].input.2,7)
         api.prices.calls[0].completion.resume(returning:productChat(16900))
         await first.value
+        XCTAssertEqual(store.composerReceipt, 0)
         let review = try XCTUnwrap(store.priceReview)
         XCTAssertEqual(review.previousCents,12900)
         XCTAssertEqual(review.currentCents,16900)
@@ -167,6 +168,7 @@ final class MessagesStoreTests: XCTestCase {
         let send = Task { await store.send() }
         await api.send.wait(2)
         let second = api.send.calls[1]
+        XCTAssertEqual(store.composerReceipt, 0)
         XCTAssertEqual(second.input.3?.expectedSourcePriceCents,16900)
         XCTAssertEqual(second.input.2,updated.intent)
         second.completion.resume(returning:MessageView(id:13,conversationId:11,senderId:1,receiverId:10,
@@ -174,6 +176,7 @@ final class MessagesStoreTests: XCTestCase {
         await api.list.wait()
         api.list.calls[0].completion.resume(returning:conversationPage([conversation(11)]))
         await send.value
+        XCTAssertEqual(store.composerReceipt, 1)
         XCTAssertTrue(store.draft.isEmpty)
         XCTAssertTrue(store.drafts.isEmpty)
     }
@@ -1050,6 +1053,7 @@ final class MessagesStoreTests: XCTestCase {
         api.send.calls[0].completion.resume(throwing: APIError.transport(URLError(.notConnectedToInternet)))
         await first.value
         XCTAssertEqual(store.draft, "待重试")
+        XCTAssertEqual(store.composerReceipt, 0)
         XCTAssertNotNil(store.errorMessage)
         XCTAssertFalse(store.isSending)
 
@@ -1062,6 +1066,7 @@ final class MessagesStoreTests: XCTestCase {
         api.list.calls[0].completion.resume(returning: conversationPage([conversation(11)]))
         await retry.value
         XCTAssertEqual(store.messages.map { $0.id }, [1])
+        XCTAssertEqual(store.composerReceipt, 1)
         XCTAssertEqual(store.draft, "")
         XCTAssertNil(store.errorMessage)
     }
@@ -1091,6 +1096,7 @@ final class MessagesStoreTests: XCTestCase {
         await retry.value
         XCTAssertEqual(store.draftSource?.intent, .post(54))
         XCTAssertEqual(store.draft, "你好，还在吗")
+        XCTAssertEqual(store.composerReceipt, 0)
         store.synchronize(userID: 2, revision: 2, recoveryPending: false)
         XCTAssertNil(store.draftSource)
         XCTAssertTrue(store.draft.isEmpty)

@@ -23,6 +23,7 @@ struct ChatEntry<Actions: View>: View {
     let file: RoomFile?
     let focus: FocusState<Bool>.Binding
     let sending, valid: Bool
+    let receipt: Int
     let limit: Int
     let menuTitle: String
     let attach: (RoomFile?) -> Void
@@ -104,14 +105,10 @@ struct ChatEntry<Actions: View>: View {
                 .padding(.vertical,10).padding(.horizontal,14).frame(minHeight:44)
                 .background(UniColor.paper,in:RoundedRectangle(cornerRadius:19,style:.continuous))
                 .tint(UniColor.link)
-            if let promptMention, count == 0, file == nil, !sending, !valid {
-                Button(action:promptMention) {
-                    Image(systemName:"at").font(.system(size:21,weight:.regular)).foregroundStyle(UniColor.secondary)
-                        .frame(width:44,height:44).contentShape(Rectangle())
-                }.buttonStyle(TactileButton(scale:0.94)).accessibilityLabel("提醒群成员")
-            } else {
-                SocialSendButton(ready: ready, sending: sending, send: send)
-            }
+            // Keep one stable button when a cleared group draft returns to @.
+            SocialSendButton(ready: ready, sending: sending, receipt: receipt,
+                             promptMention: count == 0 && file == nil && !sending && !valid ? promptMention : nil,
+                             send: send)
         }
         .padding(.leading,7).padding(.trailing,10)
         .animation(reduced ? nil : UniMotion.feedback,value:count == 0)
@@ -257,7 +254,7 @@ struct DirectEntry: View {
                 }.padding(.horizontal,16)
             }
             ChatEntry(text:Binding(get:{store.draft},set:{store.draft = $0}),file:store.draftFile,
-                      focus:$typing,sending:store.isSending,valid:store.canSend,limit:1000,
+                      focus:$typing,sending:store.isSending,valid:store.canSend,receipt:store.composerReceipt,limit:1000,
                       menuTitle:"照片与文件",attach:{ file in
                           if conversation == store.selected?.id { store.attach(file) }
                       },send:{ Task { await store.send() } }) {

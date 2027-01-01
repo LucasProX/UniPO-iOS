@@ -179,7 +179,7 @@ struct BadgeDetailSheet: View {
                         }
                     }
                 } label: {
-                    if isSaving { UniBusy().tint(.white) }
+                    if isSaving { UniBusy().tint(UniColor.actionInk).accessibilityLabel("正在保存称号") }
                     else { Text(isCurrentTitle ? "取消主页称号" : "设为主页称号") }
                 }
                 .buttonStyle(UniPrimaryButtonStyle())

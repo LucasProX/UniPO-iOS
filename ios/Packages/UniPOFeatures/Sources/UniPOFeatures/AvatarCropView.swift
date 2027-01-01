@@ -175,7 +175,9 @@ struct AvatarPickerButton<Label: View>: View {
                 }
                 .overlay {
                     if isLoading {
-                        UniBusy().tint(.white)
+                        UniBusy().tint(UniColor.ink)
+                            .padding(6).background(UniColor.surface, in: Circle())
+                            .accessibilityLabel("正在读取头像")
                     }
                 }
         }

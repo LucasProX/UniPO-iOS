@@ -268,7 +268,7 @@ struct TaskDetailView: View {
             if detail.completed { confirmingUndo = true } else { Task { await setCompleted(true) } }
         } label: {
             HStack(spacing: 8) {
-                if working { UniBusy().tint(detail.completed ? UniColor.ink : .white) }
+                if working { UniBusy().tint(detail.completed ? UniColor.ink : UniColor.actionInk) }
                 Text(detail.completed ? "已记录完成 · 撤回" : "我已核对，记录完成")
             }
         }

@@ -124,6 +124,7 @@ struct ToolPrimaryStyle: ButtonStyle {
 
 private struct ToolFlow: ViewModifier {
     @ObservedObject var work: ToolWork
+    let onSaved: ((UUID) -> Void)?
 
     func body(content: Content) -> some View {
         content
@@ -141,7 +142,9 @@ private struct ToolFlow: ViewModifier {
                     .accessibilityElement(children: .contain)
                 }
             }
-            .fullScreenCover(item: $work.output) { ToolResult(output: $0).id($0.id) }
+            .fullScreenCover(item: $work.output) { output in
+                ToolResult(output: output, onSaved: onSaved).id(output.id)
+            }
             .uniAlert("操作未完成", isPresented: Binding(get: { work.error != nil },
                                                  set: { if !$0 { work.error = nil } })) {
                 Button("知道了") { work.error = nil }
@@ -165,7 +168,9 @@ private struct ToolFlow: ViewModifier {
 }
 
 extension View {
-    func toolFlow(_ work: ToolWork) -> some View { modifier(ToolFlow(work: work)) }
+    func toolFlow(_ work: ToolWork, onSaved: ((UUID) -> Void)? = nil) -> some View {
+        modifier(ToolFlow(work: work, onSaved: onSaved))
+    }
 }
 
 struct ToolResult: View {
@@ -175,6 +180,7 @@ struct ToolResult: View {
     let output: ToolOutput
     var heading = "导出预览"
     var channel: ChannelFile? = nil
+    var onSaved: ((UUID) -> Void)? = nil
     @State private var raw = false
     @State private var path: URL?
     @State private var shareFailure = false
@@ -201,7 +207,9 @@ struct ToolResult: View {
             .overlay { if channel != nil && phase != .active { Color(uiColor:.systemBackground).ignoresSafeArea() } }
             .fileExporter(isPresented: $exporting, document: ToolFile(data: output.data),
                           contentType: output.type, defaultFilename: output.name) { result in
-                receipt = ToolSaveReceipt(result)
+                let outcome = ToolSaveReceipt(result)
+                receipt = outcome
+                if case .saved = outcome { onSaved?(output.id) }
             }
             .task(id:shareAttempt) {
                 shareFailure = false

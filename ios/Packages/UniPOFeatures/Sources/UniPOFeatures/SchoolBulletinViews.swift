@@ -419,12 +419,15 @@ extension Notification.Name {
 struct BulletinReader: View {
     let id: String
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dismiss) private var dismiss
     @Environment(AuthStore.self) private var auth
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var detail: BulletinDetail?
     @State private var working = false
     @State private var editing = false
     @State private var note = ""
+    @State private var discardCorrection = false
+    @FocusState private var writingCorrection: Bool
     @State private var failure: String?
     @State private var loadedFor = ""
     @State private var generation = UUID()
@@ -432,7 +435,45 @@ struct BulletinReader: View {
     @State private var localAlertIssue: String?
     private var identity: String { "\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0)" }
 
+    private var hasCorrection: Bool {
+        loadedFor == identity && !note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
+        // The same reader can be pushed from the directory or opened in a
+        // standalone SchoolSheet. Neither route should bypass this decision.
+        page
+            .managesSchoolClose(hasCorrection)
+            .uniBackProtected(hasCorrection)
+            .interactiveDismissDisabled(hasCorrection)
+            .toolbar {
+                if hasCorrection {
+                    UniTopItem(placement:.topBarLeading) {
+                        UniBarButton(.back) {
+                            guard hasCorrection, !working, phase == .active else { return }
+                            discardCorrection = true
+                        }
+                        .disabled(working)
+                        .accessibilityIdentifier("bulletin.correction.back")
+                    }
+                }
+            }
+            .uniConfirmationDialog("放弃这条纠错反馈？",isPresented:$discardCorrection,titleVisibility:.visible) {
+                Button("放弃反馈并返回",role:.destructive) {
+                    guard discardCorrection, hasCorrection, !working, phase == .active else { return }
+                    note = ""
+                    dismiss()
+                }
+                Button("继续填写",role:.cancel) {
+                    if hasCorrection, !working, phase == .active { writingCorrection = true }
+                }
+            } message: {
+                Text("反馈还没有提交，返回后不会保留这段文字。")
+            }
+            .onChange(of:note) { _,_ in discardCorrection = false }
+    }
+
+    private var page: some View {
         Group {
             if loadedFor == identity, let detail {
                 let date = BulletinDraft.parse(detail.current.deadline)
@@ -446,6 +487,7 @@ struct BulletinReader: View {
         .navigationTitle("通知详情").navigationBarTitleDisplayMode(.inline)
         .task(id:identity) {
             if loadedFor != identity {
+                discardCorrection = false
                 note = ""
                 editing = false
                 detail = nil
@@ -456,6 +498,7 @@ struct BulletinReader: View {
             await refresh()
         }
         .onChange(of:phase) { _, value in
+            if value != .active { discardCorrection = false }
             if value == .background {
                 generation = UUID()
                 working = false; editing = false; detail = nil; note = ""; failure = nil
@@ -463,6 +506,7 @@ struct BulletinReader: View {
             if value == .active && !editing && !working { Task { await refresh() } }
         }
         .onDisappear {
+            discardCorrection = false
             generation = UUID()
             working = false
         }
@@ -570,6 +614,8 @@ struct BulletinReader: View {
     private func correction(_ item:SchoolBulletin) -> some View {
         Section("向编辑纠错") {
             TextField("说明问题和出处，请勿填写个人资料",text:$note,axis:.vertical)
+                .focused($writingCorrection)
+                .accessibilityIdentifier("bulletin.correction.input")
             Button(item.reported ? "已提交，可更新反馈" : "提交反馈") {
                 let submitted = note
                 let owner = identity

@@ -183,16 +183,39 @@ private struct ToolTextFormatPicker: View {
     }
 }
 
+/// Remember only this editor's in-memory copy. Previewing, copying text or
+/// cancelling Files does not establish that the student saved a document.
+private struct EditorExport<Value: Equatable> {
+    var preview: (id: UUID, value: Value)?
+    private var saved: Value?
+
+    mutating func didSave(_ id: UUID) {
+        guard let preview, preview.id == id else { return }
+        saved = preview.value
+        self.preview = nil
+    }
+
+    func needsExport(_ value: Value) -> Bool { value != saved }
+}
+
 struct ToolText: View {
     @State private var text: String
+    @State private var exports = EditorExport<String>()
     @State private var format = ToolWordFormat.word
     @State private var importing = false
     @StateObject private var work = ToolWork()
+    private let original: String
     let onEdit: ((String) -> Void)?
 
     init(initial: String = "", onEdit: ((String) -> Void)? = nil) {
         _text = State(initialValue: initial)
+        original = initial
         self.onEdit = onEdit
+    }
+
+    // OCR and PDF corrections already update their originating page.
+    private var changed: Bool {
+        onEdit == nil && text != original && text.contains(where: { !$0.isWhitespace }) && exports.needsExport(text)
     }
 
     var body: some View {
@@ -226,8 +249,11 @@ struct ToolText: View {
                 ToolTextFormatPicker(format: $format)
                 Button("生成副本") {
                     let content = self.text, output = self.format
-                    work.generate {
+                    work.run({
                         try ToolWordEngine.export(ToolWordEngine.formatted([("", content)]), name: "文档", format: output)
+                    }) { result in
+                        if onEdit == nil { exports.preview = (result.id, content) }
+                        work.output = result
                     }
                 }.buttonStyle(ToolPrimaryStyle()).disabled(text.isEmpty)
             }
@@ -247,13 +273,20 @@ struct ToolText: View {
                 }
             } catch { work.failed(error) }
         }
-        .toolFlow(work)
+        .toolFlow(work) { exports.didSave($0) }
+        .onChange(of: work.output?.id) { _, id in if id == nil { exports.preview = nil } }
+        .uniConfirmEdits(changed, busy: changed && work.running, title: "离开文档编辑？",
+                         message: "返回后不会保留编辑中的正文。需要副本可以先导出到文件。")
     }
 }
 
 struct ToolResume: View {
-    init(project: String = "") { _projects = State(initialValue: project) }
+    init(project: String = "") {
+        initialProject = project
+        _projects = State(initialValue: project)
+    }
 
+    private let initialProject: String
     @State private var name = ""
     @State private var target = ""
     @State private var contact = ""
@@ -262,7 +295,16 @@ struct ToolResume: View {
     @State private var projects = ""
     @State private var skills = ""
     @State private var format = ToolWordFormat.pdf
+    @State private var exports = EditorExport<[String]>()
     @StateObject private var work = ToolWork()
+
+    private var fields: [String] { [name, target, contact, education, experience, projects, skills] }
+    private var changed: Bool {
+        let current = fields
+        return current != ["", "", "", "", "", initialProject, ""] &&
+            current.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) &&
+            exports.needsExport(current)
+    }
 
     var body: some View {
         UniEditor {
@@ -280,14 +322,18 @@ struct ToolResume: View {
             Section {
                 ToolTextFormatPicker(format: $format)
                 Button("生成简历") {
+                    let snapshot = fields
                     let title = self.name
                     let blocks = [("", [target, contact].filter { !$0.isEmpty }.joined(separator: "  ·  ")),
                                   ("教育经历", education), ("实践经历", experience),
                                   ("项目与作品", projects), ("技能与证书", skills)]
                     let output = self.format
-                    work.generate {
+                    work.run({
                         let document = ToolWordEngine.formatted(blocks, heading: title)
                         return try ToolWordEngine.export(document, name: "个人简历", format: output)
+                    }) { result in
+                        exports.preview = (result.id, snapshot)
+                        work.output = result
                     }
                 }
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -295,7 +341,10 @@ struct ToolResume: View {
                 Text("空白段落将自动省略。PDF 保留排版，Word 导出可编辑文字。不会自动保存简历，退出前请导出。")
             }
         }
-        .toolFlow(work)
+        .toolFlow(work) { exports.didSave($0) }
+        .onChange(of: work.output?.id) { _, id in if id == nil { exports.preview = nil } }
+        .uniConfirmEdits(changed, busy: changed && work.running, title: "离开简历编辑？",
+                         message: "返回后不会保留填写的资料。需要简历可以先导出到文件。")
     }
 
     private func entry(_ label: String, _ hint: String, _ value: Binding<String>) -> some View {

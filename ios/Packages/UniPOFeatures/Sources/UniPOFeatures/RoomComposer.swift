@@ -4,6 +4,7 @@ import UniPOUI
 
 struct RoomComposer: View {
     let draft: RoomWriting
+    let receipt: Int
     let chooseStudent: () -> Void
     let createPoll: () -> Void
     let send: () -> Void
@@ -33,7 +34,7 @@ struct RoomComposer: View {
                     .transition(reduced ? .identity : .incomingDraft)
             }
             ChatEntry(text:Binding(get:{ draft.text },set:{ draft.edit($0) }), file:draft.file,
-                      focus:$typing, sending:draft.sending, valid:draft.valid, limit:1800,
+                      focus:$typing, sending:draft.sending, valid:draft.valid, receipt:receipt, limit:1800,
                       menuTitle:"照片、文件、投票与提醒", attach:draft.attach, send:send,
                       promptMention:draft.mention == nil ? chooseStudent : nil) {
                 UniMenuOption("发起投票或约时间",systemImage:"chart.bar") { typing = false; createPoll() }

@@ -35,6 +35,7 @@ struct CampusGroupChat: View {
     @State private var finding = false
     @State private var announcement = false
     @State private var goToTail = 0
+    @State private var sendReceipt = 0
     @State private var success: String?
 
     init(id: Int64) {
@@ -295,7 +296,7 @@ struct CampusGroupChat: View {
             if let success { Text(success).font(.footnote).padding(7).foregroundStyle(UniColor.link) }
             RoomTranscript(timeline:timeline,foreground:front,goToTail:goToTail,handle:handle)
             if info.canSend {
-                RoomComposer(draft:draft,chooseStudent:{ sheet = .member },createPoll:{ sheet = .createPoll },send:send)
+                RoomComposer(draft:draft,receipt:sendReceipt,chooseStudent:{ sheet = .member },createPoll:{ sheet = .createPoll },send:send)
                     .disabled(busy)
             } else {
                 Text(info.muteAll ? "全员禁言中" : "当前暂时无法发言")
@@ -403,6 +404,7 @@ struct CampusGroupChat: View {
             }
             let sent = try await draft.send(to: deliver)
             guard sent, owner == viewer, seat == timeline.seatEpoch else { return }
+            if active, phase == .active { sendReceipt &+= 1 }
             await timeline.load()
             guard owner == viewer, seat == timeline.seatEpoch else { return }
             goToTail += 1

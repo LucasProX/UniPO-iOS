@@ -361,3 +361,49 @@ private struct UniEdgeReturn: UIViewControllerRepresentable {
         }
     }
 }
+
+public extension View {
+    /// Editors whose work exists only on this page. The caller owns the
+    /// baseline and decides when a write or an export has actually succeeded.
+    func uniConfirmEdits(_ changed: Bool, busy: Bool = false, title: String, message: String) -> some View {
+        modifier(UniEditExit(changed: changed, busy: busy, title: title, message: message))
+    }
+}
+
+private struct UniEditExit: ViewModifier {
+    let changed: Bool
+    let busy: Bool
+    let title: String
+    let message: String
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
+    @State private var asking = false
+
+    func body(content: Content) -> some View {
+        content
+            .uniBackProtected(changed || busy)
+            .interactiveDismissDisabled(changed || busy)
+            .toolbar {
+                if changed || busy {
+                    UniTopItem(placement: .topBarLeading) {
+                        UniBarButton(.back) {
+                            guard changed, !busy, phase == .active else { return }
+                            asking = true
+                        }
+                        .disabled(busy)
+                        .accessibilityIdentifier("editor.unsaved.back")
+                    }
+                }
+            }
+            .uniConfirmationDialog(title, isPresented: $asking, titleVisibility: .visible) {
+                Button("放弃修改并返回", role: .destructive) {
+                    guard asking, changed, !busy, phase == .active else { return }
+                    dismiss()
+                }
+                Button("继续编辑", role: .cancel) {}
+            } message: { Text(message) }
+            .onChange(of: changed && !busy) { _, editable in if !editable { asking = false } }
+            .onChange(of: phase) { _, next in if next != .active { asking = false } }
+            .onDisappear { asking = false }
+    }
+}

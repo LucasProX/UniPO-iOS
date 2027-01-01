@@ -79,10 +79,10 @@ struct WatchEditor: View {
                     if let error { Text(error).font(.footnote).foregroundStyle(UniColor.danger) }
                     Button { save() } label: {
                         HStack {
-                            if busy { UniBusy().tint(.white) }
+                            if busy { UniBusy().tint(UniColor.actionInk).accessibilityLabel("正在保存提醒") }
                             Label(previous == nil ? "保存提醒" : "更新目标价",systemImage:"bell")
                         }.font(.headline).frame(maxWidth:.infinity,minHeight:42)
-                    }.buttonStyle(UniAction(primary:true)).buttonBorderShape(.capsule)
+                    }.buttonStyle(UniAction(primary: true, preserveBusyLabel: busy)).buttonBorderShape(.capsule)
                         .disabled(busy || !reasonable || previous?.maxCents == criteria.maxCents && previous != nil)
                 }.padding(.horizontal,20).padding(.vertical,12)
             }

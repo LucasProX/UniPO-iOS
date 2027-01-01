@@ -137,6 +137,7 @@ struct PathwayCorrectionQueue: View {
 
 struct PathwayRuleEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthStore.self) private var auth
     let book: PathwayBook
     let map: PathwayMap
     let topic: PathwayTopic
@@ -151,9 +152,38 @@ struct PathwayRuleEditor: View {
     @State private var hasDeadline = false
     @State private var deadline = Date().addingTimeInterval(86400)
     @State private var expires = Date().addingTimeInterval(7 * 86400)
-    @State private var busy = false
+    @State private var request: UUID?
     @State private var failure: String?
     @State private var confirming = false
+    @State private var replacement: Replacement?
+    @State private var baseline: Fields?
+
+    private struct Fields: Equatable {
+        let source, link, excerpt, eligibility, priority: String
+        let deadline: Date?
+        let expires: Date
+    }
+    private enum Replacement: Equatable {
+        case scope(String), year(Int), reload
+    }
+    private var fields: Fields {
+        Fields(source:source, link:link, excerpt:excerpt, eligibility:eligibility, priority:priority,
+               deadline:hasDeadline ? deadline : nil, expires:expires)
+    }
+    private var busy: Bool { request != nil }
+    private var changed: Bool { baseline.map { fields != $0 } ?? false }
+    private var editorID: String {
+        "\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0)"
+    }
+
+    // Selection happens on a pushed page. Keep the old binding and version
+    // intact until the editor has explicitly agreed to replace these fields.
+    private var scopeSelection: Binding<String> {
+        Binding(get: { scope }, set: { if $0 != scope { propose(.scope($0)) } })
+    }
+    private var yearSelection: Binding<Int> {
+        Binding(get: { selectedYear }, set: { if $0 != selectedYear { propose(.year($0)) } })
+    }
 
     private var scopeChoices: [(String,String)] {
         var options: [(String,String)] = []
@@ -181,11 +211,35 @@ struct PathwayRuleEditor: View {
     }
 
     var body: some View {
+        editor
+            .uniConfirmEdits(changed, busy: busy && rules != nil, title: "离开本校原文编辑？",
+                             message: "本次修改尚未发布，返回后不会保留。")
+            .uniConfirmationDialog("要替换当前修改吗？", isPresented: Binding(
+                get: { replacement != nil }, set: { if !$0 { replacement = nil } }),
+                titleVisibility: .visible, presenting: replacement) { next in
+                Button(next == .reload ? "放弃修改并重新载入" : "放弃修改并切换", role: .destructive) {
+                    guard next == replacement, !busy else { return }
+                    apply(next)
+                }
+                Button("继续编辑", role: .cancel) {}
+            } message: { next in
+                Text(next == .reload ? "将用最新资料替换未发布的修改。" : "切换后将载入所选范围和入学年的资料，当前修改不会保留。")
+            }
+            .onChange(of: editorID) { _,_ in
+                request = nil
+                confirming = false
+                replacement = nil
+                dismiss()
+            }
+            .onDisappear { request = nil }
+    }
+
+    private var editor: some View {
         UniEditor {
             Section {
                 Text(topic.title).uniFont(17, weight: .bold)
-                UniSelectionField("适用范围", selection: $scope, scopeChoices)
-                UniSelectionField("适用入学年", selection: $selectedYear,
+                UniSelectionField("适用范围", selection: scopeSelection, scopeChoices)
+                UniSelectionField("适用入学年", selection: yearSelection,
                                   [(0, "所有年级")] + years.map { ($0, "\(String($0)) 级") })
             } footer: {
                 Text("切换范围会载入该范围最新资料。版本仅追加，原文引用须经人工核对。")
@@ -213,21 +267,38 @@ struct PathwayRuleEditor: View {
             if busy { UniBusy() }
             if let failure {
                 Text(failure).foregroundStyle(UniColor.danger)
-                Button("重新载入") { Task { await load() } }
+                Button("重新载入") { propose(.reload) }
             }
         }
         .disabled(busy)
         .navigationTitle("本校原文")
         .task {
+            guard rules == nil else { return }
             if !map.editor { scope = "MAJOR" }
-            if rules == nil { await load() }
+            await load()
         }
-        .onChange(of: scope) { _, _ in populate() }
-        .onChange(of: selectedYear) { _, _ in populate() }
         .uniConfirmationDialog("已核对原文、适用范围和时间？", isPresented: $confirming, titleVisibility: .visible) {
             Button("确认发布") { Task { await publish() } }
             Button("取消", role: .cancel) {}
         }
+    }
+
+    private func propose(_ next: Replacement) {
+        guard !busy, !confirming, replacement == nil else { return }
+        if changed { replacement = next }
+        else { apply(next) }
+    }
+
+    private func apply(_ next: Replacement) {
+        switch next {
+        case .scope(let value): scope = value
+        case .year(let value): selectedYear = value
+        case .reload:
+            Task { await load() }
+            return
+        }
+        failure = nil
+        populate()
     }
 
     private func populate() {
@@ -240,29 +311,44 @@ struct PathwayRuleEditor: View {
         hasDeadline = existing?.deadlineAt != nil
         deadline = ActivityTime.parse(existing?.deadlineAt) ?? Date().addingTimeInterval(86400)
         expires = ActivityTime.parse(existing?.expiresAt) ?? Date().addingTimeInterval(7 * 86400)
+        baseline = fields
     }
 
     private func load() async {
-        busy = true
+        guard !busy, !Task.isCancelled else { return }
+        let job = UUID(), viewer = editorID
+        request = job
         failure = nil
-        defer { busy = false }
+        defer { if request == job { request = nil } }
         do {
-            rules = try await APIClient.shared.editablePathwayRules(topic: topic.id)
+            let latest = try await APIClient.shared.editablePathwayRules(topic: topic.id)
+            guard request == job, editorID == viewer, !Task.isCancelled else { return }
+            rules = latest
             populate()
-        } catch { failure = error.localizedDescription }
+        } catch {
+            guard request == job, editorID == viewer, !Task.isCancelled else { return }
+            failure = error.localizedDescription
+        }
     }
 
     private func publish() async {
-        guard valid else { return }
-        busy = true
+        guard valid, !Task.isCancelled else { return }
+        let job = UUID(), viewer = editorID
+        request = job
         failure = nil
-        defer { busy = false }
+        defer { if request == job { request = nil } }
         do {
             _ = try await APIClient.shared.publishPathwayRule(topic: topic.id, scope: scope, year: entryYear,
                 version: current?.version ?? 0, eligibility: eligibility, priority: priority, source: source,
                 url: link, excerpt: excerpt, deadline: hasDeadline ? deadline : nil, expires: expires)
+            guard request == job, editorID == viewer, !Task.isCancelled else { return }
+            baseline = fields
             await book.load()
+            guard request == job, editorID == viewer, !Task.isCancelled else { return }
             dismiss()
-        } catch { failure = error.localizedDescription }
+        } catch {
+            guard request == job, editorID == viewer, !Task.isCancelled else { return }
+            failure = error.localizedDescription
+        }
     }
 }

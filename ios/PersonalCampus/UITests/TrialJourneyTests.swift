@@ -251,6 +251,12 @@ final class TrialJourneyTests: XCTestCase {
         start.press(forDuration: 0.04, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.06)
     }
 
+    @MainActor private func contentBack(_ app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.27, dy: 0.36))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.36))
+        start.press(forDuration: 0.04, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.06)
+    }
+
     @MainActor private func checkLostItemAndSearch(_ app: XCUIApplication, school: XCUIElement) {
         // Reading a post demotes exposed content on the next recommendation
         // refresh. The wall's lost-and-found lane is a stable way to find it.
@@ -286,15 +292,40 @@ final class TrialJourneyTests: XCTestCase {
         require(detail)
         require(input)
         XCTAssertTrue((input.value as? String)?.contains("123") == true)
+        contentBack(app)
+        require(detail)
+        require(input)
+        XCTAssertTrue((input.value as? String)?.contains("123") == true)
         tap(backButton)
         let keep = app.buttons["继续写"]
         tap(keep)
         XCTAssertTrue(keep.waitForNonExistence(timeout: 6))
         XCTAssertTrue((input.value as? String)?.contains("123") == true)
         tap(backButton)
+        tap(app.buttons["保留草稿并返回"])
+        XCTAssertTrue(detail.waitForNonExistence(timeout: 8))
+        require(school)
+        XCTAssertTrue(lost.isSelected)
+        // A saved reply must be recoverable from this exact post. A fresh
+        // visit after explicitly discarding it must have normal back navigation.
+        tap(options)
+        tap(app.buttons["查看全文"])
+        requirePage(app, "PO 详情")
+        require(text)
+        require(backButton)
+        XCTAssertTrue((input.value as? String)?.contains("123") == true)
+        tap(backButton)
         tap(app.buttons["放弃本次输入"])
         XCTAssertTrue(input.waitForNonExistence(timeout: 8))
         require(school)
+        XCTAssertTrue(lost.isSelected)
+        tap(options)
+        tap(app.buttons["查看全文"])
+        require(text)
+        require(input)
+        XCTAssertFalse((input.value as? String)?.contains("123") == true)
+        XCTAssertTrue(backButton.waitForNonExistence(timeout: 6))
+        back(app, "PO 详情", returningTo: school)
         XCTAssertTrue(lost.isSelected)
         let forYou = app.buttons["campus.board.recommend"]
         tap(forYou)
@@ -1225,6 +1256,7 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertTrue(heading.label.contains("英语四级报名资格核对"))
         capture(app, "trial-56-notice-detail", anchor: heading)
         back(app, "通知详情", returningTo: exam)
+        checkBulletinDraft(app, exam: exam)
         back(app, "本校通知", returningTo: notices)
 
         let growth = app.buttons["explore.service_growth"]
@@ -1239,6 +1271,30 @@ final class TrialJourneyTests: XCTestCase {
         checkStudyStop(app)
         back(app, "成长路线", returningTo: path)
         back(app, "成长地图", returningTo: growth)
+    }
+
+    @MainActor private func checkBulletinDraft(_ app: XCUIApplication, exam: XCUIElement) {
+        tap(exam)
+        requirePage(app, "通知详情")
+        let field = app.descendants(matching: .any).matching(identifier: "bulletin.correction.input").firstMatch
+        revealDetail(app, field)
+        tap(field)
+        field.typeText("456")
+        let bar = app.navigationBars["通知详情"]
+        let close = bar.buttons["bulletin.correction.back"]
+        require(close)
+        XCTAssertTrue(bar.buttons["BackButton"].waitForNonExistence(timeout: 6))
+        edgeBack(app)
+        require(field)
+        XCTAssertTrue((field.value as? String)?.contains("456") == true)
+        tap(close)
+        tap(app.buttons["继续填写"])
+        require(close)
+        XCTAssertTrue((field.value as? String)?.contains("456") == true)
+        tap(close)
+        tap(app.buttons["放弃反馈并返回"])
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 8))
+        require(exam)
     }
 
     @MainActor private func checkPersonalPages(_ app: XCUIApplication) {

@@ -83,26 +83,27 @@ private struct FoldedPlane: Shape {
     }
 }
 
-/// Flight means "requested". Only the existing transcript can say whether
-/// the server accepted or read a message, including retries and price checks.
+/// Press feedback is immediate. Only an accepted send from this composer
+/// launches a plane. Retrying a price check and reading history never do.
 struct SocialSendButton: View {
     let ready: Bool
     let sending: Bool
+    let receipt: Int
+    var promptMention: (() -> Void)? = nil
     let send: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.scenePhase) private var phase
-    @State private var launch = 0
 
     var body: some View {
         let active = ready || sending
         let ink = active ? UniColor.actionInk : UniColor.tertiary
         Button {
-            guard ready, !sending, phase == .active else { return }
-            if !still { launch &+= 1 }
-            send()
+            guard !sending, phase == .active else { return }
+            if let promptMention { promptMention() }
+            else if ready { send() }
         } label: {
             ZStack {
-                Circle().fill(active ? UniColor.actionFill : UniColor.paper)
+                Circle().fill(active ? UniColor.actionFill : (promptMention == nil ? UniColor.paper : Color.clear))
                 plane(ink)
             }
             .frame(width: 36, height: 36)
@@ -111,9 +112,15 @@ struct SocialSendButton: View {
             .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale: 0.93, preserveBusyLabel: true))
-        .disabled(!ready || sending)
-        .accessibilityLabel("发送")
+        .disabled((!ready && promptMention == nil) || sending)
+        .accessibilityLabel(promptMention == nil ? "发送" : "提醒群成员")
         .accessibilityValue(sending ? "正在发送" : "")
+    }
+
+    private var mention: some View {
+        Image(systemName: "at")
+            .font(.system(size: 21, weight: .regular)).foregroundStyle(UniColor.secondary)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private func plane(_ ink: Color) -> some View {
@@ -122,17 +129,21 @@ struct SocialSendButton: View {
             .frame(width: 20, height: 20)
             .accessibilityHidden(true)
         if still || phase != .active {
-            if sending { UniBusy().controlSize(.small).tint(ink) } else { icon }
+            if sending { UniBusy().controlSize(.small).tint(ink) }
+            else if promptMention != nil { mention }
+            else { icon }
         } else {
             let waiting = sending
-            icon.keyframeAnimator(initialValue: Double(1), trigger: launch) { view, t in
+            let showMention = promptMention != nil
+            icon.keyframeAnimator(initialValue: Double(1), trigger: receipt) { view, t in
                 let outward = min(1, t / 0.60)
                 let returning = max(0, (t - 0.60) / 0.40)
                 let distance = t < 0.60 ? 26 * outward * outward : -5 * (1 - returning)
-                let alpha = t < 0.60 ? min(1, 2 * (1 - outward)) : (waiting ? 0 : returning)
-                view.offset(x: CGFloat(distance), y: CGFloat(-distance)).opacity(alpha)
+                let alpha = t < 0.60 ? min(1, 2 * (1 - outward)) : (showMention ? 0 : returning)
+                view.offset(x: CGFloat(distance), y: CGFloat(-distance)).opacity(waiting ? 0 : alpha)
                     .overlay {
-                        if waiting && t >= 0.60 { UniBusy().controlSize(.small).tint(ink) }
+                        if waiting { UniBusy().controlSize(.small).tint(ink) }
+                        else if showMention { mention.opacity(returning) }
                     }
             } keyframes: { _ in
                 KeyframeTrack {

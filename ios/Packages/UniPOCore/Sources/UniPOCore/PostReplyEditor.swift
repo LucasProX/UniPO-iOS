@@ -35,6 +35,53 @@ public final class PostReplyEditor {
         (space == nil || issue != nil || prior?.value.intent != intent)
     }
 
+    /// A local save does not send a comment. Keep only identifiers in the
+    /// exit prompt so switching people or editing never exposes the old text.
+    public struct ExitDraft: Equatable {
+        fileprivate let post: Int64
+        fileprivate let owner: PrivateNotebook.Space?
+        fileprivate let intent: String
+        fileprivate let version: UUID?
+        public var isSaved: Bool { version != nil }
+    }
+
+    public var exitDraft: ExitDraft? {
+        guard !suspended, post > 0,
+              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return ExitDraft(post: post, owner: space, intent: intent,
+                         version: unsavedInput ? nil : prior?.key)
+    }
+
+    /// Check the version again at the moment of the decision. Another page
+    /// may have replaced the draft while this prompt was on screen.
+    public func resolveExit(_ request: ExitDraft, keeping: Bool) -> Bool {
+        guard request == exitDraft, !keeping || request.isSaved else { return false }
+        if let version = request.version {
+            guard let prior, let space, prior.key == version else { return false }
+            do {
+                if keeping {
+                    let saved = try storage.read(ReplyDraft.self, space: space, shelf: .comments, id: prior.id)
+                    guard saved?.key == version else {
+                        issue = "本机草稿已变更，当前输入仅在此页面保留。"
+                        return false
+                    }
+                } else {
+                    try storage.remove(prior, space: space, shelf: .comments)
+                }
+            } catch {
+                issue = "暂时无法核对本机草稿，已保留当前输入。"
+                return false
+            }
+        }
+        if !keeping {
+            // In particular, a guest draft carried into a login can collide
+            // with a different saved draft. Never remove that older entry.
+            reset()
+            prior = nil
+        }
+        return true
+    }
+
     public func confirmRedirect(to id:Int64?) -> Bool {
         parent != id && !content.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
     }

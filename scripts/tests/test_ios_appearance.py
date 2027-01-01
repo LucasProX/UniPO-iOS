@@ -129,6 +129,15 @@ class IOSAppearanceTests(unittest.TestCase):
         # a contrasting opaque treatment, independent of inherited tint.
         self.assertUses(source("PostMedia"), 'Button("重新加载") { reload += 1 }.buttonStyle(UniAction(primary: true))')
 
+    def test_primary_button_spinners_keep_contrast_in_both_appearances(self):
+        folder = PACKAGES / "UniPOFeatures/Sources/UniPOFeatures"
+        for name in ("BadgeViews", "RoomPollReader", "MarketWatchEditor", "OnboardingView"):
+            with self.subTest(screen=name):
+                source = (folder / (name + ".swift")).read_text(encoding="utf-8-sig")
+                self.assertRegex(source, r"UniBusy\(\)(?:\.controlSize\([^)]*\))?\.tint\(UniColor\.actionInk\)")
+        task = (folder / "TaskDetailView.swift").read_text(encoding="utf-8-sig")
+        self.assertIn("UniBusy().tint(detail.completed ? UniColor.ink : UniColor.actionInk)", task)
+
     def test_each_course_look_has_eight_readable_named_colors(self):
         swift = source("QuickCourseSheet")
         groups = re.findall(r"static let (\w+)Palette:\s*\[CourseTone\]\s*=\s*\{(.*?)\}\(\)", swift, re.S)

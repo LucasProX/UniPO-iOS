@@ -327,10 +327,13 @@ struct RoomPollReader: View {
                 Button("撤票",role:.destructive) { withdraw = true }.disabled(busy)
             }
             Button { act(line,.vote(selection.picks)) } label: {
-                Group { if busy { UniBusy() } else { Text(label).fontWeight(.semibold) } }
-                    .frame(maxWidth:.infinity,minHeight:32)
+                Group {
+                    if busy { UniBusy().tint(UniColor.actionInk).accessibilityLabel("正在更新投票") }
+                    else { Text(label).fontWeight(.semibold) }
+                }
+                .frame(maxWidth:.infinity,minHeight:32)
             }
-            .buttonStyle(UniAction(primary:true)).buttonBorderShape(.capsule)
+            .buttonStyle(UniAction(primary: true, preserveBusyLabel: busy)).buttonBorderShape(.capsule)
             .disabled(!canSend || same || busy || selection.picks.isEmpty)
         }.padding(.horizontal,18).padding(.vertical,8).background(UniColor.surface)
     }

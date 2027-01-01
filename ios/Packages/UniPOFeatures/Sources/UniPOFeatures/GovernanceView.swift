@@ -88,6 +88,16 @@ private struct ApplyIdentityView: View {
     @State private var submitted = false
     @State private var page: CampusEditorSession?
 
+    private var hasApplication: Bool {
+        !submitted && [organization, statement].contains {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    private var applicant: String {
+        "\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0)"
+    }
+
     var body: some View {
         UniEditor {
             Section {
@@ -111,15 +121,17 @@ private struct ApplyIdentityView: View {
         .navigationTitle("申请校园身份")
         .onAppear { if page == nil { page = CampusEditorSession(auth) } }
         .onDisappear { page = nil }
-        .onChange(of:auth.authenticationRevision) { _,_ in page = nil; dismiss() }
-        .disabled(busy)
+        .onChange(of:applicant) { _,_ in page = nil; dismiss() }
+        .disabled(busy || submitted)
+        .uniConfirmEdits(hasApplication, busy: busy, title: "离开身份申请？",
+                         message: "申请还没有提交，返回后不会保留填写的组织和核验说明。")
         .uniAlert("申请已送达", isPresented: $submitted) {
             Button("完成") { dismiss() }
         } message: { Text("可在「我的申请与授权」里查看进度。") }
     }
 
     @MainActor private func submit() async {
-        guard !busy, let ticket = page, ticket.isActive(page,in:auth) else { return }
+        guard !busy, !submitted, let ticket = page, ticket.isActive(page,in:auth) else { return }
         busy = true
         defer { if ticket.isActive(page,in:auth) { busy = false } }
         do {

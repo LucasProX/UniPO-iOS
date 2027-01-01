@@ -91,8 +91,12 @@ public struct UniAction: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.controlSize) private var size
     private let primary: Bool
+    private let preserveBusyLabel: Bool
 
-    public init(primary: Bool = false) { self.primary = primary }
+    public init(primary: Bool = false, preserveBusyLabel: Bool = false) {
+        self.primary = primary
+        self.preserveBusyLabel = preserveBusyLabel
+    }
 
     public func makeBody(configuration: Configuration) -> some View {
         let small = size == .small || size == .mini
@@ -108,7 +112,7 @@ public struct UniAction: ButtonStyle {
             .background(primary ? fill : ink.opacity(0.085),
                         in: RoundedRectangle(cornerRadius: small ? 9 : 12, style: .continuous))
             .contentShape(Rectangle())
-            .opacity(!enabled ? 0.42 : configuration.isPressed ? 0.88 : 1)
+            .opacity(!enabled && !preserveBusyLabel ? 0.42 : configuration.isPressed ? 0.88 : 1)
             .scaleEffect(enabled && !reduced && configuration.isPressed ? 0.98 : 1)
             .offset(y: enabled && !reduced && configuration.isPressed ? (primary ? 1.2 : 0.65) : 0)
             .animation(reduced ? nil : (configuration.isPressed ? UniMotion.press : UniMotion.release),

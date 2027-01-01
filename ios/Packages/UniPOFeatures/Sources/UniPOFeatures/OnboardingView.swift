@@ -52,10 +52,12 @@ struct OnboardingView: View {
                     Button {
                         Task { await finish() }
                     } label: {
-                        if isSaving { UniBusy().frame(maxWidth: .infinity, minHeight: 44) }
+                        if isSaving {
+                            UniBusy().tint(UniColor.actionInk).frame(maxWidth: .infinity, minHeight: 44)
+                        }
                         else { Text("进入校园").frame(maxWidth: .infinity, minHeight: 44) }
                     }
-                    .buttonStyle(UniAction(primary:true)).disabled(!valid)
+                    .buttonStyle(UniAction(primary: true, preserveBusyLabel: isSaving)).disabled(!valid)
                     .accessibilityLabel(isSaving ? "正在保存资料" : "进入校园")
                     .accessibilityIdentifier("onboarding.submit")
                     Button("退出账号") { Task { await auth.logout() } }.frame(minHeight: 44)
