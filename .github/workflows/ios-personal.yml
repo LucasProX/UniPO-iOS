@@ -31,7 +31,6 @@ jobs:
     runs-on: ${{ inputs.intel_host && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 25
     env:
-      HOMEBREW_NO_AUTO_UPDATE: "1"
       BUILD_IPA: ${{ github.event_name == 'workflow_dispatch' && inputs.build_ipa == true && inputs.confirm_main == 'main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,7 +53,15 @@ jobs:
           test "$CONFIRM_MAIN" = main
           xcrun --sdk iphoneos --show-sdk-version
           xcodebuild -version
-          command -v xcodegen >/dev/null || brew install xcodegen
+          tool_dir="$RUNNER_TEMP/ios-toolchain"
+          mkdir -p "$tool_dir"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' \
+            'https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip' -o "$tool_dir/xcodegen.zip"
+          (cd "$tool_dir" && echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip" | shasum -a 256 -c -)
+          ditto -x -k "$tool_dir/xcodegen.zip" "$tool_dir"
+          test -x "$tool_dir/xcodegen/bin/xcodegen"
+          "$tool_dir/xcodegen/bin/xcodegen" version
+          echo "$tool_dir/xcodegen/bin" >> "$GITHUB_PATH"
       - name: Compile the same app for a physical iPhone without signing
         if: env.BUILD_IPA == 'true'
         run: |
