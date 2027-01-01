@@ -440,19 +440,25 @@ final class TrialJourneyTests: XCTestCase {
         let deadline = ProcessInfo.processInfo.systemUptime + 7
         var last: (CGRect, CGRect)?
         func stable(_ a: CGRect, _ b: CGRect) -> Bool {
-            abs(a.width - b.width) <= 0.5 && abs(a.minX - b.minX) <= 0.5 && abs(a.minY - b.minY) <= 0.5
+            abs(a.width - b.width) <= 0.5 && abs(a.height - b.height) <= 0.5 &&
+                abs(a.minX - b.minX) <= 0.5 && abs(a.minY - b.minY) <= 0.5
         }
         repeat {
             let first = item.frame
             let next = second.frame
+            // Checking just the centers can miss two partially overlapping
+            // cards while the second listing is still moving along its arc.
             let arranged = rows
-                ? first.width > originalWidth * 1.5 && next.minY > first.midY
-                : abs(first.width - originalWidth) <= 2 && next.midX > first.midX
-            if arranged, !first.isEmpty, !next.isEmpty, let last,
-               stable(last.0, first), stable(last.1, next) { return }
+                ? first.width > originalWidth * 1.5 && next.minY >= first.maxY
+                : abs(first.width - originalWidth) <= 2 && next.minX >= first.maxX
+            guard arranged, !first.isEmpty, !next.isEmpty else {
+                last = nil
+                continue
+            }
+            if let last, stable(last.0, first), stable(last.1, next) { return }
             last = (first, next)
         } while ProcessInfo.processInfo.systemUptime < deadline
-        XCTFail("闲置切换未落定，单列 \(rows)，双列原宽 \(originalWidth)，商品区域 \(String(describing: last))",
+        XCTFail("闲置切换未落定，单列 \(rows)，双列原宽 \(originalWidth)，商品区域 \(item.frame) 和 \(second.frame)",
                 file: file, line: line)
     }
 
