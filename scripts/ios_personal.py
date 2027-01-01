@@ -28,7 +28,7 @@ BUNDLE = "com.unipo.campus.dev5"
 LABEL = "UniPO 体验"
 APP = "Payload/UniPO.app/"
 LOCAL_URL = "https://campus.unipo.invalid/api/v1"
-PERSONAL_BUILD = "50003"
+PERSONAL_BUILD = "50004"
 MAX_BYTES = 320 * 1024 * 1024
 
 

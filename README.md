@@ -73,8 +73,8 @@ open result/screens
 这一步直接使用 Python 3.12，无需预先采集界面。
 
 ~~~bash
-python3.12 -B scripts/ios_personal.py build result/UniPO-50003-unsigned.ipa &&
-python3.12 -B scripts/ios_personal.py verify result/UniPO-50003-unsigned.ipa
+python3.12 -B scripts/ios_personal.py build result/UniPO-50004-unsigned.ipa &&
+python3.12 -B scripts/ios_personal.py verify result/UniPO-50004-unsigned.ipa
 ~~~
 
 各命令都要使用新的输出路径，校验命令除外。请使用上述脚本生成临时工程，直接打开原项目无法启用体验身份。
