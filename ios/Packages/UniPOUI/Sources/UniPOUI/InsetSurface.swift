@@ -3,11 +3,11 @@ import UIKit
 
 /// Saturated tones belong to the artwork. Text uses its own contrast pair.
 public enum UniInsetAccent: Sendable, Equatable {
-    case iris, peach, aqua, rose, sun, neutral
+    case graphite, peach, aqua, rose, sun, neutral
 
     public var ink: Color {
         switch self {
-        case .iris: return UniColor.link
+        case .graphite: return UniColor.link
         case .peach: return Self.ink(light: 0xA33B10, dark: 0xFFB391)
         case .aqua: return Self.ink(light: 0x00617A, dark: 0x80E3FA)
         case .rose: return Self.ink(light: 0xAE2355, dark: 0xFFA9CA)
@@ -27,23 +27,23 @@ public enum UniInsetAccent: Sendable, Equatable {
 
     public var bright: Color {
         switch self {
-        case .iris: return Color(hex: 0x8158F9)
+        case .graphite: return Color(hex: 0x444449)
         case .peach: return Color(hex: 0xFF7851)
         case .aqua: return Color(hex: 0x11BDE0)
         case .rose: return Color(hex: 0xFE558D)
         case .sun: return Color(hex: 0xFFA331)
-        case .neutral: return Color(hex: 0x91899E)
+        case .neutral: return Color(hex: 0x929298)
         }
     }
 
     public var highlight: Color {
         switch self {
-        case .iris: return Color(hex: 0xB29AFF)
+        case .graphite: return Color(hex: 0x88888B)
         case .peach: return Color(hex: 0xFFBA74)
         case .aqua: return Color(hex: 0x68E5EC)
         case .rose: return Color(hex: 0xFF99AF)
         case .sun: return Color(hex: 0xFFDB71)
-        case .neutral: return Color(hex: 0xC5BDD2)
+        case .neutral: return Color(hex: 0xC8C8CC)
         }
     }
 
@@ -62,8 +62,8 @@ private struct InsetSurface: ViewModifier {
     private var dark: Bool { scheme == .dark }
     private var strong: Bool { contrast == .increased }
     private var fill: LinearGradient {
-        let top = Color(hex: dark ? 0x322E38 : 0xFFFEFD)
-        let base = Color(hex: dark ? 0x27252E : 0xFFF9F2)
+        let top = Color(hex: dark ? 0x333334 : 0xFFFEFD)
+        let base = Color(hex: dark ? 0x262628 : 0xFFF9F2)
         return LinearGradient(colors: [top, base], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
@@ -103,7 +103,7 @@ private struct InsetSurface: ViewModifier {
 
 public extension View {
     /// Adds a solid relief surface without changing layout, hit targets or clipping.
-    func uniInsetCard(_ accent: UniInsetAccent = .iris, radius: CGFloat = UniRadius.card,
+    func uniInsetCard(_ accent: UniInsetAccent = .graphite, radius: CGFloat = UniRadius.card,
                       highlighted: Bool = false) -> some View {
         modifier(InsetSurface(accent: accent, radius: radius, highlighted: highlighted))
     }

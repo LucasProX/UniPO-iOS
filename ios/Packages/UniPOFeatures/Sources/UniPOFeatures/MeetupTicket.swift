@@ -179,7 +179,7 @@ struct MeetupTicket: View {
                     else { command = (going || waiting) ? .leave : .join }
                 } label: {
                     Group {
-                        if busy { UniBusy().tint(.white) }
+                        if busy { UniBusy().tint(UniColor.actionInk) }
                         else { Text(managing ? "收起名单" : button) }
                     }.frame(maxWidth: .infinity, minHeight: 26)
                 }

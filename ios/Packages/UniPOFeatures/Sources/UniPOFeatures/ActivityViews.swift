@@ -194,7 +194,7 @@ struct CampusKeywordField: View {
                 .accessibilityIdentifier(identifier ?? (sensitive ? "activity.roster.keyword" : "activity.keyword"))
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)
+                    UniBarGlyph(.clear).foregroundStyle(UniColor.secondary)
                         .frame(width:44,height:44).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("清空搜索")
             }
@@ -517,10 +517,12 @@ struct ActivityDetailView: View {
                             UniMenuOption("编辑活动", systemImage: "pencil") { showEdit = true }
                         }
                         if activity.canCancel {
-                            UniMenuOption("取消活动", systemImage: "xmark.circle", role: .destructive) {
+                            UniMenuOption(role: .destructive) {
                                 cancelReason = ""
                                 cancelVersion = activity.version
                                 showCancelActivity = true
+                            } label: {
+                                Label { Text("取消活动") } icon: { UniBarGlyph(.close, size: 17) }
                             }
                         }
                     } label: {
@@ -700,25 +702,31 @@ struct ActivityDetailView: View {
     }
 
     private func organizerLabel(_ event: ActivityView, link: Bool) -> some View {
-        HStack(spacing: 11) {
-            if event.teamId != nil {
-                Image(systemName: "person.2.fill").foregroundStyle(UniColor.link)
-                    .frame(width: 38, height: 38).background(UniColor.link.opacity(0.1), in: Circle())
-                    .accessibilityHidden(true)
-            } else {
-                UniAvatar(url: event.organizer?.avatarUrl, name: event.organizerName, size: 38, shape: .circle)
+        let tone: UniInsetAccent = event.teamId == nil ? .neutral : .graphite
+        return HStack(spacing: 12) {
+            if !type.isAccessibilitySize {
+                if event.teamId != nil {
+                    UniInsetIcon("person.2.fill", accent: tone, size: 40)
+                } else {
+                    UniAvatar(url: event.organizer?.avatarUrl, name: event.organizerName, size: 40, shape: .circle)
+                        .accessibilityHidden(true)
+                }
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.teamId == nil ? "主办方" : "主办学生组织").uniFont(12).foregroundStyle(UniColor.tertiary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event.teamId == nil ? "主办方" : "主办学生组织").uniFont(12, weight: .medium).foregroundStyle(tone.ink)
                 Text(event.organizerName).uniFont(15, weight: .semibold).foregroundStyle(UniColor.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            if link { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(UniColor.tertiary) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if link {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(UniColor.secondary)
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(13)
-        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: UniRadius.button, style: .continuous))
+        .padding(14)
+        .uniInsetCard(tone, radius: 19)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
@@ -806,9 +814,9 @@ struct ActivityDetailView: View {
                         confirmCancel = true
                     }
                 } label: {
-                    Image(systemName: "ellipsis").font(.headline).foregroundStyle(UniColor.ink)
+                    UniBarGlyph(.more, size: 20).foregroundStyle(UniColor.ink)
                         .frame(width: 44, height: 44)
-                        .background(UniColor.mist.opacity(0.7), in: Circle())
+                        .contentShape(Rectangle())
                 }
                 .disabled(isWorking)
                 .accessibilityLabel("管理本次报名")

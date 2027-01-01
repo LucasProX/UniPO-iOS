@@ -159,7 +159,7 @@ private struct DialogPress: ButtonStyle {
         let color = secondary ? UniColor.paper : (destructive ? UniColor.dangerFill : UniColor.actionFill)
         return configuration.label
             .uniFont(16, weight: secondary ? .medium : .semibold)
-            .foregroundStyle(secondary ? UniColor.inkSoft : Color.white)
+            .foregroundStyle(secondary ? UniColor.inkSoft : (destructive ? Color.white : UniColor.actionInk))
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 10)

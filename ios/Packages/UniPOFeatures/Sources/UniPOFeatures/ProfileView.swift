@@ -517,9 +517,9 @@ struct ProfileView: View {
 
     private var marketplace: some View {
         groupLinks {
-            marketLink("闲置管理", note: "发布与面交", art: .market) { destination = .exchange }
+            marketLink("闲置管理", note: "发布与管理", art: .market) { destination = .exchange }
             if !stacked { Rectangle().fill(UniColor.mist).frame(width: 1, height: 27) }
-            marketLink("我的约定", note: "买入与转让", art: .jobs) { destination = .appointments }
+            marketLink("闲置咨询", note: "相关私信", art: .jobs) { destination = .marketInquiries }
         }
         .padding(.vertical, 2)
     }

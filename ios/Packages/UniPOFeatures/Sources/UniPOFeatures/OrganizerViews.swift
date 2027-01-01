@@ -284,7 +284,7 @@ struct ActivityRosterView: View {
                     }
                 }
             } label: {
-                Image(systemName:"ellipsis.circle").frame(minWidth:44,minHeight:44)
+                UniBarGlyph(.more, size: 20).frame(minWidth:44,minHeight:44).contentShape(Rectangle())
             }.accessibilityLabel("管理" + entry.nickname + "的报名")
         } else {
             Text(entry.statusLabel).uniFont(12, weight: .semibold)
@@ -680,7 +680,7 @@ struct NotificationsView: View {
                             .onAppear { Task { await load(more: true) } }
                     } else if loaded && items.isEmpty {
                         UniEmptyState(icon: "bell", title: onlyUnread ? "没有未读通知" : "还没有通知",
-                                      message: "面交、圈内回复、活动和审核结果都会出现在这里。")
+                                      message: "闲置咨询、圈内回复、活动和审核结果都会出现在这里。")
                     }
                 }.listRowSeparator(.hidden).listRowBackground(Color.clear)
             }
@@ -729,7 +729,10 @@ struct NotificationsView: View {
     }
 
     private func row(_ item: AppNotification) -> some View {
-        Button { open(item) } label: {
+        let legacy: Bool
+        if case .meetings? = item.destination { legacy = true }
+        else { legacy = item.type == "MARKET_MEET" }
+        return Button { open(item) } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: icon(item.type))
                     .font(.body.weight(.semibold)).foregroundStyle(tint(item.type))
@@ -737,12 +740,12 @@ struct NotificationsView: View {
                     .background(tint(item.type).opacity(0.1), in: Circle())
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(item.title).font(.headline).foregroundStyle(.primary)
+                        Text(legacy ? "闲置状态更新" : item.title).font(.headline).foregroundStyle(.primary)
                         if !item.read { Circle().fill(UniColor.danger).frame(width: 7, height: 7) }
                         Spacer()
                         Text(RelativeTime.text(from: item.createdAt)).font(.caption).foregroundStyle(.secondary)
                     }
-                    Text(item.body).font(.subheadline).foregroundStyle(.secondary)
+                    Text(legacy ? "打开物品，查看当前状态。" : item.body).font(.subheadline).foregroundStyle(.secondary)
                 }
             }.multilineTextAlignment(.leading).padding(.vertical, 6).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityHint(item.read ? "查看通知" : "查看并标为已读")
@@ -778,7 +781,7 @@ struct NotificationsView: View {
             case "TEAM_INVITE","TEAM_POSITION": teamInvites = true
             case "IDENTITY_DECISION", "APPEAL_RESULT", "CONTENT_REMOVED": route = .applications
             case "PATHWAY_REMINDER", "PATHWAY_RESOLVED": route = .growth
-            case "MARKET_MEET": route = .appointments
+            case "MARKET_MEET", "MARKET": route = .marketInquiries
             default: notice = item
             }
         }
@@ -840,7 +843,7 @@ struct NotificationsView: View {
         case "REGISTRATION_REJECTED", "REGISTRATION_DISQUALIFIED", "CHECKIN_REVOKED": return "exclamationmark.circle.fill"
         case "ACTIVITY_CANCELLED": return "xmark.circle.fill"
         case "ACTIVITY_CHANGED": return "calendar.badge.exclamationmark"
-        case "MARKET_MEET": return "bag.fill"
+        case "MARKET", "MARKET_MEET": return "bag.fill"
         case "CIRCLE_REPLY", "CIRCLE_MEMBER": return "number"
         case "COMMUNITY_FLAG": return "checkmark.shield.fill"
         case "PATHWAY_RESOLVED", "PATHWAY_REMINDER": return "graduationcap.fill"
@@ -855,7 +858,7 @@ struct NotificationsView: View {
     private func tint(_ type: String) -> Color {
         switch type {
         case "REGISTRATION_REJECTED", "CHECKIN_REVOKED", "ACTIVITY_CANCELLED", "CONTENT_REMOVED": return UniColor.danger
-        case "MARKET_MEET": return ExchangeColor.coral
+        case "MARKET", "MARKET_MEET": return ExchangeColor.coral
         case "CIRCLE_REPLY", "CIRCLE_MEMBER": return ExchangeColor.purple
         case "PATHWAY_RESOLVED", "PATHWAY_REMINDER": return ExchangeColor.green
         case "ACTIVITY_CHANGED": return UniColor.gold

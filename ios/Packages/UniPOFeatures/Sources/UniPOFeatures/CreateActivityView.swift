@@ -129,8 +129,8 @@ struct CreateActivityView: View {
                 }
                 if selectedTeam == nil && (permission.maxRewardXp > 0 || permission.maxRewardCoins > 0) {
                 Section {
-                    UniCounter("经验 +\(input.rewardXp)", value: $input.rewardXp, in: 0...permission.maxRewardXp, step: 5)
-                    UniCounter("金币 +\(input.rewardCoins)", value: $input.rewardCoins, in: 0...permission.maxRewardCoins, step: 5)
+                    UniCounter("经验奖励", value: $input.rewardXp, in: 0...permission.maxRewardXp, step: 5)
+                    UniCounter("金币奖励", value: $input.rewardCoins, in: 0...permission.maxRewardCoins, step: 5)
                 } header: {
                     Text("签到奖励")
                 } footer: {

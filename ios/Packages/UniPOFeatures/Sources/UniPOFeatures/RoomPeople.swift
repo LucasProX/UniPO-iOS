@@ -283,7 +283,7 @@ struct RoomPeople: View {
                     Button { choose("APPROVE","同意入群",member) } label: {
                         Text("同意入群").fontWeight(.medium)
                             .frame(maxWidth:.infinity,minHeight:44)
-                            .foregroundStyle(.white).background(UniColor.actionFill,in:RoundedRectangle(cornerRadius:14))
+                            .foregroundStyle(UniColor.actionInk).background(UniColor.actionFill,in:RoundedRectangle(cornerRadius:14))
                     }.buttonStyle(TactileButton())
                     .accessibilityLabel("同意\(member.nickname)入群")
                 }.font(.subheadline)
@@ -333,7 +333,7 @@ struct RoomPeople: View {
                     UniMenuOption("移出群聊",role:.destructive) { choose("REMOVE","移出群聊",person) }
                 }
             } label: {
-                Image(systemName:"ellipsis").font(.body.weight(.medium)).foregroundStyle(UniColor.secondary)
+                UniBarGlyph(.more, size: 20).foregroundStyle(UniColor.secondary)
                     .frame(width:44,height:44).contentShape(Rectangle())
             }
             .accessibilityLabel("与" + person.name + "互动")

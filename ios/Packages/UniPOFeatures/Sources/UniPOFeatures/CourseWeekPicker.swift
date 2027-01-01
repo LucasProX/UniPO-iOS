@@ -220,7 +220,7 @@ struct CourseWeekPicker: View {
         let date = startsMonth ? "\(day.month)/1" : String(day.number)
         return Text(date)
             .font(startsMonth ? .caption2.weight(.semibold) : .subheadline.weight(day.scheduled || day.today ? .medium : .regular))
-            .foregroundStyle(day.today ? Color.white : day.scheduled ? UniColor.ink : UniColor.tertiary)
+            .foregroundStyle(day.today ? UniColor.actionInk : day.scheduled ? UniColor.ink : UniColor.tertiary)
             .lineLimit(1).minimumScaleFactor(0.88)
             .frame(minWidth:28,minHeight:28)
             .background(day.today ? UniColor.actionFill : Color.clear,in:Capsule())

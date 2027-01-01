@@ -12,7 +12,8 @@ struct ChatEntryNote: View {
         HStack {
             Text(note).font(.caption).foregroundStyle(.secondary)
             Spacer(minLength:4)
-            Button("关闭",systemImage:"xmark",action:close).labelStyle(.iconOnly).frame(width:44,height:44)
+            UniBarButton(.close, action: close)
+                .buttonStyle(TactileButton()).foregroundStyle(UniColor.inkSoft)
         }.padding(.horizontal,16)
     }
 }
@@ -116,7 +117,7 @@ struct ChatEntry<Actions: View>: View {
                             Image(systemName:"arrow.up").font(.headline.weight(.semibold))
                         } else { Text("发送").font(.subheadline.weight(.semibold)).fixedSize() }
                     }
-                    .foregroundStyle(ready ? Color.white : UniColor.tertiary)
+                    .foregroundStyle(ready ? UniColor.actionInk : UniColor.tertiary)
                     .padding(.horizontal,12).frame(minWidth:38,minHeight:38)
                     .background(ready ? UniColor.actionFill : UniColor.paper,in:RoundedRectangle(cornerRadius:17,style:.continuous))
                     .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
@@ -144,8 +145,8 @@ struct ChatEntry<Actions: View>: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength:0)
-            Button("移除附件",systemImage:"xmark.circle.fill") { attach(nil) }
-                .labelStyle(.iconOnly).frame(width:44,height:44).foregroundStyle(.secondary)
+            UniBarButton(.clear, title: "移除附件") { attach(nil) }
+                .buttonStyle(TactileButton()).foregroundStyle(UniColor.secondary)
         }
         .padding(.leading,18).padding(.trailing,8).padding(.bottom,5)
         .task(id:item) {
@@ -237,12 +238,14 @@ struct DirectEntry: View {
                         .buttonStyle(.plain).disabled(source.route == nil)
                         .accessibilityLabel("随消息发送，" + source.label + "，" + source.title)
                         .accessibilityValue(source.priceCents.map { "标价 " + CampusMoney.price($0) } ?? "")
+                        .accessibilityIdentifier("direct.draft.\(source.type.lowercased()).\(source.id)")
                     } else {
                         SourceButton(source: source, route: $route)
+                            .accessibilityIdentifier("direct.draft.\(source.type.lowercased()).\(source.id)")
                         Spacer(minLength: 0)
                     }
-                    Button("移除来源", systemImage: "xmark.circle.fill") { store.draftSource = nil }
-                        .labelStyle(.iconOnly).foregroundStyle(.secondary).frame(minWidth: 44, minHeight: 44)
+                    UniBarButton(.clear, title: "移除来源") { store.draftSource = nil }
+                        .buttonStyle(TactileButton()).foregroundStyle(UniColor.secondary)
                         .disabled(store.isSending)
                 }.padding(.leading, 16).padding(.trailing, 6)
             }
@@ -252,7 +255,7 @@ struct DirectEntry: View {
                         open(target)
                     }
                     Button { store.quote(nil) } label: {
-                        Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary).frame(width:44,height:44)
+                        UniBarGlyph(.clear).foregroundStyle(UniColor.secondary).frame(width:44,height:44).contentShape(Rectangle())
                     }.accessibilityLabel("取消引用").disabled(store.isSending)
                 }
                 .padding(.leading,14).padding(.trailing,6)

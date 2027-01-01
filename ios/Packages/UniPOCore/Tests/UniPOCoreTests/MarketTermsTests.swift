@@ -147,12 +147,20 @@ final class MarketTermsTests: XCTestCase {
     }
 
     func testEditAndStatusEffectsAreDistinct() {
-        XCTAssertTrue(item("LISTED").editNotice(price:46000).contains("未确认的预约"))
+        XCTAssertTrue(item("LISTED").editNotice(price:46000).contains("更新后的物品信息"))
         XCTAssertTrue(item("LISTED").editNotice(price:0).contains("免费送"))
         XCTAssertTrue(item("OFFLINE").editNotice(price:45000).contains("仍为下架"))
-        XCTAssertTrue(item("RESERVED").saleNotice("SOLD").contains("待买家确认"))
-        XCTAssertTrue(item("RESERVED").saleNotice("LISTED").contains("恢复在售"))
-        XCTAssertTrue(item("LISTED").saleNotice("OFFLINE").contains("取消"))
+        XCTAssertTrue(item("RESERVED").saleNotice("SOLD").contains("不能重新上架"))
+        XCTAssertTrue(item("RESERVED").saleNotice("LISTED").contains("重新上架"))
+        XCTAssertEqual(item("RESERVED").stateName, "暂不在售")
+        XCTAssertTrue(item("LISTED").saleNotice("OFFLINE").contains("重新上架"))
+        for state in ["LISTED", "OFFLINE", "SOLD", "RESERVED"] {
+            let value = item(state)
+            let prompts = ["LISTED", "OFFLINE", "SOLD", "DELETE"].map { value.saleNotice($0) } + [value.editNotice(price:0)]
+            for message in prompts {
+                XCTAssertFalse(["面交", "预约", "收货", "预留", "买家确认"].contains(where: { message.contains($0) }))
+            }
+        }
     }
 
     func testOnlyGenuineDiscountsAndAgreementsUseSaleLabels() {

@@ -48,7 +48,7 @@ struct StudyRecordSheet: View {
                 }
                 if let row, row.day == StudyClock.day(day) {
                     Section {
-                        UniCounter("投入 \(minutes) 分钟",value:$minutes,in:1...720)
+                        UniCounter("本次投入", unit: "分钟",value:$minutes,in:1...720)
                         ScrollView(.horizontal,showsIndicators:false) {
                             HStack {
                                 ForEach([15,30,45,60,90,120,180],id:\.self) { value in

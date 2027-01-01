@@ -88,7 +88,7 @@ struct CommunityReceiptView: View {
         } else if data.state == "PENDING" {
             Text("复核完成后会向你发送站内通知。").font(.subheadline).foregroundStyle(.secondary)
         } else if data.state == "RESTORED" && data.kind == "MARKET" {
-            Text("未售商品需由你重新上架，已售商品保持已售。取消的面交不会恢复。").font(.subheadline)
+            Text("未售商品需由你重新上架，已售商品保持已售。").font(.subheadline)
             UniNavigationLink("查看我的商品") { AnyView(MarketProduct(id: data.objectId)) }.buttonStyle(UniAction())
         }
     }

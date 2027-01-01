@@ -129,7 +129,7 @@ struct TaskDetailView: View {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text("\(index + 1)")
                                     .uniFont(12, weight: .bold)
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(UniColor.actionInk)
                                     .frame(minWidth: 22, minHeight: 22)
                                     .background(UniColor.selectedFill, in: Circle())
                                     .accessibilityHidden(true)
@@ -286,7 +286,7 @@ struct TaskDetailView: View {
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
                 .uniFont(16, weight: .semibold)
-                .foregroundStyle(completed ? UniColor.ink : .white)
+                .foregroundStyle(completed ? UniColor.ink : UniColor.actionInk)
                 .frame(maxWidth: .infinity, minHeight: 50)
                 .background(completed ? UniColor.mist : UniColor.selectedFill,
                             in: RoundedRectangle(cornerRadius: UniRadius.button, style: .continuous))

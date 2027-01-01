@@ -308,7 +308,7 @@ struct AchievementsView: View {
         }
         .padding(22)
         .background(
-            LinearGradient(colors: [UniColor.artInk, UniColor.artNavy, Color(hex: 0x472885)],
+            LinearGradient(colors: [UniColor.artInk, UniColor.artNavy, Color(hex: 0x434347)],
                            startPoint: .topLeading, endPoint: .bottomTrailing),
             in: RoundedRectangle(cornerRadius: UniRadius.panel, style: .continuous)
         )
@@ -342,7 +342,7 @@ struct AchievementsView: View {
                                     .frame(width: 30, height: 30)
                                 Image(systemName: nodeState(stage).icon)
                                     .uniFont(12, weight: .bold)
-                                    .foregroundStyle(nodeState(stage) == .locked ? UniColor.tertiary : nodeState(stage) == .past ? UniColor.secondary : .white)
+                                    .foregroundStyle(nodeState(stage) == .locked ? UniColor.tertiary : nodeState(stage) == .past ? UniColor.secondary : UniColor.actionInk)
                             }
                             if index < (achievement?.stages.count ?? 0) - 1 {
                                 Rectangle()

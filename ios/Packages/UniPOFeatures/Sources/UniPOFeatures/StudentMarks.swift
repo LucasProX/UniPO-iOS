@@ -134,7 +134,7 @@ private struct StudentLevel: View {
     private var ink: Color {
         switch value {
         case 60...: return Color(hex:scheme == .dark ? 0xFFCE92 : 0x995019)
-        case 30...: return Color(hex:scheme == .dark ? 0xC6B5FF : 0x6340C4)
+        case 30...: return Color(hex:scheme == .dark ? 0xFFB4AB : 0xA33831)
         case 10...: return Color(hex:scheme == .dark ? 0x8BE4F6 : 0x006C8A)
         default: return UniColor.link
         }

@@ -98,7 +98,7 @@ struct InboxSearchView: View {
                         .onSubmit { focus = false; refresh() }
                     if !text.isEmpty {
                         Button { text = ""; focus = true } label: {
-                            Image(systemName:"xmark.circle.fill").foregroundStyle(UniColor.secondary)
+                            UniBarGlyph(.clear).foregroundStyle(UniColor.secondary)
                                 .frame(width:44,height:44).contentShape(Rectangle())
                         }.buttonStyle(TactileButton()).accessibilityLabel("清除关键词")
                     }
@@ -118,7 +118,7 @@ struct InboxSearchView: View {
                     HStack {
                         Label("只看" + scope.name + "的私信",systemImage:scope.icon)
                         Spacer()
-                        Image(systemName:"xmark.circle.fill")
+                        UniBarGlyph(.clear)
                     }.font(.subheadline.weight(.medium)).foregroundStyle(UniColor.link)
                         .frame(minHeight:44).contentShape(Rectangle())
                 }.buttonStyle(TactileButton(scale:0.985)).accessibilityHint("清除来源筛选")

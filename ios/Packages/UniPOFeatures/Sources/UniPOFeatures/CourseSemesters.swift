@@ -127,7 +127,7 @@ private struct TermSettings: View {
                 Section {
                     TextField("学期名称",text:$value.name,axis:.vertical).lineLimit(1...3)
                     UniDateField("开学第一周",selection:first,displayedComponents:.date)
-                    UniCounter("学期长度  \(value.length) 周",value:$value.length,in:1...32)
+                    UniCounter("学期长度", unit: "周",value:$value.length,in:1...32)
                 } footer: {
                     Text("以所选日期所在周的星期一为起点。更新后按原有周次整体移动课程日期。")
                 }

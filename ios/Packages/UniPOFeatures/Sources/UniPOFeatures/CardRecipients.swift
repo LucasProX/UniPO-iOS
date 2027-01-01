@@ -218,12 +218,12 @@ struct CampusMessageCard: View {
     // Shared messages carry a label and title, not a live image or a price.
     private var artwork: (symbol: String, tone: UniInsetAccent) {
         switch card.target {
-        case .post: return ("text.bubble.fill", .iris)
+        case .post: return ("text.bubble.fill", .graphite)
         case .market: return ("bag.fill", .peach)
         case .group: return ("person.2.fill", .aqua)
-        case .channel: return ("circle.grid.2x2.fill", .iris)
-        case .discussion: return ("bubble.left.and.bubble.right.fill", .iris)
-        case .guide: return ("book.closed.fill", .iris)
+        case .channel: return ("circle.grid.2x2.fill", .graphite)
+        case .discussion: return ("bubble.left.and.bubble.right.fill", .graphite)
+        case .guide: return ("book.closed.fill", .graphite)
         case .practice: return ("target", .aqua)
         case .activity: return ("calendar", .peach)
         case .entry: return ("map.fill", .aqua)

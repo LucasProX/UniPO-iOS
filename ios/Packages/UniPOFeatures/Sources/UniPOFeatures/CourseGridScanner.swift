@@ -43,10 +43,10 @@ struct CourseGridScanner: View {
                     edge("上边",value:$box.top)
                     edge("下边",value:$box.bottom)
                 }
-                UniCounter("星期列数   \(box.columns)",value:$box.columns,in:1...7)
-                UniCounter("课程行数   \(box.rows)",value:$box.rows,in:1...16)
-                UniCounter("每格 \(box.periods) 节课",value:$box.periods,in:1...4)
-                UniCounter("从第 \(box.first) 节开始",value:$box.first,in:1...term.hours.count)
+                UniCounter("星期列数", unit: "列",value:$box.columns,in:1...7)
+                UniCounter("课程行数", unit: "行",value:$box.rows,in:1...16)
+                UniCounter("每格课时", unit: "节",value:$box.periods,in:1...4)
+                UniCounter("起始节次", unit: "节",value:$box.first,in:1...term.hours.count)
                 if let warning { Text(warning).foregroundStyle(UniColor.danger).font(.subheadline) }
                 Text("识别只在设备内进行。合班、单双周、跨行或不规则排版可能需要拆开校对。")
                     .font(.footnote).foregroundStyle(.secondary)

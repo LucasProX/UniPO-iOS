@@ -174,7 +174,7 @@ struct StudyMilestones<Heading: View, Row: View>: View {
                         path.addLine(to: CGPoint(x: x, y: current.midY))
                     }
                     .trim(from: 0, to: stroke)
-                    .stroke(UniInsetAccent.iris.illustration, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .stroke(UniInsetAccent.graphite.illustration, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 }
             }
             .allowsHitTesting(false).accessibilityHidden(true)
@@ -233,7 +233,7 @@ struct StudyMilestoneLabel: View {
                 }
             }
             .padding(15)
-            .uniInsetCard(.iris, radius: 19, highlighted: reading)
+            .uniInsetCard(.graphite, radius: 19, highlighted: reading)
         }
         .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
         .contentShape(Rectangle())
@@ -245,9 +245,9 @@ struct StudyMilestoneLabel: View {
         ZStack {
             Circle().fill(UniColor.surface)
             Circle().fill(done ? UniColor.actionFill : UniColor.link.opacity(reading ? 0.13 : 0.045))
-            Circle().strokeBorder(UniInsetAccent.iris.bright.opacity(reading ? 0.85 : 0), lineWidth: 1.5)
+            Circle().strokeBorder(UniInsetAccent.graphite.bright.opacity(reading ? 0.85 : 0), lineWidth: 1.5)
             if done {
-                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.white)
+                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(UniColor.actionInk)
             } else {
                 Text("\(step.term + 1)").font(.system(size: 14, weight: .bold, design: .rounded))
                     .foregroundStyle(reading ? UniColor.link : UniColor.secondary)

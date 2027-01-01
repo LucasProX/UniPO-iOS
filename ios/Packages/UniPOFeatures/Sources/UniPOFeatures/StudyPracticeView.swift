@@ -184,7 +184,8 @@ struct StudyPracticeView: View {
                 if state != .skipped { UniMenuOption("暂时跳过") { pending = .skipped } }
             }
             if state != .none { UniMenuOption("清除练习安排和成果",role:.destructive) { pending = StudyState.none } }
-        } label: { Image(systemName:"ellipsis.circle").accessibilityLabel("练习选项") }
+        } label: { UniBarGlyph(.more, size: 20) }
+        .accessibilityLabel("练习选项")
         .disabled(book.saving)
     }
 

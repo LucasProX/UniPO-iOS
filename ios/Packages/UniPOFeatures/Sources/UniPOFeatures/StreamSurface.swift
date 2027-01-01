@@ -96,7 +96,7 @@ struct StreamInvitation: View {
             Text(message).font(.subheadline).foregroundStyle(UniColor.secondary)
             Button(action:action) {
                 Text(actionTitle).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white).padding(.horizontal,21).padding(.vertical,8)
+                    .foregroundStyle(UniColor.actionInk).padding(.horizontal,21).padding(.vertical,8)
                     .frame(minHeight:46).background(UniColor.actionFill,in:RoundedRectangle(cornerRadius:15,style:.continuous))
             }
             .buttonStyle(TactileButton(scale:0.97)).padding(.top,5)
@@ -157,7 +157,7 @@ struct AuthorSignature: View {
         if !labels.isEmpty {
             Text(labels.map { "#" + $0 }.joined(separator: "   "))
                 .uniFont(13, weight: .medium)
-                .foregroundStyle(scheme == .dark ? Color(hex:0xDAC9FF) : Color(hex:0x6241BC))
+                .foregroundStyle(scheme == .dark ? Color(hex:0xFAFAFB) : Color(hex:0x242426))
                 .lineLimit(compact ? 2 : nil)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

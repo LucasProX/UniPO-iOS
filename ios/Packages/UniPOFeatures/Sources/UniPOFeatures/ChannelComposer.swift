@@ -284,8 +284,8 @@ struct ChannelComposer: View {
                 }
                 if draft.replyTo != nil {
                     Spacer()
-                    Button("取消回复", systemImage: "xmark.circle.fill") { draft.replyTo = nil; recipient = nil }
-                        .labelStyle(.iconOnly).foregroundStyle(.secondary).frame(width: 44, height: 44)
+                    UniBarButton(.clear, title: "取消回复") { draft.replyTo = nil; recipient = nil }
+                        .buttonStyle(TactileButton()).foregroundStyle(UniColor.secondary)
                 }
             }
         } else {
@@ -355,8 +355,8 @@ struct ChannelComposer: View {
                 }
             }.buttonStyle(.plain)
             if draft.file != nil {
-                Button("移除文件", systemImage: "xmark.circle.fill") { draft.file = nil; file = nil }
-                    .labelStyle(.iconOnly).foregroundStyle(.secondary).frame(width:44,height:44)
+                UniBarButton(.clear, title: "移除文件") { draft.file = nil; file = nil }
+                    .buttonStyle(TactileButton()).foregroundStyle(UniColor.secondary)
             }
         }.padding(.horizontal,13).padding(.vertical,8)
         .background(UniColor.paper,in:RoundedRectangle(cornerRadius:13,style:.continuous))

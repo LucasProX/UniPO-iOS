@@ -196,6 +196,7 @@ private struct UniOptionLine: View {
 /// Fast adjustments, including press-and-hold and VoiceOver swipe adjustment.
 public struct UniCounter: View {
     private let title: String
+    private let unit: String
     @Binding private var value: Int
     private let limits: ClosedRange<Int>
     private let step: Int
@@ -203,8 +204,9 @@ public struct UniCounter: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var size
 
-    public init(_ title: String, value: Binding<Int>, in limits: ClosedRange<Int>, step: Int = 1) {
+    public init(_ title: String, unit: String = "", value: Binding<Int>, in limits: ClosedRange<Int>, step: Int = 1) {
         self.title = title
+        self.unit = unit
         self._value = value
         self.limits = limits
         self.step = max(1, step)
@@ -214,18 +216,24 @@ public struct UniCounter: View {
         let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) :
             AnyLayout(HStackLayout(spacing: 10))
         layout {
-            Text(title).uniFont(15).monospacedDigit().foregroundStyle(UniColor.ink)
+            Text(title).uniFont(15).foregroundStyle(UniColor.ink)
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                .contentTransition(reduced ? .identity : .numericText(value: Double(value)))
-                .animation(reduced ? nil : UniMotion.feedback, value: value)
             HStack(spacing: 0) {
                 if expanded {
                     adjuster(-1)
                         .transition(reduced ? .identity : .scale(scale: 0.65, anchor: .trailing).combined(with: .opacity))
-                    Text("\(value)").uniFont(15, weight: .semibold).monospacedDigit()
-                        .foregroundStyle(UniColor.ink).frame(minWidth: 28)
-                        .contentTransition(reduced ? .identity : .numericText(value: Double(value)))
-                        .transition(reduced ? .identity : .opacity)
+                }
+                if value != 0 || expanded || limits.upperBound == 0 {
+                    HStack(spacing: 3) {
+                        Text("\(value)").uniFont(15, weight: .semibold).monospacedDigit()
+                            .foregroundStyle(UniColor.ink)
+                            .contentTransition(reduced ? .identity : .numericText(value: Double(value)))
+                        if !unit.isEmpty {
+                            Text(unit).uniFont(12, weight: .medium).foregroundStyle(UniColor.secondary)
+                        }
+                    }
+                    .frame(minWidth: 28).padding(.leading, expanded ? 0 : 14)
+                    .transition(reduced ? .identity : .opacity)
                 }
                 adjuster(1)
             }
@@ -237,6 +245,7 @@ public struct UniCounter: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
+        .accessibilityValue(Text("\(value) " + unit))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: change(1)
@@ -246,7 +255,7 @@ public struct UniCounter: View {
         }
     }
 
-    private var expanded: Bool { value != 0 || limits.lowerBound < 0 }
+    private var expanded: Bool { value > limits.lowerBound || limits.lowerBound < 0 }
 
     private func change(_ direction: Int) {
         guard enabled else { return }
@@ -265,7 +274,7 @@ public struct UniCounter: View {
                 if direction > 0 { Capsule().frame(width: 1.8, height: 14) }
             }
             .frame(width: 44, height: 44).contentShape(Rectangle())
-            .foregroundStyle(direction > 0 && !expanded ? Color.white : UniColor.link)
+            .foregroundStyle(direction > 0 && !expanded ? UniColor.actionInk : UniColor.link)
         }
         .buttonStyle(TactileButton(scale: 0.94)).buttonRepeatBehavior(.enabled)
         .disabled(direction > 0 ? value >= limits.upperBound : value <= limits.lowerBound)

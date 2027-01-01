@@ -202,7 +202,7 @@ private struct DeskRow: View {
             let title = held ? "审阅" : claiming == letter.id ? "领取中" : "领取"
             Button(action:open) {
                 Text(title).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(held ? Color.white : UniColor.link)
+                    .foregroundStyle(held ? UniColor.actionInk : UniColor.link)
                     .padding(.vertical,8).padding(.horizontal,14).frame(minWidth:71)
                     .background(held ? UniColor.actionFill : UniColor.link.opacity(0.08),
                                 in:RoundedRectangle(cornerRadius:11,style:.continuous))
@@ -600,11 +600,11 @@ private struct LetterReader: View {
                 }
                 Button { confirm(.approve) } label: {
                     HStack(spacing:8) {
-                        if busy { UniBusy().tint(.white) }
+                        if busy { UniBusy().tint(UniColor.actionInk) }
                         else { Label("通过并刊登",systemImage:"checkmark") }
                     }
                     .padding(.horizontal,12).padding(.vertical,10).frame(maxWidth:.infinity,minHeight:48)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(UniColor.actionInk)
                     .background(UniColor.actionFill,in:RoundedRectangle(cornerRadius:13,style:.continuous))
                 }
                 .buttonStyle(TactileButton(scale:0.975))

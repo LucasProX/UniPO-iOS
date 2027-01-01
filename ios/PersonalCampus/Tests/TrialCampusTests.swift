@@ -224,10 +224,10 @@ final class TrialCampusTests: XCTestCase {
         XCTAssertEqual(chat.peer.nickname,"换了个名字")
         XCTAssertEqual(chat.peer.avatarUrl,"sample:lake")
         let notifications: AppNotificationPage = try campus.perform(.init("notifications"),token:viewer.token)
-        XCTAssertEqual(notifications.items.first(where:{$0.id == 894})?.title,"换了个名字想和你面交")
+        XCTAssertEqual(notifications.items.first(where:{$0.id == 894})?.title,"换了个名字 咨询了你的闲置")
         let _: [String:Bool] = try campus.perform(.init("users/QY102/block","POST"),token:viewer.token)
         let restricted: AppNotificationPage = try campus.perform(.init("notifications"),token:viewer.token)
-        XCTAssertEqual(restricted.items.first(where:{$0.id == 894})?.title,"有人想和你面交")
+        XCTAssertEqual(restricted.items.first(where:{$0.id == 894})?.title,"有人咨询了你的闲置")
     }
 
     func testSavedPostsAndSwitchingBackRejectStaleRequests() throws {

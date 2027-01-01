@@ -39,9 +39,9 @@ public struct UniAvatar: View {
 
     // White initials stay readable at both ends of the gradient in either appearance.
     private static let monograms: [(UInt32, UInt32)] = [
-        (0x8056DE, 0x5C34C4), (0xB54B87, 0x9F3268),
-        (0x7853CB, 0x6D4094), (0x007B97, 0x006279),
-        (0xB65435, 0xA93928), (0x7E4D9D, 0x663E8A)
+        (0x58585C, 0x313133), (0xB54B87, 0x9F3268),
+        (0x137E85, 0x096267), (0x007B97, 0x006279),
+        (0xB65435, 0xA93928), (0x986023, 0x785025)
     ]
 
     private var fallback: some View {
@@ -103,7 +103,7 @@ public struct UniPrimaryButtonStyle: ButtonStyle {
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .uniFont(16, weight: .semibold)
-            .foregroundStyle(.white)
+            .foregroundStyle(UniColor.actionInk)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 15)
             .background(UniColor.selectedFill, in: RoundedRectangle(cornerRadius: UniRadius.button, style: .continuous))

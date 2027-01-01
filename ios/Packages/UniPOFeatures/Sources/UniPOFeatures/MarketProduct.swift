@@ -3,7 +3,7 @@ import UniPOCore
 import UniPOUI
 
 struct MarketProduct: View {
-    private enum MenuPage: Hashable { case appointments, inquiries, reminder(Int64) }
+    private enum MenuPage: Hashable { case inquiries, reminder(Int64) }
     let id: Int64
     private let lostAccess: (() -> Void)?
     @Environment(AuthStore.self) private var auth
@@ -21,11 +21,10 @@ struct MarketProduct: View {
     @State private var editing = false
     @State private var report = false
     @State private var menuPage: MenuPage?
-    @State private var meeting: MarketItem?
     @State private var interaction: ConversationView?
     private struct Decision {
         let item: MarketItem
-        let status: String
+        let action: ListingChange
     }
     @State private var decision: Decision?
     @State private var problem: String?
@@ -36,9 +35,6 @@ struct MarketProduct: View {
     private var inlineActions: Bool {
         typeSize >= .accessibility3 || (heightClass == .compact && typeSize >= .xxLarge)
     }
-    @State private var agreement: MarketMeeting?
-    @State private var meetingLookupFinished = false
-    @State private var meetingLookupFailed = false
     @State private var reload = 0
     @State private var readFor: String?
     @State private var checkAfterUnsave: String?
@@ -62,7 +58,7 @@ struct MarketProduct: View {
                         photos(item)
                         description(item)
                         seller(item)
-                        fulfillment(item)
+                        inquirySection(item)
                         if inlineActions {
                             bottomBar(item).disabled(readFor != identity)
                         }
@@ -77,13 +73,6 @@ struct MarketProduct: View {
                 .fullScreenCover(isPresented: $editing) {
                     NavigationStack { MarketEditor(item: item, ownSheet: true) { update($0) } }
                 }
-                .fullScreenCover(item: $meeting) { reviewed in
-                    AppointmentEditor(item:reviewed) { result in
-                        if result.belongs(to:auth.profile?.id,item:id), reviewed.version == self.item?.version {
-                            agreement = result
-                        }
-                    }
-                }
                 .fullScreenCover(item: $interaction, onDismiss:returnedFromChat) { dialog in
                     MessagesView(initialConversation: dialog).environment(auth)
                 }
@@ -91,16 +80,17 @@ struct MarketProduct: View {
                 .toolbar {
                     UniTopGroup(placement: .topBarTrailing) {
                         if readFor == identity && item.active {
-                            CardTrigger(link: .market(id), title: item.title, detail: CampusMoney.price(item.priceCents) + "  ·  " + item.handover,
+                            CardTrigger(link: .market(id), title: item.title, detail: CampusMoney.price(item.priceCents) + "  ·  " + item.location,
                                         market:MarketPoster(item))
                         }
-                        if readFor == identity && (!item.mine || mayDelete(item)) { actions(item) }
+                        if readFor == identity && (!item.mine || ListingChange.delete.allowed(for:item, viewer:auth.profile?.id)) { actions(item) }
                     }
                 }
                 .onChange(of: item.version) { _, _ in decision = nil }
-                .uniConfirmationDialog(dialogTitle(item), isPresented: Binding(get: { decision != nil }, set: { if !$0 { decision = nil } }),
-                                    titleVisibility: .visible, presenting: decision) { choice in
-                    Button(dialogButton(choice.status), role: .destructive) { change(choice.item, choice.status) }
+                .uniConfirmationDialog(decision.map { $0.action.prompt(for: $0.item) } ?? "",
+                                       isPresented: Binding(get: { decision != nil }, set: { if !$0 { decision = nil } }),
+                                       titleVisibility: .visible, presenting: decision) { choice in
+                    Button(choice.action.label, role: .destructive) { change(choice.item, choice.action) }
                     Button("取消", role: .cancel) { decision = nil }
                 }
             } else if let error { UniErrorState(error) { Task { await load() } } }
@@ -131,7 +121,7 @@ struct MarketProduct: View {
             if busy { clearProduct() }
         }
         .onCampusBlock(auth) { change in
-            guard change.blocked, change.uid == item?.seller.uid || change.uid == agreement?.peer.uid else { return }
+            guard change.blocked, change.uid == item?.seller.uid else { return }
             clearProduct()
             reload += 1
         }
@@ -153,17 +143,13 @@ struct MarketProduct: View {
         readFor = nil
         menuPage = nil
         item = nil
-        agreement = nil
         decision = nil
         operation = nil
         error = nil
         problem = nil
-        meetingLookupFailed = false
-        meetingLookupFinished = false
         editing = false
         report = false
         gallery = false
-        meeting = nil
         interaction = nil
     }
 
@@ -171,17 +157,6 @@ struct MarketProduct: View {
         guard phase == .active, auth.isAuthenticated else { return }
         clearProduct()
         reload += 1
-    }
-
-    private func dialogTitle(_ item: MarketItem) -> String {
-        guard let decision else { return "" }
-        let terms = decision.status == "SOLD" && item.status == "RESERVED" ? agreement.map { $0.meetingSummary + "\n" } ?? "" : ""
-        return terms + decision.item.saleNotice(decision.status)
-    }
-
-    private func dialogButton(_ decision: String) -> String {
-        if decision == "LISTED" { return "取消预留" }
-        return decision == "SOLD" ? "标记已售" : (decision == "DELETE" ? "删除物品" : "下架")
     }
 
     @ViewBuilder
@@ -282,7 +257,7 @@ struct MarketProduct: View {
                     }
                     .disabled(readFor != identity || busy)
                 } else {
-                    Label(item.stateName, systemImage: item.active ? "tag" : "archivebox")
+                    Label(item.stateName, systemImage: item.status == "LISTED" ? "tag" : "archivebox")
                         .font(.subheadline.weight(.medium)).foregroundStyle(UniColor.secondary)
                 }
             }
@@ -299,27 +274,10 @@ struct MarketProduct: View {
             }
             .font(.footnote).foregroundStyle(UniColor.secondary)
             Label {
-                Text(item.handover + "  ·  " + item.location)
+                Text(item.location)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: { Image(systemName: "mappin.and.ellipse").foregroundStyle(UniColor.link) }
             .font(.subheadline.weight(.medium)).foregroundStyle(UniColor.inkSoft)
-            if let agreement, item.matchesMeeting(agreement) || item.completedDeal(agreement,viewer:auth.profile?.id) {
-                UniNavigationLink { MeetingList(itemID:item.id) } label: {
-                    HStack(spacing:10) {
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(agreement.stateName).font(.subheadline.bold()).foregroundStyle(ExchangeColor.green)
-                            Text(agreement.meetingSummary).font(.footnote).fixedSize(horizontal:false,vertical:true)
-                            if item.mine && agreement.status == "COMPLETED" && agreement.receivedAt == nil {
-                                Text("买家确认收货后可以删除物品").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer(minLength:0)
-                        Image(systemName:"chevron.forward").font(.caption).foregroundStyle(ExchangeColor.green)
-                    }.multilineTextAlignment(.leading).padding(13)
-                        .background(ExchangeColor.green.opacity(0.09),in:RoundedRectangle(cornerRadius:13,style:.continuous))
-                }.buttonStyle(TactileButton(scale: 0.989))
-                    .accessibilityIdentifier("market.product.agreement.\(item.id)")
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 18).padding(.vertical, 16)
@@ -361,18 +319,15 @@ struct MarketProduct: View {
         }.padding(.horizontal, 18)
     }
 
-    private func fulfillment(_ item: MarketItem) -> some View {
+    private func inquirySection(_ item: MarketItem) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if item.mine {
-                UniNavigationLink { MeetingList(itemID: item.id) } label: {
-                    service(item.status == "SOLD" ? "查看面交记录" : "处理面交预约", icon: "calendar.badge.clock")
-                }.accessibilityIdentifier("market.product.meetings.\(item.id)")
                 UniNavigationLink { SourceInbox(type: "MARKET", id: item.id) } label: {
                     service("这件物品的咨询", icon: "bubble.left.and.bubble.right")
                 }.accessibilityIdentifier("market.product.inquiries.\(item.id)")
                 Divider()
             }
-            Label("选校园公共场所见面，当面验货。请勿提前转账或支付定金。", systemImage: "checkmark.shield")
+            Label("请在私信中沟通，保护个人信息。请勿提前转账或支付定金。", systemImage: "checkmark.shield")
                 .font(.footnote).foregroundStyle(UniColor.secondary).lineSpacing(3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 10)
@@ -399,7 +354,6 @@ struct MarketProduct: View {
     @ViewBuilder private func menuDestination(_ page: MenuPage) -> some View {
         if readFor == identity, let item, item.id == id, !item.mine {
             switch page {
-            case .appointments: MeetingList(itemID: item.id)
             case .inquiries: SourceInbox(type:"MARKET",id:item.id)
             case .reminder(let watchID): WatchResults(id:watchID)
             }
@@ -414,15 +368,14 @@ struct MarketProduct: View {
                 }
             }
             if item.mine {
-                if mayDelete(item) {
+                if ListingChange.delete.allowed(for:item, viewer:auth.profile?.id) {
                     UniMenuOption("删除物品", systemImage: "trash", role: .destructive) {
-                        if canUseMenu(item) && mayDelete(item) { decision = Decision(item:item,status:"DELETE") }
+                        if canUseMenu(item) && ListingChange.delete.allowed(for:item, viewer:auth.profile?.id) {
+                            decision = Decision(item:item, action:.delete)
+                        }
                     }
                 }
             } else {
-                UniMenuOption("我的面交记录", systemImage:"calendar.badge.clock") {
-                    if canUseMenu(item) { menuPage = .appointments }
-                }
                 UniMenuOption("相关咨询", systemImage:"bubble.left.and.bubble.right") {
                     if canUseMenu(item) { menuPage = .inquiries }
                 }
@@ -433,79 +386,50 @@ struct MarketProduct: View {
         } label: { UniBarGlyph(.more) }.disabled(busy).accessibilityLabel("物品选项")
     }
 
-    private func mayDelete(_ item: MarketItem) -> Bool {
-        item.canDelete(viewer:auth.profile?.id, checked:meetingLookupFinished, deal:agreement)
-    }
-
-    private func contact(_ item: MarketItem, deal: MarketMeeting?) {
+    private func contact(_ item: MarketItem) {
         let visitor = identity, lifetime = presentation
         work {
-            guard item.id == id, self.item?.id == id, self.item?.version == item.version,
-                  self.item?.status == item.status, deal == nil || deal == agreement,
-                  let inquiry = MarketInquiry(item:item,viewer:auth.profile?.id,meeting:deal) else {
-                throw ToolIssue("物品或面交记录已变化，请重新获取商品后再联系。")
+            guard item.id == id, self.item == item, item.status == "LISTED", !item.mine,
+                  let inquiry = MarketInquiry(item:item, viewer:auth.profile?.id) else {
+                throw ToolIssue("物品信息已变化，请刷新后再联系。")
             }
             let thread = try await APIClient.shared.marketConversation(inquiry,expectedRevision:auth.authenticationRevision)
             guard identity == visitor, presentation == lifetime, phase == .active,
-                  readFor == visitor, self.item?.id == id, self.item?.version == item.version,
-                  self.item?.status == item.status, deal == nil || agreement == deal else { return }
+                  readFor == visitor, self.item?.version == item.version,
+                  self.item?.seller.id == item.seller.id, self.item?.status == "LISTED" else { return }
             interaction = thread
         }
     }
 
     private func bottomBar(_ item: MarketItem) -> some View {
-        // The edit action is also in the overflow menu. At large sizes, leave
-        // the available width to the transaction and its current state.
         let layout = typeSize >= .xxLarge
             ? AnyLayout(VStackLayout(spacing: 8))
             : AnyLayout(HStackLayout(spacing: 10))
         return layout {
-            if item.status == "SOLD", let agreement, item.completedDeal(agreement,viewer:auth.profile?.id) {
-                if !item.mine && CommunityMarks.shared.visible(item.saveMark,value:item.saveValue,revision:auth.authenticationRevision).on {
-                    SaveListing(item:item) { problem = $0 }
-                        .accessibilityIdentifier("market.product.save.\(item.id)")
-                }
-                meetingLink(agreement.canReceive ? "确认收货" : "面交记录")
-                barButton(item.mine ? "联系买家" : "联系卖家",true) { contact(item,deal:agreement) }
-            } else if item.status == "SOLD" && !meetingLookupFinished {
-                if meetingLookupFailed {
-                    meetingLink("面交记录")
-                    barButton("重新核对",false) { reload += 1 }
-                } else { UniBusy("核对成交记录").frame(maxWidth:.infinity,minHeight:45) }
-            } else if item.mine {
+            if item.mine {
                 if item.editable, typeSize < .xxLarge {
                     Button("编辑") { editing = true }.buttonStyle(TactileButton()).frame(minWidth: 44, minHeight: 44)
                 }
-                if item.status == "RESERVED" {
-                    barButton("取消预留",false) { decision = Decision(item:item,status:"LISTED") }
-                    barButton("标记售出",true) { decision = Decision(item:item,status:"SOLD") }
-                } else if item.active {
-                    barButton("下架", false) { decision = Decision(item:item,status:"OFFLINE") }
-                    barButton("标记售出", true) { decision = Decision(item:item,status:"SOLD") }
+                if item.active {
+                    barButton("下架", false) { decision = Decision(item:item,action:.takeDown) }
+                    barButton("标记售出", true) { decision = Decision(item:item,action:.sell) }
                 } else if item.status == "OFFLINE" {
-                    barButton("重新上架", true) { change(item, "LISTED") }
-                    barButton("标记售出", false) { decision = Decision(item:item,status:"SOLD") }
+                    barButton("重新上架", true) { change(item, .relist) }
+                    barButton("标记售出", false) { decision = Decision(item:item,action:.sell) }
                 } else {
                     Text(item.stateName).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
             } else {
                 let mark = CommunityMarks.shared.visible(item.saveMark, value:item.saveValue, revision:auth.authenticationRevision)
-                if item.active || mark.on {
+                if item.status == "LISTED" || mark.on {
                     SaveListing(item:item) { problem = $0 }
                         .accessibilityIdentifier("market.product.save.\(item.id)")
                 }
-                if let agreement, item.matchesMeeting(agreement) {
-                    meetingLink(agreement.needsReply ? "回复提议" : "面交安排")
-                } else if meetingLookupFailed {
-                    meetingLink("面交记录")
-                } else if item.status == "LISTED" {
-                    barButton("约面交", false) { meeting = item }.disabled(!meetingLookupFinished)
-                }
-                if item.status == "LISTED" || (item.status == "RESERVED" && agreement?.status == "ACCEPTED") {
-                    barButton(agreement != nil || item.status == "RESERVED" ? "联系卖家" : "感兴趣", true) {
-                        contact(item,deal:item.status == "RESERVED" ? agreement : nil)
-                    }
-                } else if agreement == nil && !meetingLookupFailed {
+                if item.status == "LISTED" {
+                    barButton("感兴趣", true) { contact(item) }
+                        .accessibilityIdentifier("market.product.contact.\(item.id)")
+                        .accessibilityHint("打开卖家私信并附上商品卡片，确认发送前可以移除")
+                } else {
                     UniNavigationLink { MarketBrowser(seller:item.seller) } label: {
                         barLabel("看看卖家在售物品", primary:false)
                     }.buttonStyle(TactileButton())
@@ -525,12 +449,6 @@ struct MarketProduct: View {
         .overlay(alignment: .top) { Rectangle().fill(UniColor.mist).frame(height: 0.5) }
     }
 
-    private func meetingLink(_ title: String) -> some View {
-        UniNavigationLink { MeetingList(itemID:id) } label: {
-            barLabel(title, primary:false)
-        }.buttonStyle(TactileButton())
-    }
-
     private func barButton(_ text: String, _ primary: Bool, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             barLabel(text, primary:primary)
@@ -543,7 +461,7 @@ struct MarketProduct: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 9).padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 46)
-            .foregroundStyle(primary ? Color.white : UniColor.ink)
+            .foregroundStyle(primary ? UniColor.actionInk : UniColor.ink)
             .background(primary ? UniColor.actionFill : UniColor.paper,
                         in: RoundedRectangle(cornerRadius: 13, style: .continuous))
             .contentShape(Rectangle())
@@ -567,30 +485,27 @@ struct MarketProduct: View {
         fetchID = UUID()
         index = 0
         item = result
-        agreement = nil
-        meetingLookupFinished = false
         NotificationCenter.default.post(name: .marketChanged, object: result.id)
     }
 
-    private func change(_ item: MarketItem, _ status: String) {
+    private func change(_ item: MarketItem, _ action: ListingChange) {
         decision = nil
         let visitor = identity, lifetime = presentation
-        guard item.id == id, item.mine, item.seller.id == auth.profile?.id,
+        guard item.id == id, action.allowed(for:item, viewer:auth.profile?.id),
               item.version == self.item?.version, item.status == self.item?.status else {
             problem = "商品已更新，请重新核对后再操作。"
             return
         }
         work {
             guard self.item?.version == item.version, self.item?.id == item.id else { return }
-            if status == "DELETE" {
-                guard mayDelete(item) else { return }
+            if action == .delete {
                 try await APIClient.shared.deleteMarketItem(item.id,version:item.version)
                 guard phase == .active, identity == visitor, presentation == lifetime, readFor == visitor,
                       self.item?.id == item.id, self.item?.version == item.version else { return }
                 NotificationCenter.default.post(name: .marketChanged, object: id)
                 dismiss()
             } else {
-                let next = try await APIClient.shared.changeSale(item, to:status)
+                let next = try await APIClient.shared.changeSale(item, to:action.rawValue)
                 guard phase == .active, identity == visitor, presentation == lifetime, readFor == visitor,
                       next.id == item.id, next.seller.id == item.seller.id, next.mine,
                       self.item?.version == item.version else { return }
@@ -608,9 +523,6 @@ struct MarketProduct: View {
         fetchID = request
         error = nil
         decision = nil
-        agreement = nil
-        meetingLookupFinished = false
-        meetingLookupFailed = false
         do {
             let result = try await APIClient.shared.marketItem(id)
             guard result.id == id, result.mine == (result.seller.id == viewer) else { throw URLError(.cannotParseResponse) }
@@ -620,20 +532,6 @@ struct MarketProduct: View {
                 CommunityMarks.shared.accept(result.saveMark,value:result.saveValue,revision:revision,read:read)
                 index = min(index,max(0,result.photos.count - 1))
                 item = result
-                guard result.meetingLookup != nil else { return }
-                do {
-                    let exchange = try await result.currentMeeting(viewer:viewer) { mode,cursor in
-                        guard request == fetchID, identity == visitor, phase == .active else { throw CancellationError() }
-                        return try await APIClient.shared.marketMeetings(mode, itemID:result.id, cursor:cursor)
-                    }
-                    guard request == fetchID, !Task.isCancelled, identity == visitor else { return }
-                    agreement = exchange
-                    meetingLookupFinished = true
-                } catch {
-                    guard request == fetchID, !Task.isCancelled, identity == visitor else { return }
-                    meetingLookupFailed = true
-                    agreement = nil
-                }
             }
         } catch let issue {
             if fetchID == request, !Task.isCancelled, visitor == identity {

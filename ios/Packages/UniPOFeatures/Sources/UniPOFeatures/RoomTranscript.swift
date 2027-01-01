@@ -165,7 +165,7 @@ struct RoomTranscript: View {
                                     .font(.subheadline.weight(.medium)).padding(.leading,12).frame(minHeight:44)
                             }
                             Button { ignored = marker } label: {
-                                Image(systemName:"xmark").font(.footnote).frame(width:44,height:44)
+                                UniBarGlyph(.close, size: 17).frame(width:44,height:44).contentShape(Rectangle())
                             }.accessibilityLabel("忽略定位")
                         }.softActionSurface(radius:17).padding(12)
                     }

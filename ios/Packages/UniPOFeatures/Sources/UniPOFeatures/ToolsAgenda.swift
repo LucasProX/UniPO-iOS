@@ -235,7 +235,7 @@ private struct ToolRecordEditor: View {
                     }
                     UniDateField(item.kind == .jobs ? "下次跟进" : item.kind == .schedule ? "第一次课" : "时间", selection: $item.date)
                     if item.kind != .schedule {
-                        UniCounter("持续 \(item.minutes) 分钟",value:$item.minutes,in:1...1440,step:5)
+                        UniCounter("持续时间", unit: "分钟",value:$item.minutes,in:1...1440,step:5)
                         if item.kind != .jobs || item.stage != "已结束" {
                             AgendaAlertPicker(lead:$item.lead,requesting:$requesting,date:item.date)
                             if let warning { Text(warning).font(.footnote).foregroundStyle(UniColor.danger) }
@@ -244,7 +244,7 @@ private struct ToolRecordEditor: View {
                     if item.kind == .schedule {
                         UniSelectionField("重复", selection: $item.every, [(1, "每周"), (2, "隔周")], inline: true)
                         UniDateField("最后上课日", selection: $item.until, in: Calendar.current.startOfDay(for: item.date)..., displayedComponents: .date)
-                        UniCounter("每次 \(item.minutes) 分钟", value: $item.minutes, in: 5...480, step: 5)
+                        UniCounter("每次时长", unit: "分钟", value: $item.minutes, in: 5...480, step: 5)
                         Text("第一次课决定星期和单双周。").uniFont(13)
                         if crossesDay { Text("跨天课程请分开录入。").foregroundStyle(UniColor.danger) }
                         if let conflict {

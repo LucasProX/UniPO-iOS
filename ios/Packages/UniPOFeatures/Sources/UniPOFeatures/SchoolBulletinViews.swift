@@ -668,39 +668,94 @@ private struct BulletinHeading: View {
     }
 
     private var statusPanel: some View {
-        VStack(alignment:.leading,spacing:9) {
-            if item.status(at:now) == "ACTIVE", let due = BulletinDraft.parse(item.deadline) {
-                let urgent = !item.checkedEdition && due.timeIntervalSince(now) <= 3600
-                Label(item.checkedEdition ? "本版已办" : urgent ? "即将截止" : item.timeLabel(at:now),
-                      systemImage:item.checkedEdition ? "checkmark.circle.fill" : "clock")
-                    .font(.headline).foregroundStyle(urgent ? UniColor.danger : UniColor.link)
-                Text(BulletinDraft.campusStamp(due) + " 截止  ·  北京时间")
-                    .font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(UniColor.ink)
-                    .fixedSize(horizontal:false,vertical:true)
+        let state = item.status(at:now)
+        let due = state == "ACTIVE" ? BulletinDraft.parse(item.deadline) : nil
+        let urgent = !item.checkedEdition && (due.map { $0.timeIntervalSince(now) <= 3600 } ?? false)
+        let tone: UniInsetAccent = due == nil ? (state == "INFO" ? .graphite : .neutral)
+            : item.checkedEdition ? .aqua : urgent ? .rose : .peach
+        let audience = type < .xxLarge ? AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:10))
+                                      : AnyLayout(VStackLayout(alignment:.leading,spacing:4))
+        return VStack(alignment:.leading,spacing:12) {
+            if let due {
+                HStack(spacing:12) {
+                    if type < .xxLarge {
+                        if item.checkedEdition {
+                            UniInsetIcon("checkmark",accent:tone,size:42)
+                        } else {
+                            BulletinClock(deadline:due,tone:tone)
+                        }
+                    }
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(item.checkedEdition ? "本版已办" : urgent ? "即将截止" : item.timeLabel(at:now))
+                            .font(.headline.bold()).foregroundStyle(tone.ink)
+                        Text(BulletinDraft.campusStamp(due) + " 截止  ·  北京时间")
+                            .font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(UniColor.ink)
+                            .fixedSize(horizontal:false,vertical:true)
+                    }
+                }
                 if hasClass && !item.checkedEdition {
                     Label("截止时你有课，建议提前办理",systemImage:"calendar.badge.clock")
                         .font(.footnote.weight(.medium)).foregroundStyle(UniColor.inkSoft)
+                        .fixedSize(horizontal:false,vertical:true)
                 }
             } else {
-                Text(item.statusLabel(at:now)).font(.headline).foregroundStyle(UniColor.ink)
-                Group {
-                    switch item.status(at:now) {
-                    case "WITHDRAWN": Text("发布者已撤回原文，请勿按原安排办理。")
-                    case "INFO": Text("只需了解。关注后，内容有更新时会通知你。")
-                    case "EXPIRED": Text("本期安排已结束，请查看最新原文。")
-                    default: Text("正在核实内容。请先向发布单位确认。")
-                    }
-                }.font(.subheadline).foregroundStyle(UniColor.inkSoft)
+                VStack(alignment:.leading,spacing:5) {
+                    Text(item.statusLabel(at:now)).font(.headline).foregroundStyle(UniColor.ink)
+                    Group {
+                        switch state {
+                        case "WITHDRAWN": Text("发布者已撤回原文，请勿按原安排办理。")
+                        case "INFO": Text("只需了解。关注后，内容有更新时会通知你。")
+                        case "EXPIRED": Text("本期安排已结束，请查看最新原文。")
+                        default: Text("正在核实内容。请先向发布单位确认。")
+                        }
+                    }.font(.subheadline).foregroundStyle(UniColor.inkSoft)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
             }
             if !item.audience.isEmpty {
-                Divider()
-                Label(item.audience,systemImage:"person.2")
-                    .font(.subheadline).foregroundStyle(UniColor.inkSoft)
-                    .fixedSize(horizontal:false,vertical:true)
+                audience {
+                    Text("适用对象").font(.footnote.weight(.medium)).foregroundStyle(UniColor.secondary)
+                        .layoutPriority(1)
+                    Text(item.audience).font(.subheadline).foregroundStyle(UniColor.ink)
+                        .fixedSize(horizontal:false,vertical:true)
+                }
+                .accessibilityElement(children:.combine)
             }
         }
-        .frame(maxWidth:.infinity,alignment:.leading).padding(14)
-        .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+        .frame(maxWidth:.infinity,alignment:.leading).padding(15)
+        .uniInsetCard(tone,radius:21)
+    }
+}
+
+private struct BulletinClock: View {
+    let deadline: Date
+    let tone: UniInsetAccent
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        var clock = Calendar(identifier:.gregorian)
+        clock.timeZone = BulletinDraft.schoolZone
+        let minutes = Double(clock.component(.minute,from:deadline))
+        let hours = Double(clock.component(.hour,from:deadline) % 12)
+        let hand = contrast == .increased ? UniColor.artInk : Color.white
+        return ZStack {
+            Circle().fill(tone.illustration)
+                .shadow(color:tone.bright.opacity(0.24),radius:4,y:2)
+            Circle().strokeBorder(.white.opacity(0.55),lineWidth:1)
+            ForEach(0..<12,id:\.self) { tick in
+                Capsule().fill(hand.opacity(tick.isMultiple(of:3) ? 0.88 : 0.43))
+                    .frame(width:1.5,height:tick.isMultiple(of:3) ? 3.5 : 1.5)
+                    .offset(y:-16.5).rotationEffect(.degrees(Double(tick) * 30))
+            }
+            Capsule().fill(hand).frame(width:3,height:10).offset(y:-4)
+                .rotationEffect(.degrees(hours * 30 + minutes / 2))
+            Capsule().fill(hand).frame(width:2,height:14).offset(y:-6)
+                .rotationEffect(.degrees(minutes * 6))
+            Circle().fill(hand).frame(width:4,height:4)
+        }
+        .frame(width:42,height:42)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 }
 

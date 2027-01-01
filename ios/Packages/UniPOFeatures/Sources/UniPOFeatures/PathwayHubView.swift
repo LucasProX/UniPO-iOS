@@ -344,7 +344,7 @@ private struct PathwayHome: View {
             Image(systemName: "magnifyingglass")
             TextField("查四六级、实习、保研…", text: $query)
             if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("清空搜索")
+                Button { query = "" } label: { UniBarGlyph(.clear).frame(width: 32, height: 24).contentShape(Rectangle()) }.accessibilityLabel("清空搜索")
             }
         }.pathwaySurface()
         ScrollView(.horizontal, showsIndicators: false) {
@@ -353,7 +353,7 @@ private struct PathwayHome: View {
                     Button { category = item } label: {
                         Text(item).uniFont(14, weight: .semibold)
                             .padding(.horizontal, 14).frame(minHeight: 44)
-                            .foregroundStyle(category == item ? Color.white : UniColor.ink)
+                            .foregroundStyle(category == item ? UniColor.actionInk : UniColor.ink)
                             .background(category == item ? UniColor.selectedFill : UniColor.surface, in: Capsule())
                     }
                 }

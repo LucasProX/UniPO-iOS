@@ -92,26 +92,32 @@ private struct CommandSource: UIViewRepresentable {
         let locale = context.environment.locale
         let reduced = context.environment.accessibilityReduceMotion
         source.finish = finish
-        source.drawPanel = { [weak source] anchor in
-            AnyView(CommandSurface(kind: kind, anchor: anchor, panel: panel, reduced: reduced) { action in
-                source?.choose(action)
-            }
-            .environment(\.colorScheme, scheme)
-            .environment(\.dynamicTypeSize, size)
-            .environment(\.layoutDirection, direction)
-            .environment(\.locale, locale))
+        source.drawPanel = { [weak source] anchor, session in
+            var surface = CommandSurface(kind: kind, anchor: anchor, panel: panel, reduced: reduced,
+                                         finish: { action in source?.choose(action, for: session) })
+            #if DEBUG && UNIPO_PERSONAL && targetEnvironment(simulator)
+            surface.probe = { point in source?.probe(point, for: session) }
+            #endif
+            return AnyView(surface
+                .environment(\.colorScheme, scheme)
+                .environment(\.dynamicTypeSize, size)
+                .environment(\.layoutDirection, direction)
+                .environment(\.locale, locale))
         }
         source.scheduleUpdate()
     }
 
     static func dismantleUIView(_ source: Source, coordinator: ()) { source.dispose() }
 
-    /// Parent a transparent host only while open. Neither SwiftUI's owner nor
-    /// its keyboard, drafts and session observers receive a presentation exit.
+    /// A regular UIKit presentation owns the hit-test layer. Over-full-screen
+    /// keeps the source view (including a writer in a fullScreenCover) mounted.
     final class Source: UIView {
-        var drawPanel: ((CGRect) -> AnyView)?
+        var drawPanel: ((CGRect, UUID) -> AnyView)?
         var finish: (((() -> Void)?) -> Void)?
         private weak var host: UIHostingController<AnyView>?
+        private weak var presenter: UIViewController?
+        private var session: UUID?
+        private var selecting = false
         private var scheduled = false
         private var lastAnchor: CGRect?
 
@@ -122,7 +128,7 @@ private struct CommandSource: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            if let parent = host?.parent, convert(bounds, to: parent.view) != lastAnchor {
+            if let presenter, convert(bounds, to: presenter.view) != lastAnchor {
                 scheduleUpdate()
             }
         }
@@ -138,46 +144,89 @@ private struct CommandSource: UIViewRepresentable {
         }
 
         private var owner: UIViewController? {
-            guard var page = window?.rootViewController else { return nil }
-            while let next = page.presentedViewController, let view = next.viewIfLoaded,
-                  isDescendant(of: view) {
+            guard let window, var page = window.rootViewController else { return nil }
+            var result: UIViewController?
+            // An intermediate full-screen presenter may have its own view
+            // detached. Find the page containing this source, never a sibling.
+            while true {
+                if let view = page.viewIfLoaded, view.window === window, isDescendant(of: view) {
+                    result = page
+                }
+                guard let next = page.presentedViewController, next !== host else { break }
                 page = next
             }
-            guard let view = page.viewIfLoaded, isDescendant(of: view),
-                  !page.isBeingDismissed else { return nil }
-            return page
+            guard let result, !result.isBeingDismissed else { return nil }
+            return result
         }
 
         private func updatePanel() {
-            guard let page = owner, let drawPanel else { detach(); return }
+            guard !selecting, let drawPanel else { return }
+            guard let page = owner else { detach(); return }
             let anchor = convert(bounds, to: page.view)
-            if let host, host.parent === page {
+            if let host, let session, presenter === page, page.presentedViewController === host {
+                guard !host.isBeingDismissed else { return }
                 lastAnchor = anchor
-                host.rootView = drawPanel(anchor)
+                host.rootView = drawPanel(anchor, session)
                 return
             }
-            detach()
-            let controller = UIHostingController(rootView: drawPanel(anchor))
-            page.addChild(controller)
+            // Let a picker finish leaving, or the writer finish appearing.
+            // Never dismiss another controller to get a turn.
+            if let transition = page.presentedViewController?.transitionCoordinator ?? page.transitionCoordinator,
+               transition.animate(alongsideTransition: nil, completion: { [weak self] _ in
+                   self?.scheduleUpdate()
+               }) { return }
+            guard host == nil, page.presentedViewController == nil,
+                  window?.windowScene?.activationState == .foregroundActive else { return }
+            let ticket = UUID()
+            let controller = UIHostingController(rootView: drawPanel(anchor, ticket))
+            controller.modalPresentationStyle = .overFullScreen
+            controller.isModalInPresentation = true
             controller.view.backgroundColor = .clear
             controller.view.accessibilityViewIsModal = true
-            controller.view.frame = page.view.bounds
-            controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            page.view.addSubview(controller.view)
-            controller.didMove(toParent: page)
             lastAnchor = anchor
+            session = ticket
+            presenter = page
             host = controller
-        }
-
-        func choose(_ action: (() -> Void)?) {
-            guard let host, let finish, let page = owner, host.parent === page,
-                  window?.windowScene?.activationState == .foregroundActive else { return }
-            // Retain SwiftUI's live button configuration until trigger() returns.
-            withExtendedLifetime(host) {
-                dispose()
-                finish(action)
+            page.present(controller, animated: false) { [weak self, weak controller, weak page] in
+                guard self?.session != ticket, let controller, let page,
+                      page.presentedViewController === controller, !controller.isBeingDismissed else { return }
+                controller.dismiss(animated: false)
             }
         }
+
+        func choose(_ action: (() -> Void)?, for ticket: UUID) {
+            guard !selecting, session == ticket, let host, let page = owner,
+                  presenter === page, page.presentedViewController === host,
+                  !host.isBeingDismissed, host.presentedViewController == nil,
+                  let window, window.windowScene?.activationState == .foregroundActive else { return }
+            selecting = true
+            // A choice can immediately open another writer, route or permission
+            // prompt. Only run it once UIKit has released this exact presentation.
+            host.dismiss(animated: false) { [weak self, weak page, weak window, host] in
+                guard let self, self.session == ticket, self.selecting, self.host === host,
+                      let page, self.owner === page, self.presenter === page,
+                      page.presentedViewController == nil, let window, self.window === window,
+                      window.windowScene?.activationState == .foregroundActive,
+                      let finish = self.finish else { return }
+                self.dispose()
+                withExtendedLifetime(host) { finish(action) }
+            }
+        }
+
+        #if DEBUG && UNIPO_PERSONAL && targetEnvironment(simulator)
+        // Probe the first menu row once it has settled, without generating a
+        // touch or logging any label, content, identity or view description.
+        func probe(_ point: CGPoint, for ticket: UUID) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                guard let self, self.session == ticket, !self.selecting,
+                      let window = self.window, let view = self.host?.viewIfLoaded,
+                      view.window === window else { return }
+                let hit = window.hitTest(view.convert(point, to: window), with: nil)
+                let inside = hit === view || hit?.isDescendant(of: view) == true
+                print("UniPO-CommandHit host=\(inside) inBounds=\(view.bounds.contains(point))")
+            }
+        }
+        #endif
 
         func dispose() {
             finish = nil
@@ -186,13 +235,19 @@ private struct CommandSource: UIViewRepresentable {
         }
 
         private func detach() {
-            guard let host else { return }
-            self.host = nil
+            let current = host
+            let page = presenter
+            let wasSelecting = selecting
+            host = nil
+            presenter = nil
+            session = nil
+            selecting = false
             lastAnchor = nil
-            host.willMove(toParent: nil)
-            host.view.removeFromSuperview()
-            host.removeFromParent()
-            if UIAccessibility.isVoiceOverRunning {
+            if !wasSelecting, let current, let page, page.presentedViewController === current,
+               !current.isBeingDismissed, !current.isBeingPresented {
+                current.dismiss(animated: false)
+            }
+            if current != nil, UIAccessibility.isVoiceOverRunning {
                 UIAccessibility.post(notification: .layoutChanged, argument: nil)
             }
         }
@@ -205,6 +260,9 @@ private struct CommandSurface: View {
     let panel: AnyView
     let reduced: Bool
     let finish: ((() -> Void)?) -> Void
+    #if DEBUG && UNIPO_PERSONAL && targetEnvironment(simulator)
+    var probe: ((CGPoint) -> Void)?
+    #endif
     @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .body) private var menuWidth: CGFloat = 258
     @State private var contentHeight: CGFloat = 0
@@ -236,13 +294,19 @@ private struct CommandSurface: View {
                                     if !closing { entered = true }
                                 }
                             }
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                         }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(width: frame.width, height: frame.height)
                 .background(UniColor.surface)
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(UniColor.ink.opacity(contrast == .increased ? 0.4 : 0.08), lineWidth: 0.8))
+                .overlay {
+                    shape.strokeBorder(UniColor.ink.opacity(contrast == .increased ? 0.4 : 0.08), lineWidth: 0.8)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 .shadow(color: UniColor.artInk.opacity(0.13), radius: 20, y: 7)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(kind.identifier)
@@ -256,6 +320,11 @@ private struct CommandSurface: View {
             .opacity(entered ? 1 : 0)
             .animation(reduced ? nil : (closing ? UniMotion.feedback : UniMotion.transition), value: entered)
             .onChange(of: entered) { _, visible in
+                #if DEBUG && UNIPO_PERSONAL && targetEnvironment(simulator)
+                if visible, kind == .menu {
+                    probe?(CGPoint(x: frame.midX, y: frame.minY + min(29, frame.height / 2)))
+                }
+                #endif
                 if visible, UIAccessibility.isVoiceOverRunning {
                     UIAccessibility.post(notification: .screenChanged, argument: nil)
                 }

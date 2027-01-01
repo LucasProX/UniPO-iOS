@@ -121,17 +121,21 @@ private struct UniPushedPage: ViewModifier {
 
 public struct UniBarButton: View {
     private let kind: UniBarGlyph.Kind
+    private let label: String?
     private let action: () -> Void
 
-    public init(_ kind: UniBarGlyph.Kind, action: @escaping () -> Void) {
+    public init(_ kind: UniBarGlyph.Kind, title: String? = nil, action: @escaping () -> Void) {
         self.kind = kind
+        self.label = title
         self.action = action
     }
 
     private var title: String {
+        if let label { return label }
         switch kind {
         case .back: return "返回"
-        case .close: return "关闭"
+        case .close, .mediaClose: return "关闭"
+        case .clear: return "清除"
         case .more: return "更多"
         }
     }
@@ -148,12 +152,25 @@ public struct UniBarButton: View {
 
 /// Small round-ended strokes, independent of the system toolbar material.
 public struct UniBarGlyph: View {
-    public enum Kind { case back, close, more }
+    public enum Kind { case back, close, clear, mediaClose, more }
     private let kind: Kind
+    private let size: CGFloat
     @Environment(\.layoutDirection) private var direction
     @Environment(\.colorSchemeContrast) private var contrast
 
-    public init(_ kind: Kind) { self.kind = kind }
+    public init(_ kind: Kind, size: CGFloat? = nil) {
+        self.kind = kind
+        self.size = size ?? (kind == .clear ? 17 : kind == .mediaClose ? 36 : 22)
+    }
+
+    private func cross(inset: CGFloat) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: inset, y: inset))
+            path.addLine(to: CGPoint(x: 22 - inset, y: 22 - inset))
+            path.move(to: CGPoint(x: 22 - inset, y: inset))
+            path.addLine(to: CGPoint(x: inset, y: 22 - inset))
+        }
+    }
 
     public var body: some View {
         let weight: CGFloat = contrast == .increased ? 2.8 : 2.25
@@ -173,16 +190,19 @@ public struct UniBarGlyph: View {
                 .stroke(style: StrokeStyle(lineWidth: weight, lineCap: .round, lineJoin: .round))
                 .scaleEffect(x: direction == .rightToLeft ? -1 : 1, y: 1)
             case .close:
-                Path { path in
-                    path.move(to: CGPoint(x: 4, y: 4))
-                    path.addLine(to: CGPoint(x: 18, y: 18))
-                    path.move(to: CGPoint(x: 18, y: 4))
-                    path.addLine(to: CGPoint(x: 4, y: 18))
-                }
-                .stroke(style: StrokeStyle(lineWidth: weight, lineCap: .round))
+                cross(inset: 4).stroke(style: StrokeStyle(lineWidth: weight, lineCap: .round))
+            case .clear:
+                Circle()
+                cross(inset: 6.5).stroke(UniColor.surface, style: StrokeStyle(lineWidth: weight, lineCap: .round))
+            case .mediaClose:
+                Circle().fill(UniColor.artInk.opacity(contrast == .increased ? 1 : 0.76))
+                cross(inset: 6.75).stroke(Color.white, style: StrokeStyle(lineWidth: weight * (size > 25 ? 0.60 : 0.92),
+                                                                         lineCap: .round))
             }
         }
         .frame(width: 22, height: 22)
+        .scaleEffect(size / 22)
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 }

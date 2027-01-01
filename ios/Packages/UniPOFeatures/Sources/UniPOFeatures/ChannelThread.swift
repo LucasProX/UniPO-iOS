@@ -324,12 +324,12 @@ struct ChannelThread: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button { Task { await join() } } label: {
                 HStack(spacing: 8) {
-                    if joining { UniBusy().tint(.white).accessibilityHidden(true) }
+                    if joining { UniBusy().tint(UniColor.actionInk).accessibilityHidden(true) }
                     Text(joining ? "正在加入…" : "加入并查看")
                         .uniFont(16, weight: .semibold)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(UniColor.actionInk)
                 .padding(.vertical, 12)
                 .frame(maxWidth: 590, minHeight: 48)
                 .background(UniColor.actionFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

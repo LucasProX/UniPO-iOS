@@ -456,35 +456,43 @@ final class TrialCommunityTests: XCTestCase {
         XCTAssertTrue(c.communityStream().contains { $0.trText("id") == "T:\(posted.id)" })
     }
 
-    func testMeetingRevisionTracksTermsThroughHandoverAndReceipt() throws {
+    func testMarketOffersAreReadOnlyAndDoNotAffectContactOrListingControls() throws {
         let c = TrialCampus(directory: nil)
         let seller = try c.activate(1)
-        let incoming: CommunityPage<MarketMeeting> = try request(c, seller, "market/meetings", "GET", [:], ["mode": "reply"])
-        let offer = try XCTUnwrap(incoming.items.first)
-        let path = "market/meetings/\(offer.id)"
-        let terms: TrialRow = ["revision": offer.revision, "place": "图书馆正门", "offerCents": 1500, "meetAt": c.iso(86400)]
-        let revised: MarketMeeting = try request(c, seller, path + "/proposal", "PUT", terms)
-        XCTAssertEqual(revised.revision, offer.revision + 1)
+        let fresh: CommunityPage<MarketMeeting> = try request(c, seller, "market/meetings")
+        XCTAssertTrue(fresh.items.isEmpty)
+        let old: TrialRow = ["id": 805, "itemId": 802, "sellerId": 1, "buyerId": 2,
+                             "title": "高数上下册，附错题笔记", "priceCents": 1800, "listingCents": 1800,
+                             "status": "REQUESTED", "proposedBySeller": false, "revision": 0,
+                             "place": "北区一食堂门口", "meetAt": c.iso(93600)]
+        c.state["trialMeetings"] = [old]
+        let path = "market/meetings/805"
+        XCTAssertThrowsError(try request(c, seller, path, "PUT", [:], ["action":"ACCEPT", "revision":"0"]) as MarketMeeting)
+        let listed: MarketItem = try request(c, seller, "market/items/802")
         let buyer = try c.activate(2)
-        let waiting: CommunityPage<MarketMeeting> = try request(c, buyer, "market/meetings")
-        let previous = try XCTUnwrap(waiting.items.first { $0.id == offer.id })
-        XCTAssertTrue(previous.needsReply)
-        XCTAssertThrowsError(try request(c, buyer, path, "PUT", [:], ["action": "ACCEPT", "revision": String(offer.revision)]) as MarketMeeting)
-        let accepted: MarketMeeting = try request(c, buyer, path, "PUT", [:], ["action": "ACCEPT", "revision": String(previous.revision)])
-        XCTAssertTrue(accepted.confirms(previous, viewer: 2, action: "ACCEPT"))
-        let back = try c.activate(1)
-        let listing: MarketItem = try request(c, back, "market/items/802")
-        XCTAssertEqual(listing.status, "RESERVED")
-        let sold: MarketItem = try request(c, back, "market/items/802/status", "PUT", ["version": listing.version, "status": "SOLD"])
-        XCTAssertEqual(sold.status, "SOLD")
-        let receiving = try c.activate(2)
-        let due: CommunityPage<MarketMeeting> = try request(c, receiving, "market/meetings", "GET", [:], ["mode": "receive"])
-        let pending = try XCTUnwrap(due.items.first)
-        let received: MarketMeeting = try request(c, receiving, path, "PUT", [:], ["action": "RECEIVE"])
-        XCTAssertTrue(received.confirms(pending, viewer: 2, action: "RECEIVE"))
-        let thanked: MarketMeeting = try request(c, receiving, path + "/thanks", "PUT", ["tag": "守约准时"])
-        XCTAssertTrue(thanked.confirms(received, viewer: 2, action: "守约准时"))
-        XCTAssertThrowsError(try request(c, receiving, path + "/thanks", "PUT", ["tag": "乐于分享"]) as MarketMeeting)
+        let offer: TrialRow = ["listingVersion":listed.version, "place":"图书馆正门",
+                               "offerCents":1500, "meetAt":c.iso(86400)]
+        XCTAssertThrowsError(try request(c, buyer, "market/items/802/meetings", "POST", offer) as MarketMeeting)
+        let history: CommunityPage<MarketMeeting> = try request(c, buyer, "market/meetings")
+        XCTAssertEqual(history.items.map(\.id),[805])
+        XCTAssertEqual(history.items.first?.status,"REQUESTED")
+        let source: TrialRow = ["peerUid":listed.seller.uid, "sourceType":"MARKET", "sourceId":802]
+        let thread: ConversationView = try request(c, buyer, "messages/conversations", "POST", source)
+        XCTAssertEqual(thread.draftSource?.id,802)
+        let owner = try c.activate(1)
+        var item = listed
+        for next in ["OFFLINE", "LISTED", "SOLD"] {
+            let updated: MarketItem = try request(c, owner, "market/items/802/status", "PUT",
+                                                  ["version":item.version,"status":next])
+            XCTAssertEqual(updated.status,next)
+            item = updated
+        }
+        let again = try c.activate(2)
+        XCTAssertThrowsError(try request(c, again, "messages/conversations", "POST", source) as ConversationView)
+        let saved: CommunityPage<MarketMeeting> = try request(c, again, "market/meetings")
+        XCTAssertEqual(saved.items.first?.status,"REQUESTED")
+        let summary: ExchangeSummary = try request(c, again, "market/summary")
+        XCTAssertEqual([summary.needsReply,summary.toMeet,summary.toReceive],[0,0,0])
     }
 
     func testImageRequiresCorrectPurposeAndCurrentMembership() throws {

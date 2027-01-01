@@ -9,7 +9,7 @@ extension WallCard {
         case "BUDDY": return .rose
         case "FOUND": return .peach
         case "LOST": return .aqua
-        default: return .iris
+        default: return .graphite
         }
     }
 

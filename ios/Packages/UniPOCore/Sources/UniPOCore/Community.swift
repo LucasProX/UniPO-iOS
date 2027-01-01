@@ -73,7 +73,7 @@ public struct MarketItem: Codable, Hashable, Identifiable {
     public var active: Bool { status == "LISTED" || status == "RESERVED" }
     public var editable: Bool { mine && ["LISTED", "OFFLINE"].contains(status) }
     public var stateName: String {
-        ["LISTED": "在售", "RESERVED": "已预留", "OFFLINE": "已下架", "SOLD": "已售", "REMOVED": "已移除"][status] ?? "已结束"
+        ["LISTED": "在售", "RESERVED": "暂不在售", "OFFLINE": "已下架", "SOLD": "已售", "REMOVED": "已移除"][status] ?? "已结束"
     }
 }
 

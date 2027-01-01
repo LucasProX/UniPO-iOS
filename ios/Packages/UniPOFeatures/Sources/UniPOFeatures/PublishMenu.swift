@@ -356,14 +356,14 @@ private struct PublishTile: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var accent: Color { Color(hex: letter ? 0xF98CA4 : 0xA48DFF) }
+    private var accent: Color { Color(hex: letter ? 0xF98CA4 : 0xA2D8DF) }
     private var text: Color {
-        if scheme == .dark { return Color(hex: letter ? 0xFFC6D1 : 0xDAD0FF) }
-        return Color(hex: letter ? 0x902747 : 0x5537BD)
+        if scheme == .dark { return Color(hex: letter ? 0xFFC6D1 : 0xEDF7F8) }
+        return Color(hex: letter ? 0x902747 : 0x22282A)
     }
     private var base: Color {
-        if scheme == .dark { return Color(hex: letter ? 0x3B202F : 0x2C214F) }
-        return Color(hex: letter ? 0xFFF0F3 : 0xF2EDFF)
+        if scheme == .dark { return Color(hex: letter ? 0x3B202F : 0x233338) }
+        return Color(hex: letter ? 0xFFF0F3 : 0xEBF7F8)
     }
 
     var body: some View {

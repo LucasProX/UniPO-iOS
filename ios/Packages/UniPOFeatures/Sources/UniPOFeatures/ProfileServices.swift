@@ -410,7 +410,7 @@ private struct DeskShortcut: View {
             ServiceGlyph(mark, size: 22)
                 .overlay(alignment: .topTrailing) {
                     if count > 0 && !large {
-                        Text("\(count)").uniFont(10, weight: .bold).foregroundStyle(.white)
+                        Text("\(count)").uniFont(10, weight: .bold).foregroundStyle(UniColor.actionInk)
                             .monospacedDigit().padding(.horizontal,4).frame(minWidth:16,minHeight:16)
                             .background(UniColor.actionFill,in:Capsule())
                             .offset(x: 9, y: -7)

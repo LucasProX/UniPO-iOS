@@ -211,7 +211,7 @@ private struct StudyPreferencesSheet: View {
                     UniSelectionField("成长路线", selection:$value.focus,
                                       [(Optional<String>.none, "按专业和方向推荐")] +
                                       book.tracks().map { (Optional($0.id), $0.name) })
-                    UniCounter("每周 \(value.weeklyMinutes) 分钟",value:$value.weeklyMinutes,in:15...3360, step:15)
+                    UniCounter("每周目标", unit: "分钟",value:$value.weeklyMinutes,in:15...3360, step:15)
                 }
                 Section {
                     UniChoiceBar("偏好时段", selection:$value.timeBand, values:StudyBand.allCases) { $0.title }

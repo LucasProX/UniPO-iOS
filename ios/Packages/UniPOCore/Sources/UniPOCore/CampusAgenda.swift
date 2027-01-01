@@ -2,7 +2,6 @@ import Foundation
 
 public enum AppointmentSource: String, CaseIterable {
     case meetup = "搭子邀约"
-    case market = "校园面交"
     case activity = "校园活动"
     case bulletin = "通知截止"
     case practice = "成长练习"
@@ -47,11 +46,6 @@ public struct CampusAppointment: Hashable, Identifiable {
         guard let card = post.wall, card.kind == "BUDDY", card.active, let start = card.start else { return nil }
         return Self(source: .meetup, key: String(post.id), title: post.title, at: start,
                     detail: card.place ?? "", link: .post(post.id))
-    }
-    public static func meeting(_ item: MarketMeeting) -> Self? {
-        guard item.status == "ACCEPTED", let start = ActivityTime.parse(item.meetAt) else { return nil }
-        return Self(source: .market, key: String(item.id), title: item.title, at: start,
-                    detail: item.place, link: .meetings(item.itemId))
     }
     public static func event(_ item: ActivityView) -> Self? {
         event(item,at:Date())
@@ -176,11 +170,6 @@ extension APIClient {
             return try await agendaPages {
                 let p = try await self.wallPosts(mode: "agenda", cursor: $0)
                 return (p.items.compactMap(CampusAppointment.meetup), p.nextCursor)
-            }
-        case .market:
-            return try await agendaPages {
-                let p = try await self.marketMeetings(cursor: $0)
-                return (p.items.compactMap(CampusAppointment.meeting), p.nextCursor)
             }
         case .activity:
             return try await agendaPages {

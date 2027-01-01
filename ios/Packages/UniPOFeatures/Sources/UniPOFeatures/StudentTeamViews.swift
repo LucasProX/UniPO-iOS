@@ -482,7 +482,7 @@ struct StudentOrganizationView: View {
                                 UniMenuOption("归档",systemImage:"archivebox",role:.destructive) { archive = job }
                             }
                         } label: {
-                            Image(systemName:"ellipsis.circle").frame(minWidth:44,minHeight:44)
+                            UniBarGlyph(.more, size: 20).frame(minWidth:44,minHeight:44).contentShape(Rectangle())
                         }.accessibilityLabel("管理\(job.title)")
                     }
                     Text(StudentPower.describe(job.powers)).font(.subheadline).foregroundStyle(UniColor.secondary)

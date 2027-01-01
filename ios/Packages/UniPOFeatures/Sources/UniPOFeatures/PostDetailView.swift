@@ -907,6 +907,7 @@ struct PostDetailView: View {
         .background(UniColor.surface.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(UniColor.mist).frame(height: 0.7) }
         .animation(reduceMotion ? nil : UniMotion.change, value: composerExpanded)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("comment.composer")
     }
 
@@ -929,7 +930,7 @@ struct PostDetailView: View {
                     }.font(.footnote).frame(minHeight: 44).buttonStyle(TactileButton())
                 }
                 Button { selectRecipient(nil) } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(UniColor.tertiary)
+                    UniBarGlyph(.clear).foregroundStyle(UniColor.tertiary)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(TactileButton()).disabled(isSending)

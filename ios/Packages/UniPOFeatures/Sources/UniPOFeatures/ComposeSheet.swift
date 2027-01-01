@@ -408,9 +408,8 @@ struct ComposeSheet: View {
                         Button {
                             self.link = nil
                         } label: {
-                            Image(systemName: "xmark")
-                                .uniFont(11, weight: .bold)
-                                .frame(width: 44, height: 32)
+                            UniBarGlyph(.close, size: 16)
+                                .frame(width: 44, height: 32).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("取消关联")
@@ -565,7 +564,7 @@ struct ComposeSheet: View {
                     UniBusy("正在核对卡片…").frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Button { attachmentURL = nil; detached = true } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).frame(width: 36, height: 44)
+                    UniBarGlyph(.clear).foregroundStyle(UniColor.secondary).frame(width: 36, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("移除卡片")
             }
             if keepsOriginalCard && (attachmentURL == nil || cardIssue != nil) {
@@ -612,11 +611,8 @@ struct ComposeSheet: View {
                         Button {
                             imageURLs.removeAll { $0 == url }
                         } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .uniFont(18)
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, UniColor.artInk.opacity(0.7))
-                                .frame(width: 32, height: 32)
+                            UniBarGlyph(.mediaClose, size: 20)
+                                .frame(width: 32, height: 32).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("移除这张图片")

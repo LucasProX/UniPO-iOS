@@ -47,6 +47,8 @@ final class TrialRestoreTests: XCTestCase {
         old.change("trialNotifications",id:894) {
             $0["actorId"] = nil
             $0["title"] = "小满同学想和你面交"
+            $0["type"] = "MARKET_MEET"
+            $0["target"] = "unipo://market/802/meetings"
         }
         return old
     }
@@ -111,7 +113,9 @@ final class TrialRestoreTests: XCTestCase {
         let detail: RoomDetail = try c.perform(.init("groups/861"),token:viewer.token)
         XCTAssertEqual(detail.notice?.author,"77")
         let notices: AppNotificationPage = try c.perform(.init("notifications"),token:viewer.token)
-        XCTAssertEqual(notices.items.first(where:{ $0.id == 894 })?.title,"77想和你面交")
+        let original = try XCTUnwrap(notices.items.first { $0.id == 894 })
+        XCTAssertEqual(original.title,"77 咨询了你的闲置")
+        XCTAssertEqual(original.destination,.market(802))
         c.state["posts"] = c.rows("posts").filter { $0.localID() != 123 }
         c.state["comments"] = c.rows("comments").filter { $0.localID() != 206 }
         c.change("people",id:2) { $0["nickname"] = "自己取的" }

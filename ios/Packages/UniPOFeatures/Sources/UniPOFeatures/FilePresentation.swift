@@ -46,7 +46,7 @@ enum CampusDocumentFormat {
         switch self {
         case .pdf: return .rose
         case .text: return .aqua
-        case .markdown: return .iris
+        case .markdown: return .graphite
         case .other: return .neutral
         }
     }

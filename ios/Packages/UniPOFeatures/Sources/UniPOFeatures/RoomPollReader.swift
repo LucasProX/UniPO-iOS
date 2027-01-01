@@ -17,7 +17,7 @@ struct RoomPollTile: View {
     let poll: RoomPoll
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var size
-    private var tone: UniInsetAccent { poll.mode == .time ? .peach : .iris }
+    private var tone: UniInsetAccent { poll.mode == .time ? .peach : .graphite }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { tick in

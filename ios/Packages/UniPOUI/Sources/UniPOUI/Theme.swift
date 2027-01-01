@@ -11,22 +11,24 @@ public enum UniColor {
     }
     // Text follows the reader’s appearance. Printed art and backgrounds under white type
     // have their own colors so that a system switch never inverts a photograph or a QR code.
-    public static let ink = semantic(0x1D1B24, 0xF8F6FB)
-    public static let inkSoft = semantic(0x302C3E, 0xE8E4F0)
-    public static let surface = semantic(0xFFFFFF, 0x1E1C25)
-    public static let paper = semantic(0xF7F6FA, 0x111015)
-    public static let mist = semantic(0xEDEBF2, 0x35323E)
-    public static let secondary = semantic(0x544F62, 0xC9C5D4)
-    public static let tertiary = semantic(0x6D677B, 0xB1ABBE)
-    public static let selectedFill = semantic(0x272234, 0x483B65)
-    public static let actionFill = semantic(0x6C4AE4, 0x6E4BE5)
-    public static let link = semantic(0x6040D2, 0xC3B3FF)
-    public static let sentBubble = semantic(0xEBE6FF, 0x48396D)
-    public static let sentInk = semantic(0x2C204A, 0xFAF8FF)
+    public static let ink = semantic(0x1B1B1D, 0xFAFAFB)
+    public static let inkSoft = semantic(0x303033, 0xE7E7E9)
+    public static let surface = semantic(0xFFFFFF, 0x1E1E20)
+    public static let paper = semantic(0xF7F7F8, 0x111112)
+    public static let mist = semantic(0xEEEEF0, 0x363639)
+    public static let secondary = semantic(0x525255, 0xCBCBCE)
+    public static let tertiary = semantic(0x69696E, 0xB3B3B8)
+    // Always use the paired ink on the filled surface, including progress and symbols.
+    public static let actionFill = semantic(0x242426, 0xF4F4F5)
+    public static let actionInk = semantic(0xFFFFFF, 0x202023)
+    public static let selectedFill = actionFill
+    public static let link = semantic(0x242426, 0xF4F4F5)
+    public static let sentBubble = semantic(0xF0F0F2, 0x333338)
+    public static let sentInk = semantic(0x202023, 0xFAFAFB)
     public static let blue = link
-    public static let blueBright = Color(hex: 0x9274FF)
-    public static let artInk = Color(hex: 0x1D1929)
-    public static let artNavy = Color(hex: 0x292234)
+    public static let blueBright = Color(hex: 0xFFBD70)
+    public static let artInk = Color(hex: 0x1C1C1E)
+    public static let artNavy = Color(hex: 0x29292C)
     public static let market = inkSoft
     public static let violet = link
     public static let jade = semantic(0x006C83, 0x65E1F7)

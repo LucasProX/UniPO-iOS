@@ -143,11 +143,10 @@ struct LoginView: View {
             Button {
                 auth.dismissLogin()
             } label: {
-                Image(systemName: "chevron.left")
-                    .uniFont(15, weight: .semibold)
-                    .foregroundStyle(UniColor.secondary)
-                    .frame(width: 44, height: 44)
-                    .background(UniColor.secondary.opacity(0.08), in: Circle())
+                UniBarGlyph(.back)
+                    .foregroundStyle(UniColor.inkSoft)
+                    .frame(width: 44, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(auth.isLoggingIn)
@@ -215,10 +214,10 @@ struct LoginView: View {
                 Task { await submit(expected) }
             } label: {
                 Group {
-                    if auth.isLoggingIn { UniBusy().tint(.white) }
+                    if auth.isLoggingIn { UniBusy().tint(UniColor.actionInk) }
                     else { Text(loginMethod == .sms ? "登录 / 注册" : "登录").font(.headline) }
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(UniColor.actionInk)
                 .padding(.vertical,12)
                 .frame(maxWidth:.infinity,minHeight:54)
                 .background(UniColor.actionFill,in:RoundedRectangle(cornerRadius:UniRadius.tile,style:.continuous))

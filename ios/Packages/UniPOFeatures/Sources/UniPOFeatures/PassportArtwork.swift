@@ -324,7 +324,7 @@ struct CheckRecord: View {
                         VStack(spacing:2) {
                             Text(String(Int(day.suffix(2)) ?? 0)).monospacedDigit()
                                 .frame(width:dayWidth,height:dayWidth)
-                                .foregroundStyle(picked ? Color.white : signed ? UniColor.link : Color.primary)
+                                .foregroundStyle(picked ? UniColor.actionInk : signed ? UniColor.link : Color.primary)
                                 .background(tint,in:Circle())
                             Circle().fill(signed ? UniColor.link : Color.clear).frame(width:4,height:4)
                         }.frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())

@@ -21,12 +21,12 @@ enum CardMood: String, CaseIterable, Identifiable {
     var art: String {
         switch self { case .day: return "scene_campus"; case .night: return "scene_library"; case .train: return "scene_lake" }
     }
-    var ink: Color { self == .night ? .white : Color(hex: 0x221C35) }
+    var ink: Color { self == .night ? .white : Color(hex: 0x202022) }
     var paper: Color {
-        switch self { case .day: return Color(hex: 0xFFFFFF); case .night: return Color(hex: 0x292036); case .train: return Color(hex: 0xF7F3FE) }
+        switch self { case .day: return Color(hex: 0xFFFFFF); case .night: return Color(hex: 0x29292C); case .train: return Color(hex: 0xFFF7EC) }
     }
     var accent: Color {
-        switch self { case .day: return Color(hex: 0x6843D9); case .night: return Color(hex: 0xDDD1FF); case .train: return Color(hex: 0x824193) }
+        switch self { case .day: return Color(hex: 0x242426); case .night: return Color(hex: 0xF8F8F8); case .train: return Color(hex: 0x924727) }
     }
     static func initial(_ target: CampusLink) -> CardMood {
         switch target {

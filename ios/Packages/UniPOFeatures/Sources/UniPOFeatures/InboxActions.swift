@@ -51,7 +51,7 @@ struct InboxActions: View {
         }
         var artwork: (String, UniInsetAccent) {
             switch self {
-            case .friends: return ("person.crop.rectangle.fill", .iris)
+            case .friends: return ("person.crop.rectangle.fill", .graphite)
             case .followers: return ("person.badge.plus", .rose)
             case .create: return ("person.2.badge.plus", .aqua)
             case .discover: return ("safari.fill", .peach)

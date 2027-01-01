@@ -218,7 +218,7 @@ private struct ScopedCampusSearch: View {
                 .onSubmit { submit(text) }
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(UniColor.tertiary)
+                    UniBarGlyph(.clear).foregroundStyle(UniColor.tertiary)
                         .frame(minWidth: 36, minHeight: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

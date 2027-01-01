@@ -181,7 +181,7 @@ struct PostCardView: View {
                             if auth.isAuthenticated { reporting = true } else { auth.requireLogin() }
                         }
                     } label: {
-                        Image(systemName: "ellipsis").foregroundStyle(UniColor.tertiary).frame(width: 44, height: 44)
+                        UniBarGlyph(.more, size: 20).foregroundStyle(UniColor.tertiary).frame(width: 44, height: 44).contentShape(Rectangle())
                     }.accessibilityLabel("来信选项")
                 }
             }
@@ -221,7 +221,7 @@ struct PostCardView: View {
                     }
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.callout.weight(.semibold))
+                UniBarGlyph(.more, size: 20)
                     .foregroundStyle(UniColor.tertiary).frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("更多操作").accessibilityIdentifier("post.options.\(row.id)")
         }
@@ -342,7 +342,7 @@ struct PostGuideDoor: View {
         if let id = post.activeGuide {
             Button { open = true } label: {
                 PostLinkCardLabel(symbol: "book.closed.fill", kind: "专业指南",
-                                  title: post.guideTitle ?? "查看专业指南", tone: .iris)
+                                  title: post.guideTitle ?? "查看专业指南", tone: .graphite)
             }
             .buttonStyle(TactileButton(scale: 0.985))
             .accessibilityHint("打开专业指南")

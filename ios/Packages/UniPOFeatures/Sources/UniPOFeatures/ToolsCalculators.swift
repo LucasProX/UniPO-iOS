@@ -297,10 +297,10 @@ struct ToolHouseView: View {
 
             if kind != .bills {
                 Section {
-                    UniCounter(kind == .draw ? "抽取 \(count) 人" : "每天 \(count) 人", value: $count, in: 1...200)
+                    UniCounter(kind == .draw ? "抽取人数" : "每天人数", unit: "人", value: $count, in: 1...200)
                     if kind == .rota {
                         UniDateField("开始日期", selection: $start, displayedComponents: .date)
-                        UniCounter("连续 \(days) 天", value: $days, in: 1...90)
+                        UniCounter("连续天数", unit: "天", value: $days, in: 1...90)
                     }
                 }
             }

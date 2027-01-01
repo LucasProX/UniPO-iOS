@@ -6,7 +6,6 @@ extension AppointmentSource {
     var icon: String {
         switch self {
         case .meetup: return "ticket"
-        case .market: return "bag"
         case .activity: return "flag"
         case .bulletin: return "bell"
         case .practice: return "timer"
@@ -17,7 +16,7 @@ extension AppointmentSource {
     var color: Color {
         switch self {
         case .meetup, .practice: return ExchangeColor.green
-        case .market, .bulletin: return UniColor.gold
+        case .bulletin: return UniColor.gold
         case .personal: return ExchangeColor.purple
         default: return UniColor.blue
         }
@@ -76,15 +75,15 @@ struct CampusDiarySection: View {
             if fromTimetable {
                 VStack(alignment:.leading,spacing:4) {
                     Text("按北京时间显示，含已关注通知的截止时间。")
-                    if rows.contains(where: { $0.source == .meetup || $0.source == .market }) {
-                        Text("邀约与面交各预留 30 分钟。")
+                    if rows.contains(where: { $0.source == .meetup }) {
+                        Text("搭子邀约预留 30 分钟。")
                     }
                 }
                 .font(.footnote).foregroundStyle(UniColor.secondary)
                 .fixedSize(horizontal:false,vertical:true)
                 .padding(.bottom,12)
             } else {
-                Text("北京时间。自动汇总已确认的活动、邀约、面交、练习、成长计划和任务，以及你关注的通知截止时间。邀约与面交预留 30 分钟。")
+                Text("按北京时间显示活动、搭子邀约、练习、成长计划、任务和已关注通知的截止时间。搭子邀约预留 30 分钟。")
             }
         }
         .task(id: "\(auth.authenticationRevision):\(auth.profile?.schoolId ?? 0):\(phase == .active):\(refresh)") {

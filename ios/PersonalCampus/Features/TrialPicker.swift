@@ -332,7 +332,7 @@ private struct TrialConnectionView: View {
                 .onChange(of:address) { _,_ in verified = nil; schools = []; failure = nil }
             if !address.isEmpty && !testing {
                 Button { address = ""; entering = true } label: {
-                    Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary).frame(width:32,height:44)
+                    UniBarGlyph(.clear).foregroundStyle(UniColor.secondary).frame(width:32,height:44).contentShape(Rectangle())
                 }.accessibilityLabel("清空地址")
             }
         }

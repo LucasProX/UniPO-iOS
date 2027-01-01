@@ -195,7 +195,7 @@ struct SocialPassportView: View {
                     }.overlay(alignment:.bottomTrailing) {
                         if worn {
                             Image(systemName:"checkmark.circle.fill").symbolRenderingMode(.palette)
-                                .foregroundStyle(.white,UniColor.actionFill)
+                                .foregroundStyle(UniColor.actionInk,UniColor.actionFill)
                         }
                     }
                 Text(pin.title).font(.subheadline.bold())

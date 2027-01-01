@@ -219,6 +219,9 @@ final class TrialJourneyTests: XCTestCase {
         // The command list opens next to the author on a narrow phone.
         // A sheet at the bottom would leave the original tap far behind.
         XCTAssertLessThan(open.frame.midY, app.frame.minY + app.frame.height * 0.62)
+        let menu = app.descendants(matching: .any).matching(identifier: "unipo.menu").firstMatch
+        require(menu)
+        print("UniPO-Menu menu=\(menu.frame) option=\(open.frame) enabled=\(open.isEnabled) hittable=\(open.isHittable)")
         capture(app,"trial-28-options",anchor:open)
         tap(open)
         let detail = app.navigationBars["PO 详情"]
@@ -292,15 +295,17 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["校园"].isSelected)
     }
 
-    @MainActor private func checkAppointmentTime(_ app: XCUIApplication, confirm: XCUIElement) {
-        tap(app.buttons["换个条件"])
-        let bar = app.navigationBars["调整见面安排"]
+    @MainActor private func checkPollTime(_ app: XCUIApplication, returningTo publish: XCUIElement) {
+        tap(app.buttons["发起投票"])
+        let bar = app.navigationBars["发起投票"]
         require(bar)
-        let date = app.buttons["见面时间"]
+        require(app.buttons["campus.poll.preview"])
+        let date = app.buttons["截止时间"]
         revealDetail(app, date)
         let original = date.value as? String
+        XCTAssertFalse(original?.isEmpty ?? true)
         tap(date)
-        require(app.navigationBars["见面时间"])
+        require(app.navigationBars["截止时间"])
         tap(app.buttons["时间"].firstMatch)
         let all = app.descendants(matching: .any)
         let minute = all.matching(identifier: "time.minute").firstMatch
@@ -314,13 +319,14 @@ final class TrialJourneyTests: XCTestCase {
         let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before), object: minute)
         XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 8), .completed)
         capture(app, "trial-71-time-wheel", anchor: minute)
-        // Never save or send a meeting suggestion during a screenshot run.
+        // Swiping back must preserve the original poll deadline and make no submission.
         edgeBack(app)
         XCTAssertTrue(hour.waitForNonExistence(timeout: 8))
         require(date)
         XCTAssertEqual(date.value as? String, original)
         tap(bar.buttons["取消"])
-        require(confirm)
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 8))
+        require(publish)
     }
 
     @MainActor private func checkStudyStop(_ app: XCUIApplication) {
@@ -436,11 +442,28 @@ final class TrialJourneyTests: XCTestCase {
         let save = app.buttons["market.product.save.801"]
         requireEnabled(save)
         XCTAssertEqual(save.label, "收藏")
-        require(app.buttons["感兴趣"])
+        let contact = app.buttons["market.product.contact.801"]
+        requireEnabled(contact)
+        XCTAssertEqual(contact.label, "感兴趣")
+        XCTAssertFalse(app.buttons["market.product.meetings.801"].exists)
         capture(app, "trial-13-product", anchor: product)
         tap(save)
         let saved = app.buttons.matching(NSPredicate(
             format: "identifier == %@ AND label == %@", "market.product.save.801", "取消收藏")).firstMatch
+        require(saved)
+        // The inquiry is a normal conversation with a removable listing card.
+        // Do not send a message, change the listing or create an appointment.
+        tap(contact)
+        let card = app.buttons["direct.draft.market.801"]
+        requireEnabled(card)
+        XCTAssertTrue(card.label.contains("14 英寸轻薄本"))
+        require(app.buttons["移除来源"])
+        let history = app.buttons["direct.search.open"]
+        require(history)
+        XCTAssertFalse(app.buttons["确认预约"].exists)
+        capture(app, "trial-43-market-chat", anchor: card)
+        tap(app.navigationBars.buttons["关闭"])
+        XCTAssertTrue(history.waitForNonExistence(timeout: 8))
         require(saved)
         back(app, "物品详情", returningTo: item)
         checkSellerAndFavorites(app)
@@ -492,24 +515,8 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertFalse(app.buttons["感兴趣"].exists)
         capture(app, "trial-42-seller", anchor: sell)
 
-        // Scroll the description instead of tapping through the fixed seller actions.
-        let meetings = app.buttons["market.product.meetings.802"]
-        for _ in 0..<3 {
-            if meetings.exists && meetings.isHittable && meetings.frame.midY < sell.frame.minY - 20 { break }
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.48, dy: 0.68))
-            let end = start.withOffset(CGVector(dx: 0, dy: -app.frame.height * 0.27))
-            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
-        }
-        tap(meetings)
-        requirePage(app, "物品预约")
-        let confirm = app.buttons["确认预约"]
-        require(confirm)
-        require(app.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS %@", "北区一食堂门口")).firstMatch)
-        require(app.buttons["换个条件"])
-        capture(app, "trial-43-meeting", anchor: confirm)
-        checkAppointmentTime(app, confirm: confirm)
-        back(app, "物品预约", returningTo: sell)
+        XCTAssertFalse(app.buttons["market.product.meetings.802"].exists)
+        XCTAssertFalse(app.buttons["确认预约"].exists)
         back(app, "物品详情", returningTo: own)
 
         // Reopen through the collection to verify the write outlives the detail page.
@@ -878,7 +885,7 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertEqual(sale.frame.midY, story.frame.midY, accuracy: 3)
         XCTAssertGreaterThan(cancel.frame.minY, app.frame.minY + app.frame.height * 0.23)
         XCTAssertLessThan(cancel.frame.midY, app.frame.minY + app.frame.height * 0.67)
-        XCTAssertFalse(market.isHittable)
+        XCTAssertFalse(market.exists && market.isHittable, "发布层打开后底层不能响应点击")
         capture(app,"trial-27-publish",anchor:write)
         let handle = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
             .withOffset(CGVector(dx: app.frame.width / 2, dy: cancel.frame.midY - app.frame.minY))
@@ -936,6 +943,7 @@ final class TrialJourneyTests: XCTestCase {
             require(sale)
         }
 
+        checkPollTime(app, returningTo: post)
         tap(sale)
         let nav = app.navigationBars["卖闲置"]
         require(nav)

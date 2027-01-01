@@ -177,7 +177,7 @@ struct ChannelTopicRow: View {
                     UniMenuOption("删除", systemImage: "trash", role: .destructive) { remove = true }
                 }
             } label: {
-                Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width:44,height:44).contentShape(Rectangle())
+                UniBarGlyph(.more, size: 20).foregroundStyle(UniColor.secondary).frame(width:44,height:44).contentShape(Rectangle())
             }.accessibilityLabel("发言选项")
         }
         if stackOrigin { origin }

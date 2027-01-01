@@ -98,7 +98,8 @@ private struct SiteCardResults: View {
             if section.needsCircle && circleID != nil {
                 HStack {
                     Button { circleID = nil; name = ""; text = "" } label: {
-                        Label(name, systemImage: "chevron.left").lineLimit(1).frame(minHeight: 44)
+                        Label { Text(name) } icon: { UniBarGlyph(.back, size: 18) }
+                            .lineLimit(1).frame(minHeight: 44)
                     }.accessibilityHint("切换兴趣圈")
                     Spacer()
                     if !size.isAccessibilitySize { Text("仅成员可见").foregroundStyle(.secondary) }

@@ -158,10 +158,10 @@ struct ChannelSpace: View {
             if !group.joined {
                 Button { Task { await join() } } label: {
                     HStack(spacing:10) {
-                        if busy { UniBusy().tint(.white) }
+                        if busy { UniBusy().tint(UniColor.actionInk) }
                         Text(busy ? "正在加入…" : "加入兴趣圈").font(.headline)
                     }
-                    .foregroundStyle(.white).frame(maxWidth:.infinity,minHeight:48)
+                    .foregroundStyle(UniColor.actionInk).frame(maxWidth:.infinity,minHeight:48)
                     .background(UniColor.actionFill,in:RoundedRectangle(cornerRadius:14,style:.continuous))
                     .animation(still ? nil : UniMotion.feedback,value:busy)
                 }
@@ -349,7 +349,11 @@ struct ChannelSpace: View {
                         withAnimation(still ? nil : UniMotion.change) { search.toggle() }
                         if !search { query = "" }
                     } label: {
-                        Image(systemName:search ? "xmark" : "magnifyingglass").frame(width:44,height:44).contentShape(Rectangle())
+                        Group {
+                            if search { UniBarGlyph(.close, size: 20) }
+                            else { Image(systemName: "magnifyingglass") }
+                        }
+                        .frame(width:44,height:44).contentShape(Rectangle())
                     }.buttonStyle(TactileButton())
                     .accessibilityLabel(search ? "关闭搜索" : tab == 0 ? "搜索话题" : "搜索共享文件")
                     .accessibilityIdentifier(tab == 0 ? "circle.topics.search" : "circle.files.search")
@@ -602,7 +606,7 @@ private struct ChannelMemberRow: View {
                         UniMenuOption("转让圈主", systemImage: "crown") { action = "转让圈主" }
                         UniMenuOption("移出圈子", systemImage: "person.badge.minus", role: .destructive) { action = "移出圈子" }
                     } label: {
-                        Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44)
+                        UniBarGlyph(.more, size: 20).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }.disabled(busy).accessibilityLabel("管理成员")
                 }
             }

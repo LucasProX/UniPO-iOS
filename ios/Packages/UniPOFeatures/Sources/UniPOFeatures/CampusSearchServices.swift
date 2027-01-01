@@ -449,7 +449,7 @@ struct CampusSearchService: Identifiable {
     }
 
     static let entries: [CampusSearchService] = [
-        .init("跳蚤市场", "闲置 二手 求购 出售 买卖 教材 面交", .market, .market, quick: true),
+        .init("跳蚤市场", "闲置 二手 求购 出售 买卖 教材", .market, .market, quick: true),
         .init("兴趣圈", "圈子 社团 频道 文件 共享 资源 讨论", .circles, .circles, quick: true),
         .init("校内通知", "本校 消息 教务处 公告 报名 变更", .notice, .notices, quick: true),
         .init("工具箱", "免费 文件 格式转换", .tools, .tools, quick: true),
@@ -461,8 +461,8 @@ struct CampusSearchService: Identifiable {
         .init("校园猫", "猫咪 图鉴 领养 救助", .cat, .cat),
         .init("食堂指南", "吃饭 菜品 美食 外卖 夜宵", .dish, .dish),
         .init("扫码", "扫一扫 海报 分享 签到 校园链接", .finder, .scanner),
-        .init("约时间", "群聊 约课 空闲", .date, .appointments),
-        .init("我的交易", "二手 预留 面交", .jobs, .exchange),
+        .init("闲置咨询", "私信 二手 商品 咨询", .jobs, .marketInquiries),
+        .init("我的闲置", "二手 上架 下架 已售", .market, .exchange),
         .init("组织申请", "认证 社团 入驻", .resume, .applications)
     ]
 }

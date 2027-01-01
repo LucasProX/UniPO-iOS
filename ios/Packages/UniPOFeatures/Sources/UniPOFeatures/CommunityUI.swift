@@ -215,8 +215,7 @@ struct CampusGallery: View {
                 }
             }.tabViewStyle(.page(indexDisplayMode: pictures.count > 1 ? .always : .never))
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.body.bold()).frame(width: 42, height: 42)
-                    .foregroundStyle(.white).background(.black.opacity(0.45), in: Circle())
+                UniBarGlyph(.mediaClose).frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("关闭图片").padding()
         }.preferredColorScheme(.dark)
     }

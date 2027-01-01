@@ -135,7 +135,7 @@ public struct CampusAttachment: Hashable, Codable {
         }
     }
     public var action: String? {
-        if kind == "MARKET", state == "RESERVED" { return "已预留" }
+        if kind == "MARKET", state == "RESERVED" { return "暂不在售" }
         if kind == "MARKET" || kind == "DISH", let priceCents {
             return priceCents == 0 ? "免费送" : Self.price(priceCents)
         }

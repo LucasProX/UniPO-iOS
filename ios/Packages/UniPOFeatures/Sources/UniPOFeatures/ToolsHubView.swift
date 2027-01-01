@@ -476,7 +476,7 @@ private struct ToolHome: View {
                     .uniFont(15).frame(minHeight: 44)
                 if !query.isEmpty {
                     Button { query = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(UniColor.tertiary)
+                        UniBarGlyph(.clear).foregroundStyle(UniColor.tertiary)
                             .frame(width: 44, height: 44)
                     }.buttonStyle(TactileButton()).accessibilityLabel("清空搜索")
                 }
@@ -605,7 +605,7 @@ private struct ToolHome: View {
         let saved = library.shelf.favorites.contains(kind)
         return Image(systemName: saved ? "checkmark.circle.fill" : "plus.circle.fill")
             .font(.system(size: 21, weight: .semibold)).symbolRenderingMode(.palette)
-            .foregroundStyle(saved ? Color.white : UniColor.secondary, saved ? UniColor.actionFill : UniColor.mist)
+            .foregroundStyle(saved ? UniColor.actionInk : UniColor.secondary, saved ? UniColor.actionFill : UniColor.mist)
             .background(UniColor.surface, in: Circle())
             .accessibilityHidden(true)
     }

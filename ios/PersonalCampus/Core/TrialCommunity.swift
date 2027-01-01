@@ -89,11 +89,7 @@ extension TrialCampus {
             item(804, 3, "七号室外篮球，送给新生", "毕业前清柜子，球面有点磨，气很足。下课后在球场找我就行。", "运动户外", 0, 12900, 504, "东操场球场边")
         ] as [TrialRow]
         state["trialSeededFollowsAt"] = iso(-5 * 86400)
-        state["trialMeetings"] = [
-            ["id": 805, "itemId": 802, "sellerId": 1, "buyerId": 2, "title": "高数上下册，附错题笔记",
-             "priceCents": 1800, "listingCents": 1800, "status": "REQUESTED", "proposedBySeller": false,
-             "revision": 0, "place": "北区一食堂门口", "meetAt": iso(93600)]
-        ] as [TrialRow]
+        state["trialMeetings"] = [TrialRow]()
         seedTrialCircles()
         seedTrialEntries()
         seedTrialRooms()
@@ -528,7 +524,6 @@ extension TrialCampus {
         if r.method == "PUT" {
             try trCheck(flag.trText("status") == "OPEN", "反馈已处理")
             if r.body.trYes("remove") {
-                if key == "trialItems" { trialEndOffers(id, sale: false) }
                 trialRemoveContent(key, id)
             }
             flag["status"] = r.body.trYes("remove") ? "REMOVED" : "DISMISSED"
@@ -950,19 +945,8 @@ extension TrialCampus {
         default: return true
         }
     }
-    private func trialEndOffers(_ item: Int64, sale: Bool, except: Int64 = 0) {
-        for var offer in rows("trialMeetings") where offer.trNum("itemId") == item &&
-            offer.trNum() != except && trMeetMode(offer, "active") {
-            let done = sale && offer.trText("status") == "ACCEPTED"
-            offer["status"] = done ? "COMPLETED" : (except > 0 ? "DECLINED" : "CANCELLED")
-            trPut("trialMeetings", offer)
-            notify(offer.trNum("buyerId"), title: done ? "请确认收货" : "面交预约已结束", text: offer.trText("title"),
-                   target: "unipo://market/\(item)/meetings")
-        }
-    }
     private func trialMarket(_ r: TrialRequest) throws -> Any {
         let items = rows("trialItems").filter { !blocked($0.trNum("sellerId")) }
-        let meetings = trialMeetingList()
         let q = r.query, b = r.body
         switch r.trPart(1) {
         case "summary":
@@ -971,17 +955,14 @@ extension TrialCampus {
             }
             return ["listed": count("LISTED"), "reserved": count("RESERVED"), "offline": count("OFFLINE"),
                     "sold": count("SOLD"), "favorites": items.filter { $0.trIDs("saved").contains(who) }.count,
-                    "needsReply": meetings.filter { trMeetMode($0, "reply") }.count,
-                    "toMeet": meetings.filter { trMeetMode($0, "handover") }.count,
-                    "toReceive": meetings.filter { trMeetMode($0, "receive") }.count]
+                    "needsReply": 0, "toMeet": 0, "toReceive": 0]
         case "meetings":
             if r.method == "GET" {
-                let list = meetings.filter { (r.trQuery("itemId") == 0 || $0.trNum("itemId") == r.trQuery("itemId")) &&
+                let list = trialMeetingList().filter { (r.trQuery("itemId") == 0 || $0.trNum("itemId") == r.trQuery("itemId")) &&
                     trMeetMode($0, r.trMode) }
                 return page(list.map(trialMeetView), r)
             }
-            guard let offer = meetings.first(where: { $0.trNum() == r.trID(2) }) else { throw deny("预约已结束") }
-            return try trialMeetingChange(offer, r)
+            throw deny("当前仅支持通过商品私信联系")
         case "watches": return try trialWatches(r, items)
         case "items": break
         default: throw deny("找不到闲置")
@@ -1020,38 +1001,23 @@ extension TrialCampus {
             trPut("trialItems", item)
             return trialItemView(item)
         }
-        if r.trPart(3) == "meetings" {
-            try trVersion(item, b.trNum("listingVersion"))
-            try trCheck(status == "LISTED" && seller != who, "这件物品暂时不能预约")
-            try trCheck(!meetings.contains { $0.trNum("itemId") == id && trMeetMode($0, "active") }, "已有面交预约")
-            var offer: TrialRow = ["id": nextID(), "itemId": id, "sellerId": seller, "buyerId": who,
-                                   "title": item.trText("title"), "listingCents": item.trNum("priceCents"),
-                                   "revision": 0, "status": "REQUESTED", "proposedBySeller": false]
-            try trialProposal(&offer, b)
-            trPut("trialMeetings", offer)
-            notify(seller, title: "有同学想约你面交", text: item.trText("title"), target: "unipo://market/\(id)/meetings")
-            return trialMeetView(offer)
-        }
+        if r.trPart(3) == "meetings" { throw deny("当前仅支持通过商品私信联系") }
         try trCheck(seller == who, "仅卖家可以修改商品")
         if !new { try trVersion(item, r.method == "DELETE" ? r.trQuery("version") : b.trNum("version")) }
         if r.method == "DELETE" {
-            try trCheck(status != "RESERVED" && !meetings.contains { $0.trNum("itemId") == id &&
-                $0.trText("status") == "COMPLETED" && $0["receivedAt"] == nil }, "请先结束面交或等买家确认收货")
-            trialEndOffers(id, sale: false)
+            try trCheck(status != "RESERVED", "请先下架物品")
             state["trialItems"] = rows("trialItems").filter { $0.trNum() != id }
             return true
         }
         if r.trPart(3) == "status" {
             let target = b.trText("status")
             try trCheck(status != "SOLD" && ["LISTED", "OFFLINE", "SOLD"].contains(target), "已售物品不能重新上架")
-            if target != status { trialEndOffers(id, sale: target == "SOLD") }
             item["status"] = target
             if target == "LISTED" { item["arrival"] = "RELIST" }
         } else {
             try trCheck(["LISTED", "OFFLINE"].contains(status), "当前状态不能修改商品")
             try trCheck(!b.trText("title").isEmpty && (0...10_000_000).contains(b.trNum("priceCents")), "请核对商品名称和金额")
             try trCheckPhotos(b.trIDs("imageIds"), purpose: "market", keeping: item.trIDs("imageIds"))
-            if !new { trialEndOffers(id, sale: false) }
             if !new && b.trNum("priceCents") < item.trNum("priceCents") {
                 item["arrival"] = "DROP"
                 item["previousCents"] = item["priceCents"]
@@ -1064,72 +1030,6 @@ extension TrialCampus {
         item["version"] = item.trNum("version") + 1
         trPut("trialItems", item)
         return trialItemView(item)
-    }
-
-    private func trialProposal(_ offer: inout TrialRow, _ body: TrialRow) throws {
-        let now = Date(), at = ActivityTime.parse(body.trText("meetAt")) ?? .distantPast
-        let place = body.trText("place").trimmingCharacters(in: .whitespacesAndNewlines)
-        let price = body.trNum("offerCents")
-        try trCheck(at > now && at <= now.addingTimeInterval(30 * 86400) &&
-                    !place.isEmpty && place.utf16.count <= 80 && price >= 0 && price <= offer.trNum("listingCents"),
-                    "请核对面交时间、地点和金额")
-        try trCheck(at != ActivityTime.parse(offer.trText("meetAt")) || place != offer.trText("place") ||
-                    price != offer.trNum("priceCents"), "条件没有变化，可以直接确认预约")
-        offer["meetAt"] = body["meetAt"]
-        offer["place"] = place
-        offer["priceCents"] = price
-    }
-
-    private func trialMeetingChange(_ original: TrialRow, _ r: TrialRequest) throws -> TrialRow {
-        var offer = original
-        let seller = offer.trNum("sellerId") == who, action = r.query["action"] ?? ""
-        let peer = offer.trNum(seller ? "buyerId" : "sellerId")
-        let done = offer.trText("status") == "COMPLETED"
-        if r.trPart(3) == "thanks" {
-            try trCheck(done && offer["receivedAt"] != nil, "确认收货后才能致谢")
-            let key = seller ? "sellerThanks" : "buyerThanks", tag = r.body.trText("tag")
-            try trCheck(MarketMeeting.thanks.contains(tag), "请选择评价标签")
-            if offer.trText(key) == tag { return trialMeetView(offer) }
-            try trCheck(offer[key] == nil, "你已经评价过本次面交")
-            offer[key] = tag
-        } else if action == "RECEIVE" {
-            try trCheck(done && !seller, "仅买家可以确认收货")
-            if offer["receivedAt"] != nil { return trialMeetView(offer) }
-            offer["receivedAt"] = iso()
-        } else {
-            let proposal = r.trPart(3) == "proposal"
-            let revision = proposal ? r.body.trNum("revision") : r.trQuery("revision")
-            try trCheck(offer.trNum("revision") == revision, "面交提议有更新，请刷新后重试")
-            try trCheck(trMeetMode(offer, "reply") || (action == "CANCEL" && trMeetMode(offer, "active")), "请等待对方确认")
-            guard var item = trFind("trialItems", offer.trNum("itemId")) else { throw deny("闲置已不可见") }
-            let status = item.trText("status")
-            if proposal {
-                try trCheck(status == "LISTED" && trMeetMode(offer, "reply"), "当前不能修改面交提议")
-                try trialProposal(&offer, r.body)
-                offer["proposedBySeller"] = seller
-                // The revision identifies the terms being accepted. Status changes
-                // and receipts leave it untouched so clients can match the terms.
-                offer["revision"] = revision + 1
-            } else if action == "ACCEPT" {
-                try trCheck(status == "LISTED" && (ActivityTime.parse(offer.trText("meetAt")) ?? .distantPast) > Date(),
-                            "请重新确认面交时间和商品状态")
-                trialEndOffers(item.trNum(), sale: false, except: offer.trNum())
-                item["status"] = "RESERVED"
-                offer["status"] = "ACCEPTED"
-            } else if action == "CANCEL" || action == "DECLINE" {
-                if offer.trText("status") == "ACCEPTED" { item["status"] = "LISTED" }
-                offer["status"] = action == "CANCEL" ? "CANCELLED" : "DECLINED"
-            } else { throw deny("请选择面交操作") }
-            if status != item.trText("status") {
-                item["version"] = item.trNum("version") + 1
-                item["updatedAt"] = iso()
-                trPut("trialItems", item)
-            }
-        }
-        trPut("trialMeetings", offer)
-        notify(peer, title: "面交预约有更新", text: offer.trText("title"),
-               target: "unipo://market/\(offer.trNum("itemId"))/meetings")
-        return trialMeetView(offer)
     }
 
     private func trialWatches(_ r: TrialRequest, _ items: [TrialRow]) throws -> Any {

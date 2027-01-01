@@ -20,7 +20,7 @@ struct WallComposer: View {
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 if meeting {
-                    UniCounter("想再约 \(input.capacity) 位同学", value: $input.capacity, in: 1...20)
+                    UniCounter("想再约", unit: "位同学", value: $input.capacity, in: 1...20)
                 } else {
                     UniChoiceBar("寻物或招领", selection: $input.kind, [("LOST","我丢了"),("FOUND","我捡到")])
                 }

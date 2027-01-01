@@ -5,34 +5,29 @@ import UniPOUI
 struct ExchangeHub: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var refreshingSummary = UUID()
     @State private var loadedScope = ""
     private var scope: String { "\(auth.authenticationRevision):\(auth.profile?.schoolId ?? 0):\(filter)" }
     @State private var inventory = CommunityList<MarketItem>()
-    @State private var total: ExchangeSummary?
     @State private var filter = "全部"
-    @State private var problem: String?
     @State private var compose = false
     @State private var reload = 0
-    private let filters = ["全部", "在售", "已预留", "已下架", "已售"]
+    private let filters = ["全部", "在售", "已下架", "已售"]
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                stats
                 let stacked = typeSize >= .xxLarge
                 let links = stacked
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
                     : AnyLayout(HStackLayout(spacing: 8))
                 links {
                     UniNavigationLink { MarketBrowser(mode: "favorites") } label: {
-                        shortcut(total.map { "收藏 \($0.favorites)" } ?? "我的收藏", icon: "bookmark")
+                        shortcut("我的收藏", icon: "bookmark")
                     }.accessibilityIdentifier("market.favorites")
                     if !stacked { Spacer(minLength: 0) }
-                    UniNavigationLink { MeetingList() } label: { shortcut("面交记录", icon: "clock") }
-                    if !stacked { Spacer(minLength: 0) }
-                    UniNavigationLink { SourceInbox(type: "MARKET") } label: { shortcut("咨询", icon: "bubble.left") }
+                    UniNavigationLink { SourceInbox(type: "MARKET") } label: {
+                        shortcut("闲置咨询", icon: "bubble.left")
+                    }.accessibilityIdentifier("market.inquiries")
                 }
                 .padding(.horizontal, 18).padding(.vertical, 6)
                 .buttonStyle(TactileButton(scale: 0.98))
@@ -58,13 +53,9 @@ struct ExchangeHub: View {
             await load(false, clear: changed)
         }
         .onChange(of:auth.authenticationRevision) { _, _ in
-            inventory.clear(); total=nil; problem=nil; refreshingSummary=UUID(); compose=false
+            inventory.clear(); compose=false
         }
         .onReceive(NotificationCenter.default.publisher(for: .marketChanged)) { _ in reload += 1 }
-        .onReceive(NotificationCenter.default.publisher(for:.communityConfirmation)) { note in
-            if let event = note.object as? CommunityConfirmation, event.revision == auth.authenticationRevision,
-               case .listing = event.mark { Task { await updateSummary() } }
-        }
         .refreshable { await load(false) }
     }
 
@@ -75,68 +66,10 @@ struct ExchangeHub: View {
         }.font(.subheadline.weight(.medium)).frame(minHeight: 44).contentShape(Rectangle())
     }
 
-    private var stats: some View {
-        let stacked = typeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 0))
-        return VStack(alignment: .leading, spacing: 13) {
-            Text("面交安排").font(.title3.bold()).foregroundStyle(UniColor.ink).accessibilityAddTraits(.isHeader)
-            layout {
-                task("待答复", "reply", total?.needsReply)
-                if !stacked { UniColor.mist.frame(width: 1, height: 26) }
-                task("待见面", "handover", total?.toMeet)
-                if !stacked { UniColor.mist.frame(width: 1, height: 26) }
-                task("待收货", "receive", total?.toReceive)
-            }
-            if let problem {
-                Button { reload += 1 } label: {
-                    Label(problem, systemImage: "arrow.clockwise").font(.footnote).frame(minHeight: 44)
-                }.buttonStyle(TactileButton())
-            }
-            Divider()
-        }
-        .padding(.horizontal, 18).padding(.top, 14)
-    }
-
-    private func task(_ label: String, _ type: String, _ value: Int?) -> some View {
-        UniNavigationLink { MeetingList(mode: type) } label: {
-            VStack(spacing: 4) {
-                Text(value.map(String.init) ?? "–").font(.title2.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle((value ?? 0) > 0 ? UniColor.link : UniColor.ink)
-                    .contentTransition(reduced ? .identity : .numericText())
-                    .animation(reduced ? nil : UniMotion.feedback, value: value)
-                Text(label).font(.footnote).foregroundStyle(UniColor.secondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: 50, alignment: typeSize.isAccessibilitySize ? .leading : .center)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(TactileButton())
-        .accessibilityLabel(label)
-        .accessibilityValue(value.map(String.init) ?? "正在读取")
-    }
-
     private func load(_ more: Bool, clear: Bool = false) async {
-        let status = ["在售": "LISTED", "已预留": "RESERVED", "已下架": "OFFLINE", "已售": "SOLD"][filter]
+        let status = ["在售": "LISTED", "已下架": "OFFLINE", "已售": "SOLD"][filter]
         await inventory.reload(clear:clear,more:more,preservingWindow:!clear) { cursor in
             try await APIClient.shared.marketItems(mode: "mine", status: status, cursor: cursor)
-        }
-        guard !more, !Task.isCancelled else { return }
-        await updateSummary()
-    }
-
-    private func updateSummary() async {
-        let key = UUID()
-        refreshingSummary = key
-        let revision = auth.authenticationRevision
-        do {
-            let new = try await APIClient.shared.exchangeSummary()
-            if !Task.isCancelled, revision == auth.authenticationRevision, key == refreshingSummary {
-                total = new
-                problem = nil
-            }
-        } catch {
-            if !Task.isCancelled, revision == auth.authenticationRevision, key == refreshingSummary {
-                problem = "安排加载失败，点此重试"
-            }
         }
     }
 }
@@ -146,7 +79,8 @@ private struct InventoryRow: View {
     @State private var busy = false
     @State private var error: String?
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var confirm: String?
+    @Environment(AuthStore.self) private var auth
+    @State private var confirm: ListingChange?
     @State private var edit = false
 
     var body: some View {
@@ -167,25 +101,22 @@ private struct InventoryRow: View {
             }
             .buttonStyle(TactileButton(scale: 0.99))
             .accessibilityIdentifier("market.inventory.\(item.id)")
-            Label(item.handover + "  ·  " + item.location,systemImage:"mappin.and.ellipse")
+            Label(item.location,systemImage:"mappin.and.ellipse")
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
             let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) : AnyLayout(HStackLayout(spacing:10))
             actions {
-                UniNavigationLink("查看咨询") { SourceInbox(type: "MARKET",id:item.id) }.frame(maxWidth:.infinity,minHeight:40)
-                UniNavigationLink("面交记录") { MeetingList(itemID:item.id) }.frame(maxWidth:.infinity,minHeight:40)
-                if item.editable { Button("编辑物品") { edit=true }.frame(maxWidth:.infinity,minHeight:40) }
+                UniNavigationLink("查看咨询") { SourceInbox(type: "MARKET",id:item.id) }.frame(maxWidth:.infinity,minHeight:44)
+                if item.editable { Button("编辑物品") { edit=true }.frame(maxWidth:.infinity,minHeight:44) }
             }.font(.subheadline.weight(.medium)).buttonStyle(TactileButton()).disabled(busy)
             if item.active || item.status == "OFFLINE" {
                 actions {
                     if item.status == "OFFLINE" {
-                        Button { change("LISTED") } label: { Text("重新上架").frame(maxWidth:.infinity,minHeight:32) }
+                        Button { change(.relist) } label: { Text("重新上架").frame(maxWidth:.infinity,minHeight:32) }
                             .buttonStyle(UniAction(primary:true)).tint(ExchangeColor.green)
                     } else {
-                        Button { confirm = item.status == "RESERVED" ? "LISTED" : "OFFLINE" } label: {
-                            Text(item.status == "RESERVED" ? "取消预留" : "下架").frame(maxWidth:.infinity,minHeight:32)
-                        }
+                        Button { confirm = .takeDown } label: { Text("下架").frame(maxWidth:.infinity,minHeight:32) }
                     }
-                    Button { confirm="SOLD" } label: { Text("标记售出").frame(maxWidth:.infinity,minHeight:32) }
+                    Button { confirm = .sell } label: { Text("标记售出").frame(maxWidth:.infinity,minHeight:32) }
                     if busy { UniBusy() }
                 }.disabled(busy).font(.subheadline.bold()).buttonStyle(UniAction())
             }
@@ -194,25 +125,32 @@ private struct InventoryRow: View {
         }
         .padding(.horizontal, 16).padding(.top, 13)
         .onChange(of:item.version) { _, _ in confirm=nil; error=nil }
-        .uniConfirmationDialog(item.saleNotice(confirm ?? ""),
+        .uniConfirmationDialog(confirm?.prompt(for:item) ?? "",
                             isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
-                            titleVisibility: .visible, presenting: confirm) { status in
-            Button(status == "SOLD" ? "确认售出" : (status == "LISTED" ? "取消预留" : "确认下架"), role: .destructive) { change(status) }
+                            titleVisibility: .visible, presenting: confirm) { action in
+            Button(action.label, role: .destructive) { change(action) }
             Button("取消", role: .cancel) {}
         }
         .fullScreenCover(isPresented: $edit) { NavigationStack { MarketEditor(item: item, ownSheet: true) } }
     }
 
-    private func change(_ status: String) {
-        guard !busy else { return }
+    private func change(_ action: ListingChange) {
+        guard !busy, action.allowed(for:item, viewer:auth.profile?.id) else { return }
+        let revision = auth.authenticationRevision
         busy = true
         error = nil
         Task {
             defer { busy = false }
+            guard revision == auth.authenticationRevision else { return }
             do {
-                _ = try await APIClient.shared.changeSale(item, to: status)
+                let updated = try await APIClient.shared.changeSale(item, to:action.rawValue)
+                guard revision == auth.authenticationRevision else { return }
+                guard updated.id == item.id, updated.seller.id == item.seller.id, updated.mine,
+                      updated.status == action.rawValue else { throw URLError(.cannotParseResponse) }
                 NotificationCenter.default.post(name: .marketChanged, object: item.id)
-            } catch let issue { error = issue.localizedDescription }
+            } catch let issue {
+                if revision == auth.authenticationRevision { error = issue.localizedDescription }
+            }
         }
     }
 }

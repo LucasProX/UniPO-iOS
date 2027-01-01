@@ -222,12 +222,12 @@ struct PublicProfileView: View {
                 actions {
                     Button { Task { await toggleFollow() } } label: {
                         HStack(spacing: 7) {
-                            if followBusy { UniBusy().tint(.white) }
+                            if followBusy { UniBusy().tint(UniColor.actionInk) }
                             else { Image(systemName: value.relationship.symbolName) }
                             Text(value.relationship.title)
                         }
                         .uniFont(14, weight: .semibold)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(UniColor.actionInk)
                         .frame(maxWidth: .infinity, minHeight: 46)
                         .background(value.relationship == .notFollowing ? UniColor.actionFill : UniColor.selectedFill, in: Capsule())
                     }

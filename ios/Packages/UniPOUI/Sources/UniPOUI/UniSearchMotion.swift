@@ -27,6 +27,13 @@ private struct SearchMotion: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var width: CGFloat = 0
 
+    private var lens: some View {
+        Image(systemName: "magnifyingglass")
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(UniColor.inkSoft)
+            .frame(width: 44, height: 44)
+    }
+
     func body(content: Content) -> some View {
         let compact = activate != nil && progress >= 0.5
         let fraction: CGFloat = reduce ? (compact ? 1 : 0) : progress
@@ -39,28 +46,28 @@ private struct SearchMotion: ViewModifier {
             .background(UniColor.paper.opacity(min(1, fraction * 2)))
             .clipShape(SearchWindow(fraction: fraction, inset: inset))
             .overlay(alignment: .leading) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(UniColor.inkSoft)
-                    .frame(width: 44, height: 44)
-                    .offset(x: travel * fraction * sign)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-            .overlay(alignment: .leading) {
                 if !caption.isEmpty {
                     Text(caption).uniFont(15, weight: .semibold).foregroundStyle(UniColor.ink)
-                        .lineLimit(1).padding(.trailing, 52)
+                        .lineLimit(1)
+                        .frame(maxWidth: max(0, travel * fraction - 8), alignment: .leading)
                         .opacity(max(0, (fraction - 0.6) * 2.5))
                         .accessibilityHidden(!compact).allowsHitTesting(false)
                 }
             }
-            .overlay(alignment: .trailing) {
-                if compact, let activate {
+            .overlay(alignment: .leading) {
+                // Keep the control and its touch target on the same trajectory,
+                // including when a drag stops halfway through the collapse.
+                if let activate {
                     Button(action: activate) {
-                        Color.clear.frame(width: 44, height: 44).contentShape(Circle())
+                        lens.contentShape(Circle())
                     }
                     .buttonStyle(.plain).accessibilityLabel("展开搜索")
                     .accessibilityIdentifier("search.compact.open")
+                    .accessibilityHidden(!compact)
+                    .offset(x: travel * fraction * sign)
+                } else {
+                    lens.offset(x: travel * fraction * sign)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

@@ -471,7 +471,7 @@ struct ChatFinder: View {
                 HStack(spacing:6) {
                     SourceTitle(source:origin).frame(maxWidth:.infinity,alignment:.leading)
                     Button { self.origin = nil } label: {
-                        Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)
+                        UniBarGlyph(.clear).foregroundStyle(UniColor.secondary)
                             .frame(width:44,height:44).contentShape(Rectangle())
                     }.buttonStyle(TactileButton()).accessibilityLabel("移除内容限定")
                 }.padding(.leading,12).padding(.vertical,7)

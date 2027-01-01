@@ -130,7 +130,7 @@ struct ToolPhotos: View {
         if kind == .portrait { portrait }
         if kind == .stitch {
             Section {
-                UniCounter("拼接宽度 \(width) px", value: $width, in: 240...1920, step: 120)
+                UniCounter("拼接宽度", unit: "px", value: $width, in: 240...1920, step: 120)
             } footer: { Text("图片按上方顺序等宽拼接，最长 16,000 px，最多 1,200 万像素。") }
         }
         if kind == .resize {
@@ -228,7 +228,7 @@ struct ToolPhotos: View {
                         PhotoListEdit.remove.apply(to: &photos, id: item.id)
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+                    UniBarGlyph(.more, size: 20).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("第 \(index + 1) 张图片操作")
 

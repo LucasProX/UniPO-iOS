@@ -410,7 +410,7 @@ struct CampusComposer: View {
         case .dish:
             Section {
                 TextField("价格（元）", text: $price).keyboardType(.decimalPad)
-                UniCounter("当时排队 \(wait) 分钟", value: $wait, in: 0...180)
+                UniCounter("排队时长", unit: "分钟", value: $wait, in: 0...180)
             } footer: { Text("请填实际支付的价格，最多两位小数。") }
         case .place:
             CampusPinEditor(coordinate: $point)

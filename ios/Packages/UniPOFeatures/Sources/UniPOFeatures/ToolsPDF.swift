@@ -316,7 +316,7 @@ struct ToolPDF: View {
         let selected = page
         return Section {
             if count > 1 {
-                UniCounter("第 \(page) / \(count) 页", value: $page, in: 1...count)
+                UniCounter("页码", unit: "/ \(count) 页", value: $page, in: 1...count)
                 ScrollViewReader { reader in
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {

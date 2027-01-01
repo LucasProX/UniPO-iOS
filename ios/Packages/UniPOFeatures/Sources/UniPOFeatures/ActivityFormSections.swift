@@ -87,8 +87,8 @@ struct ActivityCoverPicker: View {
                         Image(uiImage: image).resizable().scaledToFit()
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         Button { preview = false } label: {
-                            Image(systemName: "xmark").font(.headline)
-                                .frame(width: 44, height: 44).background(.black.opacity(0.6), in: Circle())
+                            UniBarGlyph(.mediaClose)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
                         }
                         .foregroundStyle(.white).padding(14).accessibilityLabel("关闭预览")
                     }

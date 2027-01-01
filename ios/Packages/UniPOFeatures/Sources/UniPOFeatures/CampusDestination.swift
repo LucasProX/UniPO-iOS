@@ -6,7 +6,7 @@ enum CampusDestination: Hashable, Identifiable {
     case market, exchange, saved, sell
     case circles, myCircles, newChannel
     case growth, tools, activities, notices, poll, campus
-    case cat, dish, place, wall, letters, search, review, reports, applications, appointments
+    case cat, dish, place, wall, letters, search, review, reports, applications, marketInquiries
     case scanner
     case link(CampusLink)
 
@@ -58,7 +58,7 @@ enum CampusDestination: Hashable, Identifiable {
         case .search: SearchView(pushed: true)
         case .reports: MyReportsView()
         case .applications: GovernanceView()
-        case .appointments: CampusGate { MeetingList() }
+        case .marketInquiries: CampusGate { SourceInbox(type: "MARKET") }
         case .scanner: CampusScanner()
         case .link(let target): open(target)
         }
@@ -68,8 +68,8 @@ enum CampusDestination: Hashable, Identifiable {
     private func open(_ target: CampusLink) -> some View {
         switch target {
         case .reviewReceipt(let id): CampusGate { CommunityReceiptView(id: id) }
-        case .meetings(let id): CampusGate { MeetingList(itemID: id) }
-        case .market(let id): CampusGate { MarketProduct(id: id) }
+        // Legacy notifications can only reopen the item through its current access checks.
+        case .meetings(let id), .market(let id): CampusGate { MarketProduct(id: id) }
         case .group(let id): CampusGate { CampusGroupChat(id: id) }
         case .channel(let id): CampusGate { ChannelSpace(id: id) }
         case .resource(let circle, let file):
@@ -208,9 +208,9 @@ extension MessageSource {
             case "LETTER", "BUDDY": return .rose
             case "FOUND": return .peach
             case "LOST": return .aqua
-            default: return .iris
+            default: return .graphite
             }
-        default: return .iris
+        default: return .graphite
         }
     }
     var tint: Color { insetTone.ink }

@@ -32,7 +32,7 @@ PHOTOS = ("trial-01-home.png", "trial-02-profile.png", "trial-03-identities.png"
           "trial-33-file-preview.png", "trial-34-group-notice.png", "trial-35-inbox-search.png",
           "trial-36-direct-search.png", "trial-37-circle.png", "trial-38-discussion.png",
           "trial-39-resources.png", "trial-40-resource-preview.png", "trial-41-letter.png",
-          "trial-42-seller.png", "trial-43-meeting.png", "trial-44-favorites.png",
+          "trial-42-seller.png", "trial-43-market-chat.png", "trial-44-favorites.png",
           "trial-45-course-edit.png", "trial-46-course-day.png", "trial-47-roster.png",
           "trial-48-team.png", "trial-49-settings.png", "trial-50-subscriptions.png",
           "trial-51-passport.png", "trial-52-display.png", "trial-53-collection.png",

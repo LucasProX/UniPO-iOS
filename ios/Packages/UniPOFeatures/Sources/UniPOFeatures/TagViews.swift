@@ -72,7 +72,7 @@ struct TagPostsView: View {
                 } label: {
                     Label("发一条", systemImage: "plus")
                         .uniFont(13, weight: .semibold)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(UniColor.actionInk)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
                         .background(UniColor.selectedFill, in: Capsule())

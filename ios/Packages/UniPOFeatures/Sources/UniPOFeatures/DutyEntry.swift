@@ -245,7 +245,7 @@ struct OrganizerRow: View {
             Text(task.callToAction).font(.subheadline.weight(.semibold))
             Image(systemName:"chevron.right").font(.caption2.bold()).accessibilityHidden(true)
         }
-        .foregroundStyle(actionable ? Color.white : UniColor.link)
+        .foregroundStyle(actionable ? UniColor.actionInk : UniColor.link)
         .padding(.horizontal,13).padding(.vertical,8)
         .background(actionable ? UniColor.actionFill : UniColor.paper,
                     in:RoundedRectangle(cornerRadius:11,style:.continuous))

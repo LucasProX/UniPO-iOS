@@ -251,7 +251,7 @@ struct VisitHistoryView: View {
                 Button(role:.destructive) {
                     change(.forget(item.url))
                 } label: {
-                    Image(systemName:"xmark").font(.footnote).foregroundStyle(.secondary)
+                    UniBarGlyph(.close, size: 17).foregroundStyle(UniColor.secondary)
                         .frame(width:44,height:44).contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)

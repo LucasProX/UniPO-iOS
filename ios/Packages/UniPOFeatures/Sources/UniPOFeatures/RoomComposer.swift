@@ -53,8 +53,8 @@ struct RoomComposer: View {
             Image(systemName:icon).foregroundStyle(UniColor.link)
             Text(label).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength:0)
-            Button("移除",systemImage:"xmark.circle.fill",action:remove)
-                .labelStyle(.iconOnly).frame(width:44,height:44).foregroundStyle(.secondary)
+            UniBarButton(.clear, title: "移除", action: remove)
+                .buttonStyle(TactileButton()).foregroundStyle(UniColor.secondary)
         }.padding(.leading,18).padding(.trailing,8)
     }
 }

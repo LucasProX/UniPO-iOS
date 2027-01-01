@@ -33,7 +33,7 @@ struct CampusAttachmentView: View {
         case "FILE": return CampusDocumentFormat(suffix: card.resourceType).tone
         case "PRACTICE", "PLACE": return .aqua
         case "POLL": return .rose
-        default: return .iris
+        default: return .graphite
         }
     }
     private var accent: Color { tone.ink }
@@ -166,7 +166,7 @@ struct CampusAttachmentView: View {
                 .lineLimit(1).minimumScaleFactor(0.78)
         }
         if card.state == "RESERVED" {
-            Text("已预留").font(.caption.weight(.medium)).foregroundStyle(UniInsetAccent.sun.ink)
+            Text("暂不在售").font(.caption.weight(.medium)).foregroundStyle(UniInsetAccent.sun.ink)
         }
     }
 

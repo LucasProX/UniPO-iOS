@@ -94,7 +94,7 @@ private struct CampusLanding: View {
                             .uniFont(14).foregroundStyle(.white.opacity(0.9))
                     }.foregroundStyle(.white).padding(.vertical, 12)
                 }
-                .listRowBackground(LinearGradient(colors: [UniColor.artNavy, Color(hex: 0x472885)],
+                .listRowBackground(LinearGradient(colors: [UniColor.artNavy, Color(hex: 0x434347)],
                                                   startPoint: .leading, endPoint: .trailing))
             }
             Section("同学一起记录") {
@@ -301,7 +301,7 @@ struct CampusBoard: View {
                                     Text(kind == .poll && name == "最新" ? "全部" : name)
                                         .font(.subheadline.weight(selection == name ? .semibold : .regular))
                                         .fixedSize().padding(.horizontal,12).padding(.vertical,8)
-                                        .foregroundStyle(selection == name ? Color.white : UniColor.ink)
+                                        .foregroundStyle(selection == name ? UniColor.actionInk : UniColor.ink)
                                         .background(selection == name ? UniColor.actionFill : UniColor.paper,in:Capsule())
                                         .frame(minHeight:44).contentShape(Rectangle())
                                 }.buttonStyle(.plain)

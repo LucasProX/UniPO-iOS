@@ -112,7 +112,7 @@ private struct PilotForm: View {
             }
             UniSelectionField("渠道", selection:$channel,
                               [(Optional<PilotChannel>.none, "请选择")] + PilotChannel.allCases.map { (Optional($0), $0.rawValue) })
-            UniCounter("本机最多保留 \(days) 天", value: $days, in: 1...30)
+            UniCounter("本机最多保留", unit: "天", value: $days, in: 1...30)
             Text("请按获准期限设置。不填真实身份、手机号或学号。如果没有随机编号，请保持关闭。")
                 .uniFont(13).foregroundStyle(UniColor.secondary)
         }

@@ -215,7 +215,7 @@ struct WatchResults: View {
             UniMenuOption("移除提醒", systemImage:"trash", role:.destructive) {
                 if current() { pending = true }
             }
-        } label: { Image(systemName:"ellipsis") }.disabled(busy).accessibilityLabel("提醒选项")
+        } label: { UniBarGlyph(.more, size: 20) }.disabled(busy).accessibilityLabel("提醒选项")
     }
 
     @ViewBuilder private func browseDestination(_ page: BrowsePage) -> some View {

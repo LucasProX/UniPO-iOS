@@ -168,7 +168,7 @@ struct FollowUserRow: View {
                         else { Text(user.following ? "已关注" : followTitle) }
                     }
                     .uniFont(12, weight: .semibold)
-                    .foregroundStyle(user.following ? UniColor.ink : .white)
+                    .foregroundStyle(user.following ? UniColor.ink : UniColor.actionInk)
                     .frame(minWidth: 68, minHeight: 34)
                     .background(user.following ? UniColor.mist : UniColor.actionFill, in: Capsule())
                     .frame(minHeight: 44)

@@ -130,17 +130,16 @@ public extension MarketItem {
 
     func editNotice(price: Int) -> String {
         let changed = price == priceCents ? "" : "售价将从 \(CampusMoney.price(priceCents)) 改为 \(CampusMoney.price(price))。"
-        return changed + (status == "OFFLINE" ? "保存后仍为下架状态，需要重新上架才会展示。" : "保存后，未确认的预约都会取消。买家需要按新信息重新预约。")
+        return changed + (status == "OFFLINE" ? "保存后仍为下架状态，重新上架后才会展示。" : "保存后，其他同学会看到更新后的物品信息。")
     }
 
     func saleNotice(_ target: String) -> String {
         switch target {
-        case "LISTED": return "取消已确认的面交，让「\(title)」恢复在售？"
-        case "DELETE": return "删除「\(title)」后无法找回，未确认的预约也会取消。"
-        case "OFFLINE": return "下架「\(title)」会取消未确认的预约，之后可以重新上架。"
-        default:
-            let effect = status == "RESERVED" ? "面交将进入待买家确认状态。" : (status == "LISTED" ? "未确认的预约也会取消。" : "")
-            return "已经当面交付「\(title)」了吗？标记售出后不能重新上架。" + effect
+        case "LISTED": return "重新上架「\(title)」，让其他同学看到这件闲置？"
+        case "DELETE": return "删除「\(title)」后无法找回。"
+        case "OFFLINE": return "下架「\(title)」后，其他同学将无法在市场中看到它。你可以随时重新上架。"
+        case "SOLD": return "确认「\(title)」已售出？标记后不能重新上架。"
+        default: return "确认修改「\(title)」的状态？"
         }
     }
 }

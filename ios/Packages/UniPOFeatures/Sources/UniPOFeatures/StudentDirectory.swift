@@ -150,7 +150,7 @@ struct StudentDirectory: View {
                     if value.following { UniMenuOption("取消关注",role:.destructive) { unsubscribe=value } }
                     if lane == .followers && value.followedBy { UniMenuOption("移除粉丝",role:.destructive) { remove=value } }
                 } label: {
-                    Image(systemName:"ellipsis").frame(width:40,height:44).contentShape(Rectangle())
+                    UniBarGlyph(.more, size: 20).frame(width:40,height:44).contentShape(Rectangle())
                 }.accessibilityLabel("管理"+value.nickname+"的关注关系")
             }.fixedSize(horizontal:!type.isAccessibilitySize,vertical:false).font(.subheadline).disabled(working != nil)
         }.padding(.leading,16).padding(.trailing,5).padding(.vertical,11)

@@ -275,7 +275,7 @@ private struct UniDatePage: View {
             Text(String(format: "%02d", n)).uniFont(16, weight: selected ? .semibold : .regular)
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, minHeight: 45)
-                .foregroundStyle(selected ? Color.white : UniColor.ink)
+                .foregroundStyle(selected ? UniColor.actionInk : UniColor.ink)
                 .background(selected ? UniColor.actionFill : UniColor.paper, in: RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(TactileButton()).disabled(result == nil)
@@ -401,7 +401,7 @@ public struct UniMonthCalendar: View {
                     if let next { page = next; choosingMonth = false }
                 } label: {
                     Text("\(n)月").uniFont(16, weight: on ? .semibold : .regular)
-                        .foregroundStyle(on ? Color.white : UniColor.ink)
+                        .foregroundStyle(on ? UniColor.actionInk : UniColor.ink)
                         .frame(maxWidth: .infinity, minHeight: 46)
                         .background(on ? UniColor.actionFill : UniColor.paper, in: RoundedRectangle(cornerRadius: 11))
                 }
@@ -460,7 +460,7 @@ public struct UniMonthCalendar: View {
         return Button { choose(date) } label: {
             Text(large ? "\(day)日 周\(weekday)" : "\(day)")
                 .uniFont(large ? 15 : 16, weight: on || current ? .semibold : .regular)
-                .monospacedDigit().foregroundStyle(on ? Color.white : current ? UniColor.link : UniColor.ink)
+                .monospacedDigit().foregroundStyle(on ? UniColor.actionInk : current ? UniColor.link : UniColor.ink)
                 .frame(maxWidth: large ? .infinity : 42, minHeight: 42)
                 .background(on ? UniColor.actionFill : Color.clear,
                             in: RoundedRectangle(cornerRadius: large ? 13 : 21, style: .circular))

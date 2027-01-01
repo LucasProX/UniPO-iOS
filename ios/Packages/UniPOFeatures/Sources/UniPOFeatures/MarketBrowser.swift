@@ -15,6 +15,7 @@ struct MarketBrowser: View {
     @State private var text = ""
     @State private var searchFold: CGFloat = 0
     @State private var listMode = false
+    @State private var viewportWidth: CGFloat = 0
     @State private var firstPair: Int64?
     @State private var category = "全部"
     @State private var condition = ""
@@ -80,6 +81,7 @@ struct MarketBrowser: View {
                 .scrollTargetLayout()
                 .uniTrackSearch($searchFold)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
             .scrollPosition(id: $firstPair, anchor: .top)
             .scrollDismissesKeyboard(.immediately)
             .refreshable { await load(false); if available { await watches.refresh(auth) } }
@@ -193,7 +195,9 @@ struct MarketBrowser: View {
                              : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         return layout {
             ForEach(pair.items) { item in
-                listing(item).frame(maxWidth: .infinity, alignment: .topLeading)
+                listing(item)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .modifier(ListingArc(progress: !reduced && rows && item.id != pair.id ? 1 : 0))
             }
             if !stacked && pair.items.count == 1 {
                 Color.clear.frame(maxWidth: .infinity).frame(height: 1).accessibilityHidden(true)
@@ -203,13 +207,22 @@ struct MarketBrowser: View {
         .padding(.top, 10).padding(.bottom, rows ? 6 : 11)
     }
 
+    private func product(_ item: MarketItem) -> some View {
+        let column: CGFloat? = !wide && viewportWidth > 100 ? (viewportWidth - 42) / 2 : nil
+        return ProductTile(item: item, wide: wide, compactRow: rows, columnWidth: column)
+            .padding(rows ? 10 : 0)
+            .background {
+                Color.clear.uniInsetCard(.neutral, radius: 21).opacity(rows ? 1 : 0)
+            }
+            .listingSource(id: item.id, space: flight, reduce: reduced)
+    }
+
     private func listing(_ item: MarketItem) -> some View {
         ZStack(alignment: .topTrailing) {
             if mode == "favorites" {
                 // Removing the row must not pop a buyer who can still see the sold item.
                 Button { selectedFavorite = item.id } label: {
-                    ProductTile(item: item, wide: wide, compactRow: rows)
-                        .listingSource(id:item.id, space:flight, reduce:reduced)
+                    product(item)
                 }.buttonStyle(TactileButton(scale: 0.987))
                 .accessibilityIdentifier("market.saved.\(item.id)")
             } else {
@@ -217,13 +230,12 @@ struct MarketBrowser: View {
                     MarketProduct(id: item.id, initial: item)
                         .listingZoom(id:item.id, space:flight, reduce:reduced)
                 } label: {
-                    ProductTile(item: item, wide: wide, compactRow: rows)
-                        .listingSource(id:item.id, space:flight, reduce:reduced)
+                    product(item)
                 }.buttonStyle(TactileButton(scale: 0.987))
                 .accessibilityIdentifier("market.listing.\(item.id)")
             }
-            if !item.mine && (item.active || item.favorite) {
-                SaveListing(item: item, onImage: !rows) { saveError = $0 }
+            if !item.mine && (item.status == "LISTED" || item.favorite) {
+                SaveListing(item: item, onImage: true) { saveError = $0 }
                     .accessibilityIdentifier("market.tile.save.\(item.id)")
                     .padding(2)
             }
@@ -328,6 +340,20 @@ struct ListingPrice: View {
     }
 }
 
+/// The second item in each pair takes a small arc perpendicular to the
+/// layout transition. The displacement is zero at both resting positions.
+private struct ListingArc: ViewModifier, Animatable {
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+    func body(content: Content) -> some View {
+        let displacement = sin(min(1, max(0, progress)) * .pi)
+        return content.offset(x: -10 * displacement, y: -19 * displacement)
+    }
+}
+
 private struct ListingLayoutMark: View {
     let list: Bool
     var body: some View {
@@ -347,6 +373,7 @@ struct ProductTile: View {
     let item: MarketItem
     var wide = false
     var compactRow = false
+    var columnWidth: CGFloat? = nil
     var reason: String? = nil
     var unread = false
     @Environment(\.dynamicTypeSize) private var type
@@ -356,10 +383,11 @@ struct ProductTile: View {
         let layout = compactRow ? AnyLayout(HStackLayout(alignment: .top, spacing: 13))
                                 : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
         return layout {
-            cover.frame(width: compactRow ? 112 : nil)
+            cover.frame(width: compactRow ? min(112, columnWidth ?? 112) : columnWidth)
             VStack(alignment: .leading, spacing: 5) {
                 ListingPrice(item: item)
-                    .padding(.trailing, compactRow && !item.mine && (item.active || item.favorite) ? 37 : 0)
+                    .padding(.trailing, compactRow && !item.mine && (item.status == "LISTED" || item.favorite) ? 38 : 0)
+                    .frame(minHeight: compactRow ? 33 : 0, alignment: .leading)
                 Text(item.title).uniFont(wide ? 18 : 15, weight: .medium)
                     .foregroundStyle(UniColor.ink)
                     .lineLimit(wide ? 4 : 2, reservesSpace: !wide && !compactRow)
@@ -392,7 +420,7 @@ struct ProductTile: View {
             }
             .overlay(alignment: .bottomLeading) {
                 if let reason {
-                    Text(reason).font(.caption.bold()).foregroundStyle(.white)
+                    Text(reason).font(.caption.bold()).foregroundStyle(unread ? UniColor.actionInk : Color.white)
                         .padding(.horizontal, 9).padding(.vertical, 5)
                         .background(unread ? UniColor.actionFill : Color.black.opacity(solid ? 1 : 0.72), in: Capsule())
                         .padding(8)

@@ -38,7 +38,7 @@ public struct UniCommitLabel: View {
         }
         .uniFont(15, weight: .semibold)
         .multilineTextAlignment(.center)
-        .foregroundStyle(passiveInk ?? .white)
+        .foregroundStyle(passiveInk ?? UniColor.actionInk)
         .padding(.horizontal, 14).padding(.vertical, 9)
         .frame(minWidth: minWidth, maxWidth: stretch ? .infinity : nil, minHeight: height)
     }
@@ -57,10 +57,10 @@ public struct UniCommitLabel: View {
             }
             .overlay {
                 if pending {
-                    UniBusy().tint(.white).transition(.opacity)
+                    UniBusy().tint(UniColor.actionInk).transition(.opacity)
                 } else if success {
                     CommitTick().trim(from: 0, to: draw || reduced ? 1 : 0)
-                        .stroke(.white, style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
+                        .stroke(UniColor.actionInk, style: StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
                         .frame(width: 19, height: 14)
                         .transition(.opacity)
                 }

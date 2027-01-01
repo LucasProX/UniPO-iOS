@@ -59,43 +59,43 @@ struct CourseTone {
     func edge(_ appearance: ColorScheme) -> Color { appearance == .dark ? lightEdge : ink }
 
     static let skyPalette: [CourseTone] = {
-        let values = [0x6C4AE4, 0x04748C, 0xB63069, 0xAA4818, 0x8141C4, 0x985018, 0x5549CC, 0xBD3849] as [UInt32]
+        let values = [0x242426, 0x04748C, 0xB63069, 0xAA4818, 0x006C69, 0x985018, 0x685049, 0xBD3849] as [UInt32]
         return [
-            CourseTone("鸢尾", values[0], 0xEEEAFF, 0x342952, 0xCEBEFF),
+            CourseTone("石墨", values[0], 0xEFEFF1, 0x303033, 0xE2E2E6),
             CourseTone("冰湖", values[1], 0xDFF7FD, 0x143341, 0x94E9FF),
             CourseTone("桃花", values[2], 0xFFEBF4, 0x432536, 0xFFB9D5),
             CourseTone("晚霞", values[3], 0xFFECDD, 0x452B21, 0xFFCA9E),
-            CourseTone("风铃", values[4], 0xF5E9FF, 0x352640, 0xE0BAFF),
+            CourseTone("薄荷", values[4], 0xE3FAF5, 0x143637, 0x95EED9),
             CourseTone("杏子", values[5], 0xFFF2D9, 0x422F22, 0xFFDB96),
-            CourseTone("蓝莓", values[6], 0xECEBFF, 0x282743, 0xC0C0FF),
+            CourseTone("可可", values[6], 0xF5EEEA, 0x392D29, 0xEBD4C7),
             CourseTone("玫瑰", values[7], 0xFFE8E7, 0x40232C, 0xFFBCBF)
         ]
     }()
 
     static let lakePalette: [CourseTone] = {
-        let values = [0x007183, 0x6949D1, 0xAC4919, 0x5342BD, 0xA43883, 0x99501B, 0x5860CF, 0xBD3745] as [UInt32]
+        let values = [0x007183, 0x006762, 0xAC4919, 0x634238, 0xA43883, 0x99501B, 0x343437, 0xBD3745] as [UInt32]
         return [
             CourseTone("清泉", values[0], 0xE1F7FC, 0x123944, 0x78E6FE),
-            CourseTone("紫藤", values[1], 0xF1EBFF, 0x31264B, 0xD7C6FF),
+            CourseTone("浅滩", values[1], 0xE4FBF4, 0x153B36, 0xAAEFDF),
             CourseTone("柚子", values[2], 0xFFEEE3, 0x412A24, 0xFFD4BA),
-            CourseTone("桔梗", values[3], 0xECEBFF, 0x292745, 0xBCBAFF),
+            CourseTone("沙丘", values[3], 0xF5EEEA, 0x392921, 0xEDD2C2),
             CourseTone("木槿", values[4], 0xFDEAF7, 0x3F233B, 0xFFBFE8),
             CourseTone("星芒", values[5], 0xFFF2DE, 0x412E26, 0xFFDC9B),
-            CourseTone("水晶", values[6], 0xE8E8FF, 0x2B2848, 0xCAC9FF),
+            CourseTone("水晶", values[6], 0xECECEE, 0x303033, 0xE8E8EA),
             CourseTone("珊瑚", values[7], 0xFFE7EA, 0x482636, 0xFFBDC8)
         ]
     }()
 
     static let inkPalette: [CourseTone] = {
-        let values = [0x574572, 0x685994, 0x855371, 0x41394F, 0x865735, 0x615652, 0x604787, 0x8C4855] as [UInt32]
+        let values = [0x313134, 0x5B5D61, 0x855371, 0x202023, 0x865735, 0x615652, 0x415F62, 0x8C4855] as [UInt32]
         return [
-            CourseTone("紫墨", values[0], 0xF0ECF9, 0x322941, 0xD6CBE3),
-            CourseTone("浅藤", values[1], 0xEFEAF8, 0x342E43, 0xCCC0EF),
+            CourseTone("石墨", values[0], 0xEFEFF1, 0x303033, 0xD8D8DB),
+            CourseTone("碎银", values[1], 0xEDEFF1, 0x343538, 0xCED3D6),
             CourseTone("藕荷", values[2], 0xF7EAF1, 0x382933, 0xF2BEDB),
-            CourseTone("浓墨", values[3], 0xEBE9F0, 0x2A2735, 0xC7BDD5),
+            CourseTone("浓墨", values[3], 0xEBECEE, 0x262628, 0xECECEE),
             CourseTone("琥珀", values[4], 0xF8EEE4, 0x392F25, 0xEDD0AC),
             CourseTone("暖灰", values[5], 0xF4EFEC, 0x382F2F, 0xDAD1CB),
-            CourseTone("暮紫", values[6], 0xF1EDF9, 0x32263F, 0xD6BDEB),
+            CourseTone("林泉", values[6], 0xE5F1F2, 0x263539, 0xB8E3E6),
             CourseTone("烟霞", values[7], 0xF9ECF0, 0x3F2C32, 0xFBC9D6)
         ]
     }()

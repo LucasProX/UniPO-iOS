@@ -82,8 +82,7 @@ struct StudyLanding: View {
                         .accessibilityHidden(true)
                 }.frame(minHeight:44).contentShape(Rectangle())
             }.accessibilityIdentifier("study.currentRoute")
-            if let next = work.next(in:first) { practice(work,next) }
-            Divider()
+            if let next = work.next(in:first) { practice(work,next) } else { Divider() }
             UniNavigationLink { StudyJournalView(book:book,step:nil) } label: {
                 StudyWeekView(work:work).contentShape(Rectangle())
             }.accessibilityIdentifier("study.weekRecord")
@@ -94,33 +93,67 @@ struct StudyLanding: View {
 
     private func practice(_ work:StudyWorkspace,_ next:StudyStep) -> some View {
         let scheduled = work.status(next.id)?.scheduled
+        let tone: UniInsetAccent = scheduled == nil ? .graphite : .aqua
         let compact = size < .xxLarge
-        let layout = compact ? AnyLayout(HStackLayout(spacing:10))
+        let layout = compact ? AnyLayout(HStackLayout(spacing:11))
                              : AnyLayout(VStackLayout(alignment:.leading,spacing:9))
         return UniNavigationLink { StudyPracticeView(book:book,key:next.id) } label: {
             layout {
-                VStack(alignment:.leading,spacing:6) {
+                if compact {
+                    if scheduled == nil { practiceBook }
+                    else { UniInsetIcon("calendar.badge.clock",accent:tone,size:39) }
+                }
+                VStack(alignment:.leading,spacing:5) {
                     Text(next.title).font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
                         .fixedSize(horizontal:false,vertical:true)
-                    HStack(alignment:.firstTextBaseline,spacing:6) {
-                        Image(systemName:scheduled == nil ? "clock" : "calendar").accessibilityHidden(true)
+                    Group {
                         if let scheduled {
                             Text(scheduled,format:.dateTime.month().day().hour().minute())
                         } else {
                             Text("从 \(next.minutes) 分钟开始")
                         }
-                    }.font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                    }
+                    .font(.footnote).monospacedDigit().foregroundStyle(UniColor.secondary)
+                    .fixedSize(horizontal:false,vertical:true)
                 }
-                if compact { Spacer(minLength:0) }
-                Text(scheduled == nil ? "找空档" : "查看")
-                    .font(.footnote.weight(.semibold)).foregroundStyle(UniColor.link)
-                    .padding(.horizontal,12).padding(.vertical,7)
-                    .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:10,style:.continuous))
-                    .layoutPriority(1)
+                .frame(maxWidth:.infinity,alignment:.leading)
+                HStack(spacing:4) {
+                    Text(scheduled == nil ? "找空档" : "查看")
+                    Image(systemName:"chevron.right").font(.caption2).accessibilityHidden(true)
+                }
+                .font(.footnote.weight(.semibold)).foregroundStyle(tone.ink)
+                .layoutPriority(1)
             }
-            .frame(maxWidth:.infinity,alignment:.leading).padding(13)
-            .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+            .frame(maxWidth:.infinity,minHeight:44,alignment:.leading).padding(14)
+            .uniInsetCard(tone,radius:19)
+            .contentShape(Rectangle())
         }.accessibilityIdentifier("study.nextPractice")
+    }
+
+    private var practiceBook: some View {
+        let tone = UniInsetAccent.graphite
+        let cover = RoundedRectangle(cornerRadius:7,style:.continuous)
+        return ZStack {
+            cover.fill(tone.highlight.opacity(0.58)).rotationEffect(.degrees(12)).offset(x:4,y:-1)
+            ZStack(alignment:.leading) {
+                cover.fill(tone.illustration)
+                cover.strokeBorder(.white.opacity(0.46),lineWidth:1)
+                Capsule().fill(.white.opacity(0.46)).frame(width:1.5).padding(.leading,6)
+                VStack(alignment:.leading,spacing:3) {
+                    Capsule().fill(.white).frame(width:14,height:2)
+                    Capsule().fill(.white).frame(width:9,height:2)
+                }
+                .padding(.leading,11).offset(y:-7)
+                Capsule().fill(.white.opacity(0.9)).frame(height:3)
+                    .padding(.horizontal,3).offset(y:14)
+            }
+            .shadow(color:tone.bright.opacity(0.19),radius:3,y:2)
+            .rotationEffect(.degrees(-7)).offset(x:-2,y:1)
+        }
+        .frame(width:30,height:36)
+        .frame(width:41,height:42)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 
     private func door(_ title: String, _ icon: ServiceMark, _ page: StudyPageTarget) -> some View {

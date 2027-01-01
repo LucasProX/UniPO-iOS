@@ -47,7 +47,7 @@ struct CampusScanner: View {
                         Text("名片码 · 校园海报 · 活动签到码").font(.footnote)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 40)
-                    .foregroundStyle(.white).background(Color(hex: 0x271E39), in: RoundedRectangle(cornerRadius: 18))
+                    .foregroundStyle(.white).background(Color(hex: 0x262628), in: RoundedRectangle(cornerRadius: 18))
                 }.buttonStyle(.plain)
                 if auth.isAuthenticated {
                     Button("我的名片码",systemImage:"qrcode") { showPass = true }

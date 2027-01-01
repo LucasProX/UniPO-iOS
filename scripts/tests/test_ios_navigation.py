@@ -265,10 +265,35 @@ class PagePresentationTests(unittest.TestCase):
                          "accessibilityAction", "minHeight: compact ? 44 : 46"):
             self.assertIn(expected, controls)
         panel = (IOS / "Packages/UniPOUI/Sources/UniPOUI/UniCommandLayer.swift").read_text(encoding="utf-8-sig")
-        for expected in ("ScrollView", "private var owner:", "page.addChild(controller)",
+        for expected in ("ScrollView", "private var owner:", "isDescendant(of: view)",
+                         "controller.modalPresentationStyle = .overFullScreen",
+                         "page.present(controller, animated: false)", "page.presentedViewController == nil",
                          ".onChange(of: viewer)", "openedFor == viewer", "phase == .active",
                          ".onChange(of: enabled)", ".onChange(of: phase)", "dispose()", ".onDisappear"):
             self.assertIn(expected, panel)
+        for unsupported in ("page.addChild(", "page.view.addSubview(", "UIWindow(", "makeKeyAndVisible("):
+            self.assertNotIn(unsupported, panel)
+        # Dismissing a menu can immediately open another writer. Never fire a
+        # stale action when the source, presenter, window or account changed.
+        choice = panel.split("func choose(_ action: (() -> Void)?, for ticket: UUID)", 1)[1]
+        before, after = choice.split("host.dismiss(animated: false)", 1)
+        after = after.split("func dispose()", 1)[0]
+        self.assertNotIn("finish(action)", before)
+        for check in ("!selecting", "session == ticket", "page.presentedViewController === host",
+                      "host.presentedViewController == nil", "activationState == .foregroundActive"):
+            self.assertIn(check, before)
+        for check in ("self.session == ticket", "self.host === host", "self.owner === page",
+                      "self.window === window", "page.presentedViewController == nil",
+                      "activationState == .foregroundActive", "self.dispose()"):
+            self.assertLess(after.index(check), after.index("finish(action)"))
+        self.assertIn("session = nil", panel.split("private func detach()", 1)[1])
+        measurement = panel.split("GeometryReader { body in", 1)[1].split(".scrollBounceBehavior", 1)[0]
+        outline = panel.split("shape.strokeBorder(", 1)[1].split(".shadow(", 1)[0]
+        for decoration in (measurement, outline):
+            self.assertIn(".allowsHitTesting(false)", decoration)
+            self.assertIn(".accessibilityHidden(true)", decoration)
+        diagnostic = panel.split("func probe(_ point:", 1)[0].rsplit("#if ", 1)[1]
+        self.assertTrue(diagnostic.startswith("DEBUG && UNIPO_PERSONAL && targetEnvironment(simulator)"))
         for path, source in app_sources():
             with self.subTest(file=path.name):
                 self.assertNotRegex(source, r"\bMenu\s*[\(\{]")

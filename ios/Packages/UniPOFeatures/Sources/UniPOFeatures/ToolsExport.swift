@@ -113,7 +113,7 @@ struct ToolPrimaryStyle: ButtonStyle {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: 44)
             .padding(.horizontal, 10).padding(.vertical, 3)
-            .foregroundStyle(enabled ? Color.white : UniColor.secondary)
+            .foregroundStyle(enabled ? UniColor.actionInk : UniColor.secondary)
             .background(enabled ? UniColor.actionFill : UniColor.mist,
                         in: RoundedRectangle(cornerRadius: UniRadius.button, style: .continuous))
             .scaleEffect(configuration.isPressed && !still ? 0.98 : 1)

@@ -124,7 +124,7 @@ struct PostCardSearch: View {
                 .accessibilityIdentifier("compose.card.search")
             if !text.isEmpty {
                 Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    UniBarGlyph(.clear).frame(width: 44, height: 44).contentShape(Rectangle())
                 }.foregroundStyle(.secondary).accessibilityLabel("清空关键词")
             }
         }

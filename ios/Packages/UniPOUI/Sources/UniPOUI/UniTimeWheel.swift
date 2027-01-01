@@ -34,7 +34,7 @@ struct UniTimeWheel: View {
                 .padding(.horizontal, 5)
         }
         .padding(10)
-        .uniInsetCard(.iris, radius: 24)
+        .uniInsetCard(.graphite, radius: 24)
         .padding(.horizontal, 18)
     }
 
@@ -97,7 +97,8 @@ private struct MinuteDrum: UIViewRepresentable {
         private let feedback = UISelectionFeedbackGenerator()
 
         func configure(_ updated: MinuteDrum) {
-            let rebuild = source?.numbers != updated.numbers || source?.step != updated.step
+            let rebuild = source?.numbers != updated.numbers || source?.step != updated.step ||
+                source?.fontSize != updated.fontSize
             let shouldAlign = rebuild || source == nil || source?.selected != updated.selected
             source = updated
             guard let i = updated.numbers.firstIndex(of: updated.selected) else { return }
@@ -109,6 +110,7 @@ private struct MinuteDrum: UIViewRepresentable {
                     item.font = .monospacedDigitSystemFont(ofSize: updated.fontSize, weight: .semibold)
                     item.textAlignment = .center
                     item.isUserInteractionEnabled = false
+                    item.isAccessibilityElement = false
                     addSubview(item)
                     return item
                 }
@@ -142,11 +144,17 @@ private struct MinuteDrum: UIViewRepresentable {
         }
 
         private func styleNumbers() {
-            guard let source else { return }
+            guard let source, !labels.isEmpty else { return }
             let position = contentOffset.y / source.step
-            for (n, label) in labels.enumerated() {
+            let center = nearest(contentOffset.y)
+            let active = UIColor(UniColor.link)
+            let adjacent = UIColor(UniColor.secondary)
+            // Limit per-frame work to the five visible labels and one extra
+            // row on either side, including at the edges of a bounded hour.
+            for n in max(0, center - 3)...min(labels.count - 1, center + 3) {
+                let label = labels[n]
                 let distance = min(2.5, abs(CGFloat(n) - position))
-                label.textColor = UIColor(index == n ? UniColor.link : UniColor.secondary)
+                label.textColor = index == n ? active : adjacent
                 label.alpha = distance < 0.5 ? 1 : max(0.22, 0.94 - distance * 0.26)
                 let k = source.reduced ? 1 : 1 - distance * 0.12
                 label.transform = CGAffineTransform(scaleX: k, y: k)

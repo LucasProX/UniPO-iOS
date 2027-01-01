@@ -100,7 +100,7 @@ public struct UniAction: ButtonStyle {
         let fill = destructive ? UniColor.dangerFill : UniColor.actionFill
         return configuration.label
             .uniFont(small ? 13 : 15, weight: .semibold)
-            .foregroundStyle(primary ? Color.white : ink)
+            .foregroundStyle(primary ? (destructive ? Color.white : UniColor.actionInk) : ink)
             .padding(.horizontal, small ? 11 : 15)
             .padding(.vertical, small ? 6 : 10)
             .frame(minHeight: small ? 32 : 42)

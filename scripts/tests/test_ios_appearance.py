@@ -73,7 +73,15 @@ class IOSAppearanceTests(unittest.TestCase):
             self.assertContrast(self.colors["sentInk"][mode], self.colors["sentBubble"][mode], 7.0)
         for name in ("MessagesView", "RoomTranscript"):
             self.assertUses(source(name), "UniColor.sentInk", "UniColor.sentBubble")
-        forbidden = {"305FA2", "365F9E", "315F9F", "5786C5", "5E7848"}
+        forbidden = {"305FA2", "365F9E", "315F9F", "5786C5", "5E7848",
+                     "6040D2", "6C4AE4", "6E4BE5", "C3B3FF", "EBE6FF", "48396D"}
+        for role in ("actionFill", "actionInk", "sentBubble", "sentInk", "ink", "link",
+                     "paper", "surface", "secondary", "tertiary", "mist"):
+            for color in self.colors[role]:
+                rgb = bytes.fromhex(color)
+                self.assertLessEqual(max(rgb) - min(rgb), 6, (role, color))
+        self.assertEqual(self.colors["actionFill"], ("242426", "F4F4F5"))
+        self.assertEqual(self.colors["sentBubble"], ("F0F0F2", "333338"))
         for path in PACKAGES.glob("UniPO*/Sources/*/*.swift"):
             values = {v.upper() for v in re.findall(HEX + r"(?![a-fA-F0-9])", path.read_text(encoding="utf-8"))}
             self.assertFalse(forbidden & values, path.name)
@@ -85,7 +93,7 @@ class IOSAppearanceTests(unittest.TestCase):
                         "let destructive = configuration.role == .destructive",
                         "let ink = destructive ? UniColor.danger : UniColor.link",
                         "let fill = destructive ? UniColor.dangerFill : UniColor.actionFill",
-                        ".foregroundStyle(primary ? Color.white : ink)",
+                        ".foregroundStyle(primary ? (destructive ? Color.white : UniColor.actionInk) : ink)",
                         ".foregroundStyle(active ? UniColor.ink : UniColor.secondary)")
         match = re.search(r"\.background\(primary\?fill:ink\.opacity\(([\d.]+)\),", compact(interaction))
         self.assertIsNotNone(match, "Update the compositing test if the secondary button background changes")
@@ -94,12 +102,13 @@ class IOSAppearanceTests(unittest.TestCase):
         for mode in (0, 1):
             for ink, fill in (("link", "actionFill"), ("danger", "dangerFill")):
                 with self.subTest(mode=mode, ink=ink):
-                    self.assertContrast(WHITE, self.colors[fill][mode])
+                    text_on_fill = WHITE if fill == "dangerFill" else self.colors["actionInk"][mode]
+                    self.assertContrast(text_on_fill, self.colors[fill][mode], 4.5 if fill == "dangerFill" else 7)
                     text = self.colors[ink][mode]
                     for base in ("surface", "paper"):
                         self.assertContrast(text, composite(text, self.colors[base][mode], opacity))
         # The photo viewer is black even in light mode. Its retry button needs
-        # the opaque white-on-blue treatment, independent of inherited tint.
+        # a contrasting opaque treatment, independent of inherited tint.
         self.assertUses(source("PostMedia"), 'Button("重新加载") { reload += 1 }.buttonStyle(UniAction(primary: true))')
 
     def test_each_course_look_has_eight_readable_named_colors(self):

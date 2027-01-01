@@ -55,8 +55,13 @@ struct MarketEditor: View {
         return input != baseline
     }
     private var protectsExit: Bool { busy || changed }
+    private var listingWarning: String? {
+        if draft.location.utf16.count > 80 { return "校区最多填写 80 个字符" }
+        return draft.listingDetails.warning
+    }
+
     private var canSubmit: Bool {
-        guard active, draft.warning == nil, editingVersion == item?.version else { return false }
+        guard active, listingWarning == nil, editingVersion == item?.version else { return false }
         guard let item else { return true }
         return item.editable && item.seller.id == page?.space.owner && changed
     }
@@ -136,19 +141,17 @@ struct MarketEditor: View {
         .padding(.horizontal, 16).padding(.vertical, 3).uniGroupedSurface()
     }
 
-    private var handover: some View {
+    private var attributes: some View {
         VStack(alignment: .leading, spacing: 0) {
             UniSelectionField("分类", selection: $draft.category, values: MarketItem.categories, inline: true) { $0 }
             UniInsetRule()
             UniSelectionField("成色", selection: $draft.condition, values: MarketItem.conditions, inline: true) { $0 }
             UniInsetRule()
-            Text("交接").uniFont(15, weight: .medium).foregroundStyle(UniColor.ink).padding(.top, 14)
-            UniChoiceBar("交接", selection: $draft.handover, values: MarketItem.handovers) { $0 }
             HStack(spacing: 9) {
                 Image(systemName: "mappin.and.ellipse").foregroundStyle(UniColor.secondary).accessibilityHidden(true)
-                TextField("交接地点", text: $draft.location,
-                          prompt: Text("交接地点，如图书馆一楼大厅").foregroundColor(UniColor.tertiary), axis: .vertical)
-                    .font(.subheadline).lineLimit(1...3).accessibilityLabel("交接地点")
+                TextField("所在校区", text: $draft.location,
+                          prompt: Text("所在校区（选填）").foregroundColor(UniColor.tertiary), axis: .vertical)
+                    .font(.subheadline).lineLimit(1...3).accessibilityLabel("所在校区，选填")
             }
             .padding(.horizontal, 12).frame(minHeight: 44)
             .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 12)).padding(.top, 8)
@@ -161,8 +164,8 @@ struct MarketEditor: View {
             VStack(alignment: .leading, spacing: 12) {
                 listingDetails
                 terms
-                handover
-                Label("发布时上传照片。请遮住证件和联系方式，约在校内公共场所见面，面交前请勿收取定金。",
+                attributes
+                Label("请遮住照片里的证件和联系方式。感兴趣的同学可以通过私信联系你。",
                       systemImage: "shield")
                     .font(.footnote).foregroundStyle(UniColor.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 5)
@@ -196,10 +199,7 @@ struct MarketEditor: View {
                     Text("正在读取物品信息…").foregroundStyle(.secondary).font(.caption)
                 } else if editingVersion != item?.version {
                     Text("物品已更新，请重新打开编辑页核对。").foregroundStyle(UniColor.danger).font(.caption)
-                } else if let warning = draft.warning { Text(warning).foregroundStyle(.secondary).font(.caption) }
-                else if changed && item?.status == "LISTED" {
-                    Text("保存会取消未确认的预约。").font(.caption).foregroundStyle(.secondary)
-                }
+                } else if let warning = listingWarning { Text(warning).foregroundStyle(.secondary).font(.caption) }
                 HStack(spacing: 14) {
                     if item == nil {
                         Button("存草稿") { Task { await saveDraft() } }
@@ -209,13 +209,13 @@ struct MarketEditor: View {
                     }
                     Button { if item != nil { confirming=true } else { Task { await submit() } } } label: {
                         HStack(spacing: 8) {
-                            if busy { UniBusy().tint(.white).accessibilityHidden(true) }
+                            if busy { UniBusy().tint(UniColor.actionInk).accessibilityHidden(true) }
                             Text(busy ? "正在处理…" : item == nil ? "发布物品" : "保存修改")
                                 .uniFont(16, weight: .semibold)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.vertical, 10)
-                        .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 46)
+                        .foregroundStyle(UniColor.actionInk).frame(maxWidth: .infinity, minHeight: 46)
                         .background(ExchangeColor.night, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
                     }.buttonStyle(TactileButton(preserveBusyLabel: busy)).disabled(!canSubmit)
                     .accessibilityIdentifier("market.editor.submit")
@@ -450,7 +450,7 @@ struct MarketEditor: View {
             let savedItem = try await APIClient.shared.saveMarketItem(item, title:current.title.strip,
                 description:current.detail.strip, category:current.category, condition:current.condition,
                 priceCents:value, originalPriceCents:CampusMoney.cents(current.original), handover:current.handover,
-                location:current.location.strip, images:current.images.compactMap(\.uploaded), requestKey:current.key,
+                location:current.listingDetails.location.strip, images:current.images.compactMap(\.uploaded), requestKey:current.key,
                 expectedSchoolId:ticket.space.school,expectedRevision:ticket.revision)
             guard savedItem.id > 0, savedItem.mine, savedItem.seller.id == ticket.space.owner,
                   item == nil || item?.id == savedItem.id else {

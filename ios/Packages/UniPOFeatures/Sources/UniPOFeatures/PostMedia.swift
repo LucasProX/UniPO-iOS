@@ -106,11 +106,8 @@ struct PostImageViewer: View {
                 }
                 Spacer()
                 Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .uniFont(15, weight: .bold)
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(.black.opacity(0.62), in: Circle())
+                    UniBarGlyph(.mediaClose)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("关闭")
             }

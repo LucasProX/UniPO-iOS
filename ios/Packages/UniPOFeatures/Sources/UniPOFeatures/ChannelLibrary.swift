@@ -440,7 +440,7 @@ struct ChannelFileCard: View {
                     UniMenuOption("移除文件", systemImage: "trash", role: .destructive) { remove = true }
                 }
             } label: {
-                Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle())
+                UniBarGlyph(.more, size: 20).frame(width:44,height:44).contentShape(Rectangle())
             }.accessibilityLabel("文件选项")
         }
     }

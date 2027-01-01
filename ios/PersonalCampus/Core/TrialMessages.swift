@@ -10,8 +10,8 @@ extension TrialCampus {
         state["trialThreads"] = [pair(881, 1, 2), pair(882, 1, 6), pair(883, 1, 3), pair(884, 2, 8)]
         state["trialDirect"] = starterDirectMessages()
         state["trialNotifications"] = [
-            ["id": 894, "userId": 1, "actorId": 2, "title": "有人想和你面交", "body": "高数上下册，附错题笔记",
-             "category": "SYSTEM", "type": "MARKET_MEET", "target": "unipo://market/802/meetings",
+            ["id": 894, "userId": 1, "actorId": 2, "title": "有人咨询了你的闲置", "body": "高数上下册，附错题笔记",
+             "category": "SYSTEM", "type": "MARKET", "target": "unipo://market/802",
              "createdAt": iso(-420), "read": false],
             ["id": 895, "userId": 1, "title": "图书馆的三位监考员，选谁？", "body": "校园猫咪投票进行中。",
              "category": "SYSTEM", "type": "SYSTEM", "target": "unipo://entry/841", "createdAt": iso(-5400), "read": true]
@@ -73,9 +73,9 @@ extension TrialCampus {
             room["notice"] = notice
         }
         change("trialNotifications",id:894) { item in
-            guard item.localID("userId") == 1, item.localText("type") == "MARKET_MEET",
+            guard item.localID("userId") == 1, ["MARKET", "MARKET_MEET"].contains(item.localText("type")),
                   item.localText("title") == "小满同学想和你面交" else { return }
-            item["title"] = "有人想和你面交"
+            item["title"] = "有人咨询了你的闲置"
             item["actorId"] = 2
         }
     }
@@ -102,9 +102,19 @@ extension TrialCampus {
         }
         let mine = records.filter { $0.trNum("userId") == who }.map { row -> TrialRow in
             var view = row
-            if row.trText("type") == "MARKET_MEET", let actor = view.removeValue(forKey:"actorId") as? NSNumber,
-               let buyer = trialVisibleStudent(actor.int64Value) {
-                view["title"] = buyer.trText("nickname") + "想和你面交"
+            let actor = view.removeValue(forKey:"actorId") as? NSNumber
+            if row.trNum() == 894, row.trNum("userId") == 1, ["MARKET", "MARKET_MEET"].contains(row.trText("type")) {
+                view["type"] = "MARKET"
+                view["target"] = "unipo://market/802"
+                view["title"] = "有人咨询了你的闲置"
+                if let actor, let buyer = trialVisibleStudent(actor.int64Value) {
+                    view["title"] = buyer.trText("nickname") + " 咨询了你的闲置"
+                }
+            } else if let url = URL(string:row.trText("target")), case .meetings(let id)? = CampusLink(url:url) {
+                view["type"] = "MARKET"
+                view["target"] = "unipo://market/\(id)"
+                view["title"] = "闲置状态更新"
+                view["body"] = "打开物品，查看当前状态。"
             }
             return view
         }
@@ -146,13 +156,7 @@ extension TrialCampus {
         case "MARKET":
             guard let listing = trFind("trialItems", id), [who, peer].contains(listing.trNum("sellerId")),
                   ["LISTED", "RESERVED", "SOLD"].contains(listing.trText("status")) else { return nil }
-            if draft && listing.trText("status") != "LISTED" {
-                let allowed = rows("trialMeetings").contains { meeting in
-                    meeting.trNum("itemId") == id && [who, peer].contains(meeting.trNum("buyerId")) &&
-                        ["ACCEPTED", "COMPLETED"].contains(meeting.trText("status"))
-                }
-                if !allowed { return nil }
-            }
+            if draft && listing.trText("status") != "LISTED" { return nil }
             result["title"] = listing["title"]
             result["priceCents"] = listing["priceCents"]
             result["itemNote"] = listing.trText("condition") + " · " + listing.trText("location")

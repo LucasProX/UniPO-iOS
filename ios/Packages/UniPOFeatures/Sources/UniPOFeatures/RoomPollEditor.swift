@@ -100,7 +100,7 @@ struct RoomPollEditor: View {
 
     private var timeChoices: some View {
         Section {
-            UniCounter("每次 \(minutes) 分钟",value:$minutes,in:15...240,step:5)
+            UniCounter("每次时长", unit: "分钟",value:$minutes,in:15...240,step:5)
             ForEach(slots.indices,id:\.self) { index in
                 VStack(alignment:.leading,spacing:5) {
                     HStack {
