@@ -11,6 +11,11 @@ on:
         description: "确认本次需要真机包，请输入 main 并选择 main 分支"
         type: string
         required: true
+      intel_host:
+        description: "若 Apple 芯片的云端 Mac 排队超时，改用标准 Intel Mac 编译同一款 iPhone 包"
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -23,7 +28,7 @@ jobs:
       github.actor == 'LucasProX' && github.triggering_actor == 'LucasProX' &&
       github.event.repository.private == false && github.event.repository.fork == false &&
       github.event_name == 'workflow_dispatch' && inputs.build_ipa == true && inputs.confirm_main == 'main'
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel_host && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 25
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
