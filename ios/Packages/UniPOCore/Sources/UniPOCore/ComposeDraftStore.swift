@@ -58,6 +58,7 @@ public struct ComposeDraft: Codable, Equatable {
     public var attachmentUrl: String?
     public var labelText: String?
     public var boardTarget: Int64?
+    public var anonymous: Bool? = nil
 
     public init(board: String, title: String, content: String, tags: [String], images: [String], link: PostLink?, wall: WallInput? = nil, attachmentUrl: String? = nil, labelText: String? = nil) {
         self.labelText = labelText

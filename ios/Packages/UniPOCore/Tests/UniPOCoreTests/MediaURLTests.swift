@@ -31,6 +31,17 @@ final class MediaURLTests: XCTestCase {
         XCTAssertNil(MediaURL.previewLongEdge(width:230,height:0,for:cell))
     }
 
+    func testVersionedPrivateDTOsRebuildLocalIDWithoutCopyingTheURL() {
+        let path = "/api/media/218/content?v=ca14062d-9635-441f-8f74-1e0e20bc6845.jpg"
+        XCTAssertEqual(MediaURL.localID(path),218)
+        XCTAssertEqual(MediaURL.localID(path + "&size=720"),218)
+        XCTAssertNil(MediaURL.localID(path + "&circle=33"))
+        XCTAssertNil(MediaURL.localID("//untrusted" + path))
+        XCTAssertNil(MediaURL.localID(path + "#fragment"))
+        XCTAssertNil(MediaURL.localID(path + "&size=360&size=720"))
+        XCTAssertNil(MediaURL.localID("/api/media/218/content?v=/other.jpg"))
+    }
+
     func testCirclePhotoCanOnlyBeRebuiltWithItsExactPositiveScope() throws {
         let source = "/api/media/218/content?circle=33"
         XCTAssertNil(MediaURL.localID(source))

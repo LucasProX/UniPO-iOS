@@ -69,6 +69,7 @@ extension APIClient {
                                condition: String, priceCents: Int, originalPriceCents: Int?, handover: String,
                                location: String, images: [Int64], requestKey: String,
                                expectedSchoolId: Int64? = nil, expectedRevision: UInt64? = nil) async throws -> MarketItem {
+        let fence = try await checkPublication([title,description,location],school:expectedSchoolId,revision:expectedRevision)
         var body: [String: Any] = [
             "title": title, "description": description, "category": category, "condition": condition,
             "priceCents": priceCents, "handover": handover, "location": location, "imageIds": images
@@ -77,10 +78,10 @@ extension APIClient {
         if let item {
             body["version"] = item.version
             return try await request(path: "market/items/\(item.id)", method: "PUT", body: body,
-                                     expectedRevision: expectedRevision)
+                                     expectedRevision: fence)
         }
         return try await createInSchool("market/items",body:body,expectedSchoolId:expectedSchoolId,
-                                        expectedRevision:expectedRevision,headers:["Idempotency-Key":requestKey])
+                                        expectedRevision:fence,headers:["Idempotency-Key":requestKey])
     }
 
     public func favoriteMarketItem(_ id: Int64, enabled: Bool,
@@ -200,9 +201,10 @@ extension APIClient {
         if let file { fields["fileId"] = file }
         if let labels { fields["labels"] = labels }
         if let replyTo { fields["replyToId"] = replyTo }
+        let fence = try await checkPublication([title,content] + (labels ?? []))
         return try await request(path: "circles/\(circle)/topics", method: "POST",
                                  query: parameters(["parentId": parent.map(String.init)]),
-                                 body: fields, headers: ["Idempotency-Key": key])
+                                 body: fields, headers: ["Idempotency-Key": key], expectedRevision:fence)
     }
 
     public enum TopicControl: String { case lock, like, favorite, pin }

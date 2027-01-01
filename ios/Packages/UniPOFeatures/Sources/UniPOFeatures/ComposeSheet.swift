@@ -38,6 +38,8 @@ struct ComposeSheet: View {
     @State private var content = ""
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @State private var anonymous = false
+    @State private var switchingLetter = false
     @State private var heldForReview = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var imageURLs: [String] = []
@@ -103,6 +105,7 @@ struct ComposeSheet: View {
     private var draft: ComposeDraft {
         var value = ComposeDraft(board: board, title: title, content: content, tags: tags, images: imageURLs, link: link, wall: wall, attachmentUrl: attachmentURL, labelText: tagDraft)
         value.boardTarget = intendedTarget
+        value.anonymous = isLetter && anonymous ? true : nil
         return value
     }
 
@@ -110,6 +113,7 @@ struct ComposeSheet: View {
 
     private var canPublish: Bool {
         !completed && resumeIssue == nil && !letterNeedsSchool && !auth.isSessionRecoveryPending &&
+        (!isItem || !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) &&
         scene == .active && draftFailure == nil && (editing != nil || (target != nil && !needsTargetConfirmation)) &&
         draftOwner == auth.profile?.id && draftSchool == auth.profile?.schoolId &&
         !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -137,7 +141,10 @@ struct ComposeSheet: View {
         return String(first.prefix(32))
     }
 
-    private var mainTopics: [String] { CampusLane.choices.map(\.title) }
+    private var isItem: Bool { editing?.wall?.isItem == true || ["LOST","FOUND"].contains(wall?.kind ?? "") }
+    private var mainTopics: [String] {
+        CampusLane.choices.map(\.title).filter { !["失物招领","表白墙","求助","找搭子"].contains($0) }
+    }
     private var labels: [String] { CampusLabels.split(tagDraft) }
 
     private func values(for raw: [String]) -> (lane: [String], text: String) {
@@ -160,7 +167,7 @@ struct ComposeSheet: View {
         if let prior = editing?.wall {
             Label(prior.label(), systemImage: "lock.fill").font(.footnote).foregroundStyle(.secondary)
         } else if editing == nil, link == nil {
-            if !isLetter && !initialTags.contains("表白墙") {
+            if !isLetter && wall == nil && !initialTags.contains("表白墙") {
                 StripPicker(labels: mainTopics, selected: tags.first ?? "日常", inset: 0, revealOnOpen:true, pick: changeTopic)
             }
             if let value = wall {
@@ -169,7 +176,14 @@ struct ComposeSheet: View {
         }
     }
 
+    @State private var publication: SentPublication?
+
     var body: some View {
+        if let publication { PublicationLanding(receipt: publication) }
+        else { editorPage }
+    }
+
+    private var editorPage: some View {
         NavigationStack {
             Group {
                 if scene == .background || (linkInitialized && (draftOwner != auth.profile?.id || draftSchool != auth.profile?.schoolId)) {
@@ -183,7 +197,7 @@ struct ComposeSheet: View {
                     signedOut
                 }
             }
-            .navigationTitle(isLetter ? "校园来信" : (editing == nil ? "发一条校园 PO" : "编辑 PO"))
+            .navigationTitle(isLetter ? "校园来信" : (isItem ? "失物招领" : (editing == nil ? "发一条校园 PO" : "编辑 PO")))
             .onAppear {
                 guard !linkInitialized else { return }
                 linkInitialized = true
@@ -194,6 +208,7 @@ struct ComposeSheet: View {
                     board = editing.board
                     title = editing.title
                     content = editing.content
+                    anonymous = editing.anonymous == true
                     tags = editing.isLetter ? [LetterStamp.topic, editing.stamp.rawValue] : [editing.campusLane.title]
                     tagDraft = editing.authorLabels.joined(separator: " ")
                     imageURLs = editing.images?.filter { !$0.isEmpty } ?? []
@@ -237,6 +252,7 @@ struct ComposeSheet: View {
                     content = saved.content
                     let prior = values(for: saved.tags)
                     tags = prior.lane
+                    anonymous = saved.anonymous == true
                     tagDraft = saved.labelText ?? prior.text
                     imageURLs = saved.images
                     link = saved.link
@@ -264,11 +280,24 @@ struct ComposeSheet: View {
                 let expected = WallInput.make(tag: current, found: wall?.kind == "FOUND")
                 if expected?.kind != wall?.kind { wall = expected }
             }
-            .uniAlert("以「\(auth.profile?.nickname ?? "")」署名投递？", isPresented: $confirmingLetter) {
+            .uniAlert("切换署名需要重新选图", isPresented:$switchingLetter) {
+                Button("保留原方式",role:.cancel) { }
+                Button("移除配图并切换") {
+                    guard !isUploading, !isSubmitting, editing == nil, isLetter,
+                          draftOwner == auth.profile?.id, draftSchool == auth.profile?.schoolId else { return }
+                    imageURLs = []
+                    pickerItems = []
+                    anonymous.toggle()
+                }
+            } message: {
+                Text("匿名图片和普通照片分开保存。这次会移除已选配图，正文不受影响。")
+            }
+            .uniAlert(anonymous ? "匿名投递这封信？" : "以「\(auth.profile?.nickname ?? "")」署名投递？", isPresented: $confirmingLetter) {
                 Button("取消", role: .cancel) { }
                 Button("确认投递") { Task { await submit() } }
             } message: {
-                Text("审核通过后，本校同学可以看到你的昵称、文字和配图，并能向你发私信。请确认没有暴露他人身份或私人行踪。")
+                Text(anonymous ? "同学和审核员都看不到你的账号。请检查正文和照片中是否留下了姓名、证件或联系方式。"
+                     : "审核通过后，本校同学可以看到你的昵称、文字和配图，并能向你发私信。请确认没有暴露他人身份或私人行踪。")
             }
             .fullScreenCover(isPresented: $pickingLink,onDismiss:closeOnSchoolChange) {
                 CampusAttachmentPicker(currentID: editing?.id, pick: { value in
@@ -314,6 +343,9 @@ struct ComposeSheet: View {
                 errorMessage = nil
             }
             .task(id: auth.isAuthenticated) {
+                if let page = CampusEditorSession(auth) {
+                    _ = try? await APIClient.shared.schoolWordList(school:page.space.school,expectedRevision:page.revision)
+                }
                 #if DEBUG
                 if auth.isAuthenticated,
                    ProcessInfo.processInfo.arguments.contains("-upload-image"),
@@ -430,13 +462,32 @@ struct ComposeSheet: View {
                         Label("原稿范围与校园来信不符，另存为本校来信",systemImage:"doc.on.doc")
                             .font(.subheadline).frame(minHeight:44)
                     }
-                } else if !isLetter { boardChoice }
+                } else if !isLetter && !isItem { boardChoice }
 
                 wallFields
 
                 if isLetter {
                     LetterPaper(title: $title, content: $content,
-                                stamp: Binding(get: { stamp }, set: { setStamp($0) }), author: auth.profile?.nickname ?? "")
+                                stamp: Binding(get: { stamp }, set: { setStamp($0) }),
+                                author: anonymous ? "匿名同学" : auth.profile?.nickname ?? "")
+                    if editing == nil {
+                        Toggle(isOn:Binding(get:{ anonymous }, set:{ value in
+                            guard value != anonymous, !isUploading, !isSubmitting else { return }
+                            if imageURLs.isEmpty { anonymous = value }
+                            else { switchingLetter = true }
+                        })) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label("匿名投递", systemImage: "theatermasks").font(.subheadline.weight(.semibold))
+                                Text("对同学和审核员隐藏身份，信下回复也匿名。")
+                                    .font(.caption).foregroundStyle(UniColor.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .tint(UniColor.actionFill).padding(14)
+                        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .disabled(attachmentURL != nil || link != nil || isUploading || isSubmitting)
+                        .accessibilityIdentifier("letter.anonymous")
+                    }
                 } else {
                     postBody
                 }
@@ -454,8 +505,7 @@ struct ComposeSheet: View {
                 }
 
                 writingTools
-                UniInsetRule()
-                tagEditor
+                if !isItem { UniInsetRule(); tagEditor }
             }
             .padding(.horizontal, 18).padding(.top, 9).padding(.bottom, 24)
         }
@@ -466,10 +516,11 @@ struct ComposeSheet: View {
     private var postBody: some View {
         VStack(alignment: .leading, spacing: 9) {
             TextField("PO 标题", text: $title,
-                      prompt: Text("加一个标题（选填）").foregroundColor(UniColor.tertiary), axis: .vertical)
+                      prompt: Text(isItem ? "写下物品名称和特征" : "加一个标题（选填）").foregroundColor(UniColor.tertiary), axis: .vertical)
                 .uniFont(20, weight: .bold).lineLimit(1...3)
                 .frame(minHeight: 44)
-                .accessibilityLabel("PO 标题（选填）")
+                .accessibilityLabel(isItem ? "物品标题（必填）" : "PO 标题（选填）")
+                .accessibilityIdentifier("compose.post.title")
             UniWritingMeter("标题", text: publishedTitle, limit: 120, quiet: true)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             UniInsetRule()
@@ -508,7 +559,7 @@ struct ComposeSheet: View {
                 .accessibilityLabel("添加图片，最多 \(maxImages) 张")
                 .accessibilityIdentifier("compose.photos")
             }
-            if link == nil, !isLetter || attachmentURL != nil || keepsOriginalCard {
+            if !isItem, link == nil, !isLetter || attachmentURL != nil || keepsOriginalCard {
                 Button { pickingLink = true } label: {
                     toolLabel(attachmentURL == nil && !keepsOriginalCard ? "站内卡片" : "更换卡片",
                               "rectangle.on.rectangle")
@@ -614,11 +665,16 @@ struct ComposeSheet: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
                 ForEach(imageURLs, id: \.self) { url in
-                    RemoteImage(url: AppConfig.absoluteURL(url)) { phase in
-                        if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
+                    Group {
+                        if isLetter && anonymous {
+                            CampusPrivateThumbnail(path:url,pixels:360) {
+                                UniColor.mist.overlay(Image(systemName:"lock").foregroundStyle(.secondary))
+                            }
                         } else {
-                            UniColor.mist
+                            RemoteImage(url:AppConfig.absoluteURL(url)) { phase in
+                                if case .success(let image) = phase { image.resizable().scaledToFill() }
+                                else { UniColor.mist }
+                            }
                         }
                     }
                     .frame(width: 76, height: 76)
@@ -717,7 +773,7 @@ struct ComposeSheet: View {
                 .foregroundColor: UIColor.white
             ])
         }
-        guard let data = image.pngData() else { return }
+        guard !anonymous, let data = image.pngData() else { return }
         batchReady = 0
         batchTotal = 1
         uploadRequestID = requestID
@@ -745,6 +801,7 @@ struct ComposeSheet: View {
         let requestID = UUID()
         uploadRequestID = requestID
         batchReady = 0
+        let privateLetter = isLetter && anonymous
         batchTotal = min(items.count, max(0, maxImages - imageURLs.count))
         isUploading = true
         errorMessage = nil
@@ -762,7 +819,12 @@ struct ComposeSheet: View {
                 guard let data = try await item.loadTransferable(type: Data.self),
                       let jpeg = Self.normalizedJPEG(data) else { failed += 1; continue }
                 guard isCurrentIdentity(userID: userID, revision: revision), uploadRequestID == requestID else { return }
-                let result = try await APIClient.shared.uploadImage(data: jpeg, expectedRevision: revision)
+                let result = try await APIClient.shared.uploadImage(data:jpeg,
+                    purpose:privateLetter ? "letter_photo" : "post",expectedRevision:revision)
+                guard privateLetter == (isLetter && anonymous) else { return }
+                if privateLetter, result.url != "/api/media/\(result.id)/content" {
+                    throw ToolIssue("匿名配图地址未确认，请重新选择。")
+                }
                 guard isCurrentIdentity(userID: userID, revision: revision), uploadRequestID == requestID else { return }
                 if !imageURLs.contains(result.url) { imageURLs.append(result.url) }
                 batchReady += 1
@@ -818,7 +880,7 @@ struct ComposeSheet: View {
                     tags: tags,
                     images: imageURLs,
                     link: link, attachmentUrl: CampusAttachment.editValue(changed:detached,selection:attachmentURL),
-                    labels: submittedLabels
+                    labels: submittedLabels, expectedRevision: revision
                 )
                 guard isCurrentIdentity(userID: userID, revision: revision), submitRequestID == requestID else { return }
                 onSaved(updated)
@@ -853,16 +915,21 @@ struct ComposeSheet: View {
                 tags: legacySubmissionTags ?? tags,
                 images: imageURLs,
                 link: link, wall: wall, attachmentUrl: attachmentURL, requestKey: submissionKey,
-                labels: legacySubmissionTags == nil ? submittedLabels : nil, destination:address
+                labels: legacySubmissionTags == nil ? submittedLabels : nil, destination:address,
+                anonymous: isLetter && anonymous, expectedRevision: revision
             )
             guard isCurrentIdentity(userID: userID, revision: revision), submitRequestID == requestID else { return }
+            guard created.id > 0, created.author.id == userID,
+                  !isLetter || !anonymous || created.anonymous == true else {
+                throw ToolIssue("回执与本次投稿不符，请先查看我的 PO。")
+            }
             completed = true
             // If another editor has already written the next post, leave it untouched.
             _ = try? ComposeDraftStore.shared.replace(nil,owner:userID,school:address.schoolId,
                                                      scope:scope,previous:revisionToClear)
-            NotificationCenter.default.post(name: .unipoPostPublished, object: nil)
+            NotificationCenter.default.post(name: .unipoPostPublished, object: created)
             if created.wall?.kind == "BUDDY" { NotificationCenter.default.post(name: .unipoMeetupChanged, object: nil) }
-            if created.status == "pending" { heldForReview = true } else { dismiss() }
+            publication = SentPublication(post: created, in: auth)
         } catch {
             guard isCurrentIdentity(userID: userID, revision: revision), submitRequestID == requestID else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? "发布失败"
@@ -944,6 +1011,7 @@ struct ComposeSheet: View {
         submittedDraft = nil
         submissionKey = UUID().uuidString
         confirmingLetter = false
+        anonymous = false
         errorMessage = nil
         let start = values(for: initialTags)
         tags = start.lane

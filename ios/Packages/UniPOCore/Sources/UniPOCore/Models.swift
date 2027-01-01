@@ -244,6 +244,7 @@ public struct PostView: Codable, Identifiable, Hashable {
     public var attachment: CampusAttachment?
     public var labels: [String]?
     public var lane: String?
+    public var anonymous: Bool? = nil
 
     public var likeTotal: Int { likeCount ?? 0 }
     public var commentTotal: Int { commentCount ?? 0 }
@@ -643,11 +644,14 @@ public struct ReportReceipt: Codable, Hashable {
 }
 
 public enum ReportCategory: String, CaseIterable, Identifiable {
-    case spam, fraud, harassment, porn, impersonation, other
+    case privacy, outsider, spam, harmful, fraud, harassment, porn, impersonation, other
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .spam: return "垃圾广告"
+        case .privacy: return "侵犯我隐私权"
+        case .outsider: return "非校内人员"
+        case .spam: return "广告"
+        case .harmful: return "有害信息"
         case .fraud: return "诈骗或虚假信息"
         case .harassment: return "骚扰或人身攻击"
         case .porn: return "色情低俗"

@@ -156,6 +156,7 @@ struct AppointmentCard: View {
         do {
             try await APIClient.shared.decideAppointment(seat,decision:command,reason:note)
             guard viewer == TeamViewer(auth) else { return }
+            if !manager { DutyLetterRequest(viewer: viewer).post() }
             reason = ""
             await refresh()
         } catch {

@@ -22,12 +22,10 @@ struct PublishMenu: View {
     }
     @State private var route: Route?
     @State private var submitted = false
-    @State private var pendingReview = false
-    @State private var receipt = false
     @State private var more: Route?
     @State private var ready = false
     private enum Route: String, Identifiable {
-        case post, help, buddy, lost, confession, story, poll, event, sale, group, drafts, cat, dish, place
+        case post, help, buddy, lost, confession, story, poll, event, sale, drafts, dish
         var id: String { rawValue }
     }
 
@@ -39,22 +37,14 @@ struct PublishMenu: View {
             if phase == .active, verified == watch, organizer?.canPublish == true {
                 action("创建活动","calendar.badge.plus",.event)
             }
-            action("校园互助","person.2",.help,detail:"求助、搭子、失物",expandable:true)
+            action("校园互助","person.2",.help,detail:"求助、找搭子",expandable:true)
             if more == .help {
                 choices {
                     option("问同学","questionmark.bubble",.help)
                     option("找搭子","person.2",.buddy)
-                    option("失物招领","magnifyingglass",.lost)
                 }
             }
-            action("留下校园足迹","map",.place,detail:"校猫、食堂、地图",expandable:true)
-            if more == .place {
-                choices {
-                    option("记录校猫","pawprint",.cat)
-                    option("推荐菜品","fork.knife",.dish)
-                    option("补充地点","mappin.and.ellipse",.place)
-                }
-            }
+            action("推荐菜品","fork.knife",.dish)
         }
         .padding(.horizontal,18).padding(.bottom,12)
         .frame(maxWidth: .infinity)
@@ -184,14 +174,10 @@ struct PublishMenu: View {
             close()
         }
         .fullScreenCover(item:$route,onDismiss:{
-            if pendingReview { pendingReview = false; receipt = true }
-            else if submitted { dismiss() }
+            if submitted { dismiss() }
         }) { destination in
             editor(destination).environment(auth)
         }
-        .uniAlert("已提交审核",isPresented:$receipt) {
-            Button("知道了") { dismiss() }
-        } message: { Text("可以在校园共建的「我的投稿」里查看进度。") }
     }
 
     /// Recheck the visible launch point after a school, session or foreground
@@ -226,17 +212,14 @@ struct PublishMenu: View {
     @ViewBuilder private func editor(_ target: Route) -> some View {
         switch target {
         case .sale: CampusDestination.sell.destination
-        case .group: ChannelPostPicker { submitted = true }
         case .post: ComposeSheet()
         case .help: ComposeSheet(initialTags:["求助"])
         case .buddy: ComposeSheet(initialTags:["找搭子"])
         case .lost: ComposeSheet(initialTags:["失物招领"])
         case .confession: ComposeSheet(initialTags:["表白墙"])
         case .story: PublishStory { submitted = true }
-        case .poll: CampusComposer(kind:.poll,suggested:"投票") { pendingReview = true }
-        case .cat: CampusComposer(kind:.cat) { pendingReview = true }
-        case .dish: CampusComposer(kind:.dish) { pendingReview = true }
-        case .place: CampusComposer(kind:.place) { pendingReview = true }
+        case .poll: CampusComposer(kind:.poll,suggested:"投票") { submitted = true }
+        case .dish: CampusComposer(kind:.dish) { submitted = true }
         case .drafts: SchoolSheet { ProfileDrafts() }
         case .event:
             if let organizer { CreateActivityView(profile:organizer,onPublished:{ submitted = true }) }
@@ -288,7 +271,7 @@ struct PublishMenu: View {
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns),
                          spacing: 12) {
             quick("发闲置", "service_market", .sale, order: 0)
-            quick("圈内话题", "service_circle", .group, order: 1)
+            quick("失物招领", "market_find", .lost, order: 1)
             quick("发起投票", "service_poll", .poll, order: 2)
             quick("分享经验", "service_growth", .story, order: 3)
         }

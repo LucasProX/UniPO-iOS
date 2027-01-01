@@ -24,35 +24,6 @@ struct GuideTimingAnswer: View {
     }
 }
 
-struct GuideSearchExamples: View {
-    let use: (String) -> Void
-    @State private var alternate = false
-
-    var body: some View {
-        Section {
-            ForEach(CampusSearchRules.examples(alternate: alternate), id: \.self) { sample in
-                Button { use(sample + "？") } label: {
-                    HStack(spacing: 10) {
-                        Text(sample + "？").foregroundStyle(.primary)
-                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                    }.frame(minHeight: 36)
-                }
-            }
-        } header: {
-            HStack {
-                Label("问问成长指南", systemImage: "book").foregroundStyle(studyGreen)
-                    .font(.subheadline.weight(.semibold))
-                Spacer(minLength: 6)
-                Button("换一组") { alternate.toggle() }
-                    .buttonStyle(.plain).frame(minHeight: 40).foregroundStyle(.secondary)
-                    .accessibilityLabel("换一组成长问题")
-            }.textCase(nil)
-        }
-    }
-}
-
 /// Intended for a List. Guest and offline copies contain general advice only.
 struct GuideSearchSection: View {
     let book:StudyBook

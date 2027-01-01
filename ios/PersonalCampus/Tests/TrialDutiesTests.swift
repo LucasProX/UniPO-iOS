@@ -9,6 +9,116 @@ final class TrialDutiesTests: XCTestCase {
 
     private func select(_ user: Int64) throws { token = try c.activate(user).token }
 
+    func testSchoolPolicyRequiresCurrentSchoolTermAndMatchingVersion() throws {
+        let path = "school/word-list"
+        let edit: TrialRow = ["version":0,"expectedSchoolId":1,"terms":["校内代跑Ａ"]]
+        for id: Int64 in [1,2,4,9,10,11] {
+            try select(id)
+            let rules: SchoolWordList = try runRoute(path)
+            XCTAssertFalse(rules.canEdit)
+            XCTAssertThrowsError(try runRoute(path,"PUT",edit) as SchoolWordList)
+        }
+        try select(5)
+        let start: SchoolWordList = try runRoute(path)
+        XCTAssertTrue(start.canEdit)
+        XCTAssertEqual(start.terms,SchoolWordList.defaults)
+        XCTAssertThrowsError(try runRoute(path,"PUT",edit.tdPlus(["expectedSchoolId":2])) as SchoolWordList)
+        XCTAssertThrowsError(try runRoute(path,"PUT",edit.tdPlus(["terms":["同学Ａ","同学a"]])) as SchoolWordList)
+        let saved: SchoolWordList = try runRoute(path,"PUT",edit)
+        XCTAssertEqual(saved.version,1)
+        XCTAssertEqual(saved.terms,["校内代跑a"])
+        XCTAssertThrowsError(try runRoute(path,"PUT",edit) as SchoolWordList)
+        try select(1)
+        let latest: SchoolWordList = try runRoute(path)
+        XCTAssertFalse(latest.canEdit)
+        XCTAssertEqual(latest.version,saved.version)
+        XCTAssertEqual(latest.terms,saved.terms)
+        try select(5)
+        let clear = edit.tdPlus(["version":1,"terms":[String]()])
+        let empty: SchoolWordList = try runRoute(path,"PUT",clear)
+        XCTAssertTrue(empty.terms.isEmpty)
+        try select(1)
+        XCTAssertTrue((try runRoute(path) as SchoolWordList).terms.isEmpty)
+        XCTAssertEqual(c.rows("trialReviewLog").filter { $0.tdText("action") == "SCHOOL_WORDS_UPDATE" }.count,2)
+    }
+
+    func testReviewHasFourPrioritiesAndLeavesAuditedSoftDeletion() throws {
+        let path = "admin/report-cases"
+        try select(1)
+        XCTAssertThrowsError(try runRoute(path) as ReportCasePage)
+        try select(4)
+        let levels: [(ReportSeverity,Int64)] = [(.red,41904),(.orange,41903),(.blue,41902),(.gray,41901)]
+        for (level,id) in levels {
+            let list: ReportCasePage = try runRoute(path,query:["severity":level.rawValue])
+            XCTAssertTrue(list.items.contains { $0.id == id })
+            XCTAssertTrue(list.items.allSatisfy { $0.priority == level })
+        }
+        let selected: ReportCasePage = try runRoute(path,query:["postId":"123"])
+        XCTAssertEqual(selected.items.map(\.id),[41904])
+        let item = path + "/41904"
+        let detail: ReportCaseDetail = try runRoute(item)
+        XCTAssertEqual(detail.post?.id,123)
+        XCTAssertNil(detail.kase.targetUserUid)
+        XCTAssertNil(detail.reports.first?.reporterUid)
+        let active: ReportCase = try runRoute(item + "/claim","POST",["version":detail.kase.version])
+        let decision: TrialRow = ["version":active.version,"action":"DELETE_CONTENT","reason":"核实后移除证件信息"]
+        XCTAssertThrowsError(try runRoute(item + "/resolve","POST",decision.tdPlus(["version":detail.kase.version])) as ReportCase)
+        let done: ReportCase = try runRoute(item + "/resolve","POST",decision)
+        XCTAssertEqual(done.resolution,"DELETED")
+        XCTAssertEqual(done.targetStatus,"deleted")
+        XCTAssertEqual(c.trFind("posts",123)?.tdText("status"),"deleted")
+        XCTAssertNil(c.visiblePost(123))
+        let actions = Set(c.rows("trialReviewLog").map { $0.tdText("action") })
+        XCTAssertTrue(actions.isSuperset(of:["REPORT_VIEW","REPORT_CLAIM","REPORT_DELETE_CONTENT"]))
+    }
+
+    func testProofAccessIsBoundToReviewerCaseAndOriginalReport() throws {
+        try select(1)
+        let jpeg = Data([255,216,255,1,2,3,4,5,255,217])
+        func upload(_ purpose:String) throws -> Int64 {
+            let result:UploadResponse = try runRoute("media/upload","POST",["data":jpeg],query:["purpose":purpose])
+            return result.id
+        }
+        let ids = try (0..<4).map { _ in try upload("report_evidence") }
+        let ordinary = try upload("post")
+        let path = "posts/111/report"
+        let form: TrialRow = ["category":"privacy","expectedSchoolId":1,"detail":"图片里有我的信息"]
+        for invalid in [ids,[ids[0],ids[0]],[ordinary]] {
+            XCTAssertThrowsError(try runRoute(path,"POST",form.tdPlus(["evidenceIds":invalid])) as ReportReceipt)
+        }
+        let proof = Array(ids.prefix(3))
+        let original = try XCTUnwrap(URL(string:c.trMediaPath(ids[0]),relativeTo:TrialEnvironment.localURL)?.absoluteURL)
+        XCTAssertThrowsError(try c.download(original,token:token))
+        try select(3)
+        XCTAssertThrowsError(try runRoute(path,"POST",form.tdPlus(["evidenceIds":proof])) as ReportReceipt)
+        try select(1)
+        let input = form.tdPlus(["evidenceIds":proof])
+        let report:ReportReceipt = try runRoute(path,"POST",input)
+        let repeatReceipt:ReportReceipt = try runRoute(path,"POST",input)
+        XCTAssertEqual(report.id,repeatReceipt.id)
+        let id = try XCTUnwrap(c.trFind("trialReports",report.id)).tdInt("caseId")
+        let route = "admin/report-cases/\(id)"
+        let allowed = TrialEnvironment.localURL.appendingPathComponent(route + "/evidence/\(ids[0])")
+        XCTAssertThrowsError(try c.download(allowed,token:token))
+        c.change("posts",id:111) { $0["anonymous"] = true }
+        try select(4)
+        let detail:ReportCaseDetail = try runRoute(route)
+        XCTAssertEqual(detail.reports.first?.evidenceIds,proof)
+        XCTAssertEqual(detail.post?.author.uid,"00000000")
+        XCTAssertEqual(detail.post?.author.id,0)
+        XCTAssertNil(detail.kase.targetUserUid)
+        XCTAssertNil(detail.reports.first?.reporterUid)
+        XCTAssertThrowsError(try c.download(original,token:token))
+        XCTAssertThrowsError(try c.download(TrialEnvironment.localURL.appendingPathComponent("admin/report-cases/41904/evidence/\(ids[0])"),token:token))
+        XCTAssertThrowsError(try c.download(TrialEnvironment.localURL.appendingPathComponent(route + "/evidence/\(ids[3])"),token:token))
+        XCTAssertEqual(try c.download(allowed,token:token).0,jpeg)
+        let resolved:ReportCase = try runRoute(route + "/resolve","POST",["version":detail.kase.version,
+            "action":"HIDE_CONTENT","reason":"复核后隐藏图片中的证件信息"])
+        XCTAssertEqual(resolved.targetStatus,"removed")
+        XCTAssertEqual(c.trFind("posts",111)?.tdText("status"),"hidden")
+        XCTAssertNil(c.visiblePost(111))
+    }
+
     private func runRoute<T: Decodable>(_ path: String, _ method: String = "GET", _ form: TrialRow = [:],
                                         query: [String:String] = [:], as type: T.Type = T.self) throws -> T {
         let args = query.map { URLQueryItem(name: $0.key, value: $0.value) }

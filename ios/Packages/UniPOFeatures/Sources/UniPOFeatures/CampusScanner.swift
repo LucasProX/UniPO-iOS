@@ -7,17 +7,8 @@ import PhotosUI
 import Vision
 import ImageIO
 
-struct CampusScanButton: View {
-    var body: some View {
-        UniNavigationLink {
-            CampusScanner().toolbar(.visible, for: .navigationBar)
-        } label: {
-            Image(systemName: "viewfinder").frame(width: 44, height: 44)
-        }.accessibilityLabel("扫一扫")
-    }
-}
-
 struct CampusScanner: View {
+    var friendOnly = false
     @Environment(AuthStore.self) private var auth
     @Environment(\.openURL) private var openURL
     @State private var link = ""
@@ -28,12 +19,14 @@ struct CampusScanner: View {
     @State private var result: CampusDestination?
     @State private var checkin: CheckinTarget?
     @State private var cameraValue: String?
+    @State private var cameraViewer: TeamViewer?
     @State private var candidate = ""
     @State private var caption = ""
     @State private var reading = false
     @State private var resolving = false
     @State private var contact:StudentPlate?
     @State private var showPass = false
+    @State private var started = false
 
     var body: some View {
         UniEditor {
@@ -44,12 +37,12 @@ struct CampusScanner: View {
                     VStack(spacing: 15) {
                         Image(systemName: "viewfinder").font(.system(size: 54))
                         Text("打开相机").font(.title3.bold())
-                        Text("名片码 · 校园海报 · 活动签到码").font(.footnote)
+                        Text(friendOnly ? "扫描本校同学展示的一次性名片码" : "名片码 · 校园海报 · 活动签到码").font(.footnote)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 40)
                     .foregroundStyle(.white).background(Color(hex: 0x262628), in: RoundedRectangle(cornerRadius: 18))
                 }.buttonStyle(.plain)
-                if auth.isAuthenticated {
+                if auth.isAuthenticated && !friendOnly {
                     Button("我的名片码",systemImage:"qrcode") { showPass = true }
                 }
                 PhotosPicker(selection: $image, matching: .images) {
@@ -61,34 +54,48 @@ struct CampusScanner: View {
                 }
                 if !notice.isEmpty { Text(notice).font(.subheadline).foregroundStyle(.secondary) }
             }
-            Section("校园链接") {
-                TextField("在此粘贴分享链接", text: $link, axis: .vertical).lineLimit(1...3)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .onChange(of: link) { _, text in if text.count > 1300 { link = String(text.prefix(1300)) } }
-                Button("识别链接") {
-                    let lines = link.components(separatedBy: .newlines).filter { $0.hasPrefix("unipo://card/") || $0.hasPrefix("unipo://meet/") }
-                    inspect(lines.count == 1 ? lines[0] : "")
-                }.disabled(link.isEmpty)
-            }
-            Section {
-                Button("查看活动与手动签到",systemImage:"ticket") { result = .activities }
-                Button("扫描纸张与识别文字",systemImage:"doc.text.viewfinder") { result = .link(.tool("scan")) }
-            } footer: {
-                Text("只在设备上识别。打开活动后需要核对内容并确认签到。")
+            if !friendOnly {
+                Section("校园链接") {
+                    TextField("在此粘贴分享链接", text: $link, axis: .vertical).lineLimit(1...3)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .onChange(of: link) { _, text in if text.count > 1300 { link = String(text.prefix(1300)) } }
+                    Button("识别链接") {
+                        let lines = link.components(separatedBy: .newlines).filter { $0.hasPrefix("unipo://card/") || $0.hasPrefix("unipo://meet/") }
+                        inspect(lines.count == 1 ? lines[0] : "")
+                    }.disabled(link.isEmpty)
+                }
+                Section {
+                    Button("查看活动与手动签到",systemImage:"ticket") { result = .activities }
+                    Button("扫描纸张与识别文字",systemImage:"doc.text.viewfinder") { result = .link(.tool("scan")) }
+                } footer: {
+                    Text("只在设备上识别。打开活动后需要核对内容并确认签到。")
+                }
             }
         }
-        .navigationTitle("扫一扫")
+        .navigationTitle(friendOnly ? "扫描好友码" : "扫一扫")
+        .task {
+            guard friendOnly, !started, auth.isAuthenticated, QRScannerSheet.isAvailable else { return }
+            started = true
+            await launch()
+        }
         .disabled(resolving)
-        .onChange(of:auth.authenticationRevision) { _,_ in
+        .onChange(of: TeamViewer(auth)) { _,_ in
             candidate = ""; contact = nil; showPass = false; link = ""; cameraValue = nil
+            cameraViewer = nil
+            scanning = false; image = nil; reading = false; notice = ""
         }
         .fullScreenCover(item:$contact) { value in PublicProfileView(uid:value.uid).environment(auth) }
         .fullScreenCover(isPresented:$showPass) { SchoolSheet { IntroductionPassView() }.environment(auth) }
         .fullScreenCover(isPresented: $scanning, onDismiss: {
-            if let value = cameraValue { cameraValue = nil; inspect(value) }
+            defer { cameraValue = nil; cameraViewer = nil }
+            if let value = cameraValue, cameraViewer == TeamViewer(auth) { inspect(value) }
         }) {
             NavigationStack {
-                QRScannerSheet { raw in cameraValue = raw; scanning = false }
+                QRScannerSheet { raw in
+                    guard scanning, cameraViewer == TeamViewer(auth) else { return }
+                    cameraValue = raw
+                    scanning = false
+                }
                     .navigationTitle("对准校园二维码").navigationBarTitleDisplayMode(.inline)
                     .toolbar { UniTopItem(placement: .cancellationAction) { Button("取消") { scanning = false } } }
             }
@@ -100,7 +107,8 @@ struct CampusScanner: View {
             Button("打开") {
                 if StudentIntroduction.read(value,space:CardEnvironment.space) != nil {
                     Task { await resolveIntroduction(value) }
-                } else if let route = CardEnvironment.open(value) { result = .link(route) }
+                } else if friendOnly { notice = "请扫描本校同学的名片码。" }
+                else if let route = CardEnvironment.open(value) { result = .link(route) }
                 else if let pass = CheckinLink(string: value) {
                     if auth.isAuthenticated { checkin = CheckinTarget(activityID: pass.activityID, token: pass.token) }
                     else { auth.requireLogin() }
@@ -116,12 +124,15 @@ struct CampusScanner: View {
 
     private func launch() async {
         notice = ""
+        let owner = TeamViewer(auth)
         let access = await AVCaptureDevice.requestAccess(for: .video)
+        guard !Task.isCancelled, owner == TeamViewer(auth) else { return }
         denied = !access
         guard access, QRScannerSheet.isAvailable else {
             notice = access ? "此设备暂不支持实时扫描，可以选择图片。" : "没有相机权限，仍可从相册识别。"
             return
         }
+        cameraViewer = owner
         scanning = true
     }
 
@@ -129,7 +140,8 @@ struct CampusScanner: View {
         if StudentIntroduction.read(value,space:CardEnvironment.space) != nil {
             guard auth.isAuthenticated else { notice = "请先登录本校账号再扫名片码"; return }
             caption = "同学主页"
-        } else if let label = CardEnvironment.open(value)?.shareKind { caption = label }
+        } else if friendOnly { notice = "请扫描本校同学的名片码。"; return }
+        else if let label = CardEnvironment.open(value)?.shareKind { caption = label }
         else if CheckinLink(string: value) != nil { caption = "活动签到" }
         else { notice = "无法识别本服务的校园二维码，请核对图片和所在校园。"; return }
         notice = ""
@@ -139,15 +151,15 @@ struct CampusScanner: View {
 
     @MainActor private func resolveIntroduction(_ value:String) async {
         guard !resolving, auth.isAuthenticated else { return }
-        let revision = auth.authenticationRevision
+        let owner = TeamViewer(auth)
         resolving = true
         defer { resolving = false }
         do {
             let peer = try await APIClient.shared.readIntroduction(value,space:CardEnvironment.space)
-            guard !Task.isCancelled, revision == auth.authenticationRevision else { return }
+            guard !Task.isCancelled, owner == TeamViewer(auth) else { return }
             contact = peer
         } catch {
-            if revision == auth.authenticationRevision { notice = error.localizedDescription }
+            if owner == TeamViewer(auth) { notice = error.localizedDescription }
         }
     }
 

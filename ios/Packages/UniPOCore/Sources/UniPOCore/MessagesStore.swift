@@ -555,6 +555,29 @@ public final class MessagesStore {
         } while receiptsAgain
     }
 
+    /// Extend the visible history using its own authorized cursors. Loading
+    /// history never acknowledges the intervening messages as read.
+    public func locate(message: Int64, in conversation: Int64) async -> ChatLookupResult {
+        guard message > 0, let identity, let thread = selected, thread.id == conversation else { return .unavailable }
+        let generation = threadGeneration
+        var visited = Set<String>()
+        while !Task.isCancelled && isCurrent(identity, generation: generation) && selected?.id == conversation {
+            if let row = parent(message) {
+                return row.belongs(to: thread, viewer: identity.userID) && row.acceptsReply ? .found : .unavailable
+            }
+            if isLoadingMessages || isLoadingHistory {
+                do { try await Task.sleep(for: .milliseconds(60)) } catch { return .interrupted }
+                continue
+            }
+            guard threadLoaded, hasOlderMessages, let next = historyCursor,
+                  messages.first.map({ $0.id > message }) ?? true else { return .unavailable }
+            guard visited.insert(next).inserted else { return .failed }
+            await loadOlderMessages()
+            if historyError != nil && generation == threadGeneration { return .failed }
+        }
+        return .interrupted
+    }
+
     public func loadOlderMessages() async {
         guard let identity, isCurrent(identity), let conversationID = selected?.id,
               threadLoaded, historyRequest == nil, hasOlderMessages, let cursor = historyCursor else { return }
@@ -565,13 +588,13 @@ public final class MessagesStore {
         defer { if historyRequest == request { isLoadingHistory = false; historyRequest = nil } }
         do {
             let page = try await api.messagePage(conversationId: conversationID, cursor: cursor, afterId: nil, limit: 40)
-            guard isCurrent(identity, generation: generation), historyRequest == request else { return }
+            guard !Task.isCancelled, isCurrent(identity, generation: generation), historyRequest == request else { return }
             try validateCursor(page.nextCursor, hasMore: page.hasMore, previous: cursor)
             mergeMessages(page.items, visuals:visuals)
             historyCursor = page.nextCursor
             hasOlderMessages = page.hasMore
         } catch {
-            guard isCurrent(identity, generation: generation), historyRequest == request else { return }
+            guard !Task.isCancelled, isCurrent(identity, generation: generation), historyRequest == request else { return }
             if closeIfDenied(error) { return }
             historyError = description(error, fallback: "历史消息加载失败，请重试")
         }

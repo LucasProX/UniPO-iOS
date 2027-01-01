@@ -156,17 +156,6 @@ struct MessagesView: View {
                     }
                 }.environment(auth)
             }
-            .fullScreenCover(item:$replyAnchor) { target in
-                if let selected, selected.id == target.conversation {
-                    SchoolSheet {
-                        ChatMoment(thread:selected,anchorId:target.id,quote:{ line in
-                            guard store.selected?.id == target.conversation, !store.isSending else { return }
-                            store.quote(line)
-                            replyAnchor = nil
-                        })
-                    }.environment(auth)
-                } else { CampusPageUnavailable("会话已切换") }
-            }
             .onChange(of:selected?.id != nil || activeRoom != nil, initial:true) { previous, open in
                 guard section == .messages else { return }
                 onThreadChange?(open)
@@ -358,7 +347,7 @@ struct MessagesView: View {
                     }
                     Button("查找聊天记录",systemImage:"magnifyingglass") { history = selected }
                         .accessibilityIdentifier("direct.search.open")
-                    UserProfileLink(uid:selected.peer.uid,name:selected.peer.nickname) {
+                    UserProfileLink(uid:selected.peer.uid,name:selected.peer.nickname,chat:.direct(selected.id)) {
                         UniAvatar(url:selected.peer.avatarUrl,name:selected.peer.nickname,size:29,shape:.circle)
                     }
                     .accessibilityHint("UID \(selected.peer.uid)")
@@ -545,8 +534,9 @@ struct MessagesView: View {
     private func thread(_ conversation: ConversationView) -> some View {
         VStack(spacing: 0) {
             let foreground = paneVisible && scenePhase == .active && presentingThread == conversation.id && selected?.id == conversation.id && reportTarget == nil && route == nil
-                && sourceFilter == nil && !browseDrafts && history == nil && replyAnchor == nil && !searching && !covers.obscured
-            DirectTranscript(store: store, conversation: conversation.id, owner: auth.profile?.id, active: foreground) { proxy in
+                && sourceFilter == nil && !browseDrafts && history == nil && !searching && !covers.obscured
+            DirectTranscript(store: store, conversation: conversation.id, owner: auth.profile?.id, active: foreground,
+                             target: $replyAnchor) { proxy in
                 if store.isLoadingMessages {
                     UniLoadingState("加载消息…")
                 } else if let error = store.messageError {
@@ -583,6 +573,7 @@ struct MessagesView: View {
                             .padding(.top, index > 0 ? 6 : 0)
                     }
                     bubble(message, conversation: conversation)
+                        .quotedHighlight(replyAnchor?.id == message.id)
                         .directFrame(message.id, in: conversation.id)
                         .id(message.id)
                 }
@@ -605,9 +596,10 @@ struct MessagesView: View {
                            item: message.id, receipt: $copied)
             } else {
                 // 对方的每条消息左侧带头像，点头像进对方主页。
-                UserProfileLink(uid: conversation.peer.uid, name: conversation.peer.nickname) {
+                UserProfileLink(uid: conversation.peer.uid, name: conversation.peer.nickname, chat: .direct(conversation.id)) {
                     UniAvatar(url: conversation.peer.avatarUrl, name: conversation.peer.nickname, size: 34, shape: .circle)
                 }
+                .accessibilityIdentifier("direct.peer.\(message.id)")
                 .accessibilityLabel("\(conversation.peer.nickname)的主页")
             }
             VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
@@ -628,6 +620,7 @@ struct MessagesView: View {
                             CampusMessageCard(card:card,route:$route)
                         } else {
                             Text(verbatim:message.content)
+                            .accessibilityIdentifier("direct.text.\(message.id)")
                                 .uniFont(16).lineSpacing(2)
                                 .foregroundStyle(mine ? UniColor.sentInk : UniColor.ink)
                                 .padding(.horizontal,14).padding(.vertical,10)
@@ -662,13 +655,20 @@ struct MessagesView: View {
             if !mine {
                 CopyMargin(minimum: messageSize.isAccessibilitySize ? 8 : 40, mine: false,
                            item: message.id, receipt: $copied)
+            } else {
+                ownAvatar
             }
         }
         .modifier(ChatReplyGesture(enabled:message.acceptsReply && !store.isSending) { store.quote(message) })
     }
 
+    private var ownAvatar: some View {
+        UniAvatar(url: auth.profile?.avatarUrl, name: auth.profile?.nickname ?? "我", size: 34, shape: .circle)
+            .accessibilityHidden(true)
+    }
+
     private func pendingBubble(_ pending: PendingMessage) -> some View {
-        HStack {
+        HStack(alignment: .top, spacing: 8) {
             Spacer(minLength: messageSize.isAccessibilitySize ? 8 : 40)
             VStack(alignment: .trailing, spacing: 7) {
                 if let id = pending.replyToId {
@@ -704,6 +704,7 @@ struct MessagesView: View {
                     .uniFont(12, weight: .semibold).frame(minHeight: 44)
                 }
             }
+            ownAvatar
         }
     }
 

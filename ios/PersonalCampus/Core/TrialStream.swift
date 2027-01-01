@@ -250,9 +250,30 @@ extension TrialCampus {
         state["posts"] = [row] + list
     }
 
-    func trialPublish(_ body: TrialRow, actor: Int64) throws -> TrialRow {
+    func trialPublish(_ body: TrialRow, actor: Int64, key: String? = nil) throws -> TrialRow {
+        let profile = person(actor)
+        let school = profile.localID("schoolId")
+        if let destination = body["destination"] as? TrialRow {
+            let scopeID = profile.localID((body["board"] as? String ?? "school") + "Id")
+            guard school > 0, destination.localID("schoolId") == school, scopeID > 0,
+                  scopeID == destination.localID("scopeId") else { throw deny("发布范围已变，请重新确认") }
+        }
+        let receipt = key.flatMap { $0.isEmpty ? nil : "postReceipt:\(actor):\($0)" }
+        let bytes = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        let stamp = String(bytes.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 })
+        if let receipt, let prior = state[receipt] as? TrialRow {
+            guard prior.localText("stamp") == stamp, prior.localID("schoolId") == school,
+                  let row = visiblePost(prior.localID()), row.localID("authorId") == actor else {
+                throw deny("这次投稿已经处理，请检查我的 PO")
+            }
+            return row
+        }
         let id = nextID()
-        return try recordPost(body,id:id,owner:actor,previous:nil)
+        _ = try recordPost(body,id:id,owner:actor,previous:nil)
+        trialAdjustXP(actor,amount:12)
+        if let receipt { state[receipt] = ["id":id, "stamp":stamp, "schoolId":school] as TrialRow }
+        guard let post = visiblePost(id) else { throw deny("请刷新我的 PO 查看投稿") }
+        return post
     }
 
     private func recordPost(_ body: TrialRow, id: Int64, owner: Int64, previous: TrialRow?) throws -> TrialRow {
@@ -261,11 +282,34 @@ extension TrialCampus {
         if let dest = body["destination"] as? TrialRow, dest.localID("schoolId") != person(owner).localID("schoolId") {
             throw deny("学校已切换，请重新确认发布范围")
         }
+        let anonymous = previous?.localFlag("anonymous") ?? body.localFlag("anonymous")
+        guard !anonymous || (lane == .letter && tags.first == LetterStamp.topic &&
+                (body["board"] as? String ?? "school") == "school" &&
+                body["wall"] == nil && body["taskId"] == nil && body["activityId"] == nil &&
+                body.localText("attachmentUrl").isEmpty) else { throw deny("匿名仅适用于校园来信") }
         var row: TrialRow = previous ?? ["id":id,"authorId":owner,"author":author(owner),"createdAt":iso(),"publishedAt":iso(),
                                         "board":"school","sourceType":"student","likeCount":0,"shareCount":0,"favoriteCount":0]
         for k in ["title","content","board","images","labels","guide","guideTitle","task"] {
             if let value = body[k] { row[k] = value }
         }
+        if anonymous {
+            let photos = row["images"] as? [String] ?? []
+            guard Set(photos).count == photos.count, photos.count <= 9, photos.allSatisfy({ path in
+                guard let key = MediaURL.localID(path),let photo = trFind("photos",key) else { return false }
+                let bound = photo.localID("letterPost")
+                return photo.localText("purpose") == "letter_photo" && photo.localID("owner") == owner
+                    && (bound == 0 || bound == id) && path == "/api/media/\(key)/content"
+            }) else { throw deny("请重新选择本人的来信图片") }
+            for path in photos {
+                if let key = MediaURL.localID(path) { change("photos",id:key) { $0["letterPost"] = id } }
+            }
+        } else if (row["images"] as? [String] ?? []).contains(where:{ path in
+            guard let key = MediaURL.localID(path),let photo = trFind("photos",key) else { return false }
+            return photo.localText("purpose") != "post" || photo.localID("owner") != owner
+        }) {
+            throw deny("请重新选择自己的公开配图")
+        }
+        row["anonymous"] = anonymous
         row["title"] = row.localText("title")
         row["content"] = row.localText("content")
         row["tags"] = tags
@@ -312,6 +356,34 @@ extension TrialCampus {
         return presentPost(row)
     }
 
+    func trialLetterPhotoAllowed(_ key:Int64,owner:Int64) -> Bool {
+        guard let photo = trFind("photos",key), owner > 0, who > 0,
+              photo.localText("purpose") == "letter_photo",photo.localID("owner") == owner,
+              person(who).localID("schoolId") == 1, person(owner).localID("schoolId") == 1 else { return false }
+        let id = photo.localID("letterPost")
+        if id == 0 { return owner == who }
+        guard let post = trFind("posts",id),post.localFlag("anonymous"),
+              post.localID("authorId") == owner, !blocked(owner),
+              (post["images"] as? [String])?.contains("/api/media/\(key)/content") == true else { return false }
+        if post.localText("status") == "published" { return canSeePost(post) }
+        guard post.localText("status") == "pending" else { return false }
+        if owner == who { return true }
+        return rows("trialLetters").contains { letter in
+            guard letter.tdInt("targetId") == id,letter.tdInt("account") == owner else { return false }
+            switch letter.tdText("state") {
+            case "held":
+                return tdCan("letter.review") && letter.tdInt("reviewer") == who &&
+                    (letter.tdDate("holdUntil") ?? .distantPast) > Date()
+            case "escalated":
+                return rows("trialCases").contains { ticket in
+                    ticket.tdInt("letterId") == letter.tdID && ticket.tdInt("targetId") == id &&
+                    ["IN_PROGRESS","PENDING"].contains(ticket.tdText("status")) && mayReviewTrialCase(ticket)
+                }
+            default: return false
+            }
+        }
+    }
+
     private func canSeePost(_ item: TrialRow) -> Bool {
         let owner = item.localID("authorId")
         guard !blocked(owner) else { return false }
@@ -326,7 +398,21 @@ extension TrialCampus {
         return ["id":id, "title":event.localText("title")]
     }
 
-    private func currentAttachment(_ url: String, on host: Int64) -> TrialRow? {
+    func trialPostAuthor(_ account: Int64, post: Int64) -> TrialRow {
+        if account != who, let item = trFind("posts",post), item.localFlag("anonymous"),
+           item.localID("authorId") == account {
+            return ["id":0, "uid":"00000000", "nickname":"匿名同学", "role":"USER", "level":0]
+        }
+        return author(account)
+    }
+
+    private func recommendable(_ row: TrialRow) -> Bool {
+        guard let wall = row["wall"] as? TrialRow,
+              ["FOUND","LOST"].contains(wall.localText("kind")) else { return true }
+        return wall.localText("state") == "OPEN"
+    }
+
+    func currentAttachment(_ url: String, on host: Int64) -> TrialRow? {
         guard let uri = URL(string:url), let link = CampusLink(url:uri), link.attachmentURL == url else { return nil }
         if case .post(let id) = link {
             // Read only the target's own fields. Calling visiblePost recursively
@@ -336,6 +422,13 @@ extension TrialCampus {
             let title = item.localText("title"), text = item.localText("content")
             var card: TrialRow = ["url":url, "kind":"POST", "title":title.isEmpty ? String(text.prefix(48)) : title,
                                   "excerpt":String(text.prefix(112))]
+            if let wall = item["wall"] as? TrialRow, ["FOUND","LOST"].contains(wall.localText("kind")) {
+                card["wall"] = wall
+                card["state"] = wall.localText("state")
+                card["images"] = item["images"] as? [String] ?? []
+                card["excerpt"] = text
+                card["detail"] = "失物招领"
+            }
             card["coverUrl"] = (item["images"] as? [String])?.first
             return card
         }
@@ -343,7 +436,7 @@ extension TrialCampus {
         return card.localText("kind") == "UNAVAILABLE" ? nil : card
     }
 
-    private func presentPost(_ original: TrialRow) -> TrialRow {
+    func presentPost(_ original: TrialRow) -> TrialRow {
         var post = original
         let id = post.localID(), owner = post.localID("authorId")
         // Older campuses saved the full card selected by the author. Those
@@ -354,7 +447,10 @@ extension TrialCampus {
         if let event = original["activity"] as? TrialRow {
             post["activity"] = currentActivityCard(event.localID())
         }
-        post["author"] = author(owner)
+        if original.localFlag("anonymous") && owner != who {
+            post["author"] = trialPostAuthor(owner,post:id)
+            post["authorId"] = 0
+        } else { post["author"] = author(owner) }
         post["liked"] = flag("liked:\(id)")
         post["favorited"] = flag("saved:\(id)")
         post["commentCount"] = visibleComments(id).count
@@ -364,7 +460,10 @@ extension TrialCampus {
     func stream(_ r: TrialRequest) throws -> Any? {
         if r.path.hasPrefix("wall") { return try wallAction(r) }
         if r.path.hasPrefix("posts/interaction-notices") { return reactions(r) }
-        if r.path == "posts", r.method == "POST" { return try trialPublish(r.body,actor:who) }
+        if ["posts","posts/letters/anonymous"].contains(r.path), r.method == "POST" {
+            guard r.path != "posts/letters/anonymous" || r.body.localFlag("anonymous") else { throw deny("请确认匿名投稿") }
+            return try trialPublish(r.body,actor:who,key:r.submissionKey)
+        }
         if r.path == "posts/stream/seen" {
             var seen = state["seen:\(who)"] as? [String] ?? []
             for item in r.body["items"] as? [String] ?? [] where !seen.contains(item) { seen.append(item) }
@@ -376,7 +475,7 @@ extension TrialCampus {
         if r.parts.count > 1, let id = Int64(r.parts[1]) {
             guard let original = trFind("posts",id), canSeePost(original) else { throw deny("这条 PO 已不可见") }
             let post = presentPost(original)
-            let owner = post.localID("authorId")
+            let owner = original.localID("authorId")
             if r.parts.count == 2 {
                 if r.method == "GET" { return post }
                 guard owner == who else { throw deny("只能编辑自己的 PO") }
@@ -412,12 +511,12 @@ extension TrialCampus {
             if r.path == "users/me/likes" { return published.filter { flag("liked:\($0.localID())") }.map(presentPost) }
             if r.path == "users/me/post-favorites" { return published.filter { flag("saved:\($0.localID())") }.map(presentPost) }
             let owner = r.parts[1] == "me" ? who : (rows("people").first { $0.localText("uid") == r.parts[1] }?.localID() ?? 0)
-            return posts.filter { $0.localID("authorId") == owner }.map(presentPost)
+            return posts.filter { $0.localID("authorId") == owner && (owner == who || !$0.localFlag("anonymous")) }.map(presentPost)
         }
         switch r.path {
         case "posts/stream":
             let seen = Set(state["seen:\(who)"] as? [String] ?? [])
-            var list = published.map { row -> TrialRow in ["id":"P:\(row.localID())","post":presentPost(row)] }
+            var list = published.filter(recommendable).map { row -> TrialRow in ["id":"P:\(row.localID())","post":presentPost(row)] }
             list.insert(contentsOf:communityStream(),at:min(4,list.count))
             let ordered = list.filter { !seen.contains($0.localText("id")) } + list.filter { seen.contains($0.localText("id")) }
             return page(ordered,r)
@@ -444,7 +543,9 @@ extension TrialCampus {
                 }
                 if r.path == "posts/tag" { return (row["tags"] as? [String] ?? []).contains(r.query["name"] ?? "") }
                 switch channel {
-                case "ALL","SCHOOL","RECOMMEND": return true
+                case "ALL","SCHOOL": return row.localText("lane") != "LETTER"
+                case "RECOMMEND": return recommendable(row)
+                case "FOLLOWING": return !row.localFlag("anonymous") && follows(who,row.localID("authorId"))
                 case "COLLEGE","MAJOR": return row.localText("board").uppercased() == channel
                 case "SEARCH": return (row.localText("title") + " " + row.localText("content")).localizedCaseInsensitiveContains(r.query["q"] ?? "")
                 default: return row.localText("lane") == channel

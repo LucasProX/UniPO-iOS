@@ -88,9 +88,14 @@ public struct WallCard: Codable, Hashable {
         guard let start, start > now else { return "OVER" }
         return joined >= capacity ? "FULL" : "OPEN"
     }
+    public var isItem: Bool { kind == "FOUND" || kind == "LOST" }
     public var active: Bool { ["OPEN", "FULL"].contains(state(at: Date())) }
     public func label(member: String? = nil, now: Date = Date()) -> String {
         let status = state(at: now)
+        if isItem {
+            if status == "OPEN" { return kind == "FOUND" ? "拾到" : "丢失" }
+            return kind == "FOUND" ? "已领取" : "已归还"
+        }
         if ["OPEN", "FULL"].contains(status), kind == "BUDDY" {
             if member == "GOING" { return "已加入" }
             if member == "WAITING" { return "候补中" }
@@ -98,8 +103,6 @@ public struct WallCard: Codable, Hashable {
         }
         switch status {
         case "SOLVED":
-            if kind == "FOUND" { return "已归还" }
-            if kind == "LOST" { return "已找回" }
             return answerId == nil ? "已解决" : "已采纳"
         case "CLOSED": return "已结束"
         case "CANCELLED": return "已取消"
@@ -107,8 +110,6 @@ public struct WallCard: Codable, Hashable {
         case "OVER": return "已过集合时间"
         default:
             switch kind {
-            case "FOUND": return "待认领"
-            case "LOST": return "寻找中"
             case "BUDDY": return "还缺 \(max(0, capacity - joined)) 人"
             default: return "待解答"
             }

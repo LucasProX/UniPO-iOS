@@ -58,8 +58,10 @@ public enum MediaURL {
 
     /// Private covers are fetched by ID from the configured API only, never by following the supplied address.
     public static func localID(_ path: String?) -> Int64? {
-        guard let path, path.utf8.count <= 80,
-              path.range(of: #"^/api/(v1/)?media/[1-9][0-9]{0,18}/content(\?size=(360|720|1080))?\z"#,
+        // Market and scoped poll DTOs include a generated object version.
+        // Never forward it, an origin, a circle identifier or any other query.
+        guard let path, path.utf8.count <= 112,
+              path.range(of: #"^/api/(v1/)?media/[1-9][0-9]{0,18}/content(?:\?size=(360|720|1080)|\?v=[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.jpg(?:&size=(360|720|1080))?)?\z"#,
                          options: .regularExpression) != nil else { return nil }
         return Int64(path.split(separator: "/").dropLast().last ?? "")
     }

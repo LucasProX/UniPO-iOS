@@ -436,23 +436,20 @@ struct CampusSearchService: Identifiable {
     let name, keywords: String
     let mark: ServiceMark
     let route: CampusDestination
-    let quick: Bool
     var id: String { name }
 
-    private init(_ name: String, _ keywords: String, _ mark: ServiceMark, _ route: CampusDestination,
-                 quick: Bool = false) {
+    private init(_ name: String, _ keywords: String, _ mark: ServiceMark, _ route: CampusDestination) {
         self.name = name
         self.keywords = keywords
         self.mark = mark
         self.route = route
-        self.quick = quick
     }
 
     static let entries: [CampusSearchService] = [
-        .init("跳蚤市场", "闲置 二手 求购 出售 买卖 教材", .market, .market, quick: true),
-        .init("兴趣圈", "圈子 社团 频道 文件 共享 资源 讨论", .circles, .circles, quick: true),
-        .init("校内通知", "本校 消息 教务处 公告 报名 变更", .notice, .notices, quick: true),
-        .init("工具箱", "免费 文件 格式转换", .tools, .tools, quick: true),
+        .init("跳蚤市场", "闲置 二手 求购 出售 买卖 教材", .market, .market),
+        .init("兴趣圈", "圈子 社团 频道 文件 共享 资源 讨论", .circles, .circles),
+        .init("校内通知", "本校 消息 教务处 公告 报名 变更", .notice, .notices),
+        .init("工具箱", "免费 文件 格式转换", .tools, .tools),
         .init("成长地图", "规划 学期 任务 专业 大一 大二 大三 大四", .growth, .growth),
         .init("表白墙", "校园来信 写信 投稿", .mail, .letters),
         .init("校园墙", "日常 校园互助 求助 失物招领 找搭子", .posts, .wall),
@@ -502,79 +499,69 @@ private struct CampusServiceRows: View {
 }
 
 struct CampusSearchLanding: View {
-    let servicesOnly: Bool
-    let submit: (String) -> Void
-    let open: (CampusDestination) -> Void
-    @ScaledMetric private var itemWidth: CGFloat = 66
-
-    private var shortcuts: [CampusSearchService] {
-        CampusSearchService.entries.filter(\.quick)
-    }
-
-    private func shortcut(_ item: CampusSearchService) -> some View {
-        Button { open(item.route) } label: {
-            VStack(spacing: 9) {
-                ServiceGlyph(item.mark, size: 25)
-                Text(item.name).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(minWidth: itemWidth, maxWidth: .infinity, minHeight: 66).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-    }
+    let recent: [CampusSearchRecord]
+    let issue: String?
+    let submit: (CampusSearchRecord) -> Void
+    let remove: (CampusSearchRecord) -> Void
+    let clear: () -> Void
+    @State private var confirming = false
 
     var body: some View {
-        let hints = servicesOnly ? ["PDF", "电子签名", "证件照", "绩点"] : ["四级", "实习", "校园猫", "失物招领"]
-        Section {
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(hints, id: \.self) { hint in
-                        Button { submit(hint) } label: {
-                            Text(hint).font(.subheadline.weight(.medium)).foregroundStyle(UniColor.link)
-                                .padding(.trailing, 12)
-                                .frame(minHeight: 44).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("搜索历史").font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    if !recent.isEmpty || issue != nil {
+                        Button { confirming = true } label: {
+                            Image(systemName: "trash").frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .foregroundStyle(UniColor.secondary)
+                        .accessibilityLabel("清空搜索历史")
+                        .accessibilityIdentifier("campus.search.history.clear")
                     }
                 }
-            }.scrollIndicators(.hidden)
-        } header: {
-            Text("试试这些").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-        }
-        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-        GuideSearchExamples(use: submit)
-        Section {
-            // Four, two or one per row. Never leave a fourth entry stranded under a row of three.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 10) { ForEach(shortcuts) { shortcut($0) } }
-                VStack(spacing: 14) {
-                    HStack(alignment: .top, spacing: 10) { ForEach(Array(shortcuts.prefix(2))) { shortcut($0) } }
-                    HStack(alignment: .top, spacing: 10) { ForEach(Array(shortcuts.dropFirst(2))) { shortcut($0) } }
+                .frame(minHeight: 44)
+                if let issue {
+                    Text(issue).font(.footnote).foregroundStyle(UniColor.secondary)
+                        .padding(.vertical, 12)
+                } else if recent.isEmpty {
+                    Text("暂无搜索记录").font(.subheadline).foregroundStyle(UniColor.tertiary)
+                        .padding(.vertical, 12)
                 }
-                VStack(spacing: 14) { ForEach(shortcuts) { shortcut($0) } }
-            }
-            .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-        } header: {
-            HStack {
-                Text("校园直达").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                Spacer(minLength: 8)
-                UniNavigationLink {
-                    List { CampusServiceRows(entries: CampusSearchService.entries, open: open) }
-                        .listStyle(.plain)
-                        .navigationTitle("全部服务")
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("全部服务")
-                        Image(systemName: "chevron.right").font(.caption)
-                    }.frame(minHeight: 40)
+                ForEach(recent) { item in
+                    HStack(spacing: 0) {
+                        Button { submit(item) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "clock").foregroundStyle(UniColor.secondary)
+                                    .font(.subheadline).accessibilityHidden(true)
+                                Text(verbatim: item.text).font(.body).lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                    .foregroundStyle(UniColor.ink)
+                                Spacer(minLength: 4)
+                                if let scope = SearchView.Scope(rawValue: item.scope), scope != .all {
+                                    Text(scope.title).font(.caption).foregroundStyle(UniColor.secondary)
+                                }
+                            }
+                            .padding(.vertical, 7).frame(minHeight: 46).contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("campus.search.history.item")
+                        UniBarButton(.close, title: "删除这条搜索记录") { remove(item) }
+                            .foregroundStyle(UniColor.tertiary)
+                    }
                 }
-            }.textCase(nil)
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 20).padding(.trailing, 10).padding(.bottom, 22)
         }
-        Section {
-            UniNavigationLink { StudyHome(page: .library) } label: {
-                Label { Text("全部成长指南") } icon: { ServiceGlyph(.book, size: 21) }
-            }
-            UniNavigationLink { StudyHome(page: .tracks(nil)) } label: {
-                Label { Text("专业成长路线") } icon: { ServiceGlyph(.route, size: 21) }
-            }
+        .scrollDismissesKeyboard(.interactively)
+        .uniConfirmationDialog("清空本机的搜索历史？", isPresented: $confirming, titleVisibility: .visible) {
+            Button("清空历史", role: .destructive, action: clear)
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只会删除当前身份在本校的搜索记录。")
         }
     }
 }
@@ -607,34 +594,6 @@ struct CampusSearchMatchesSection: View {
                 }
                 if !expanded && matches.tools.count > 3 { Button("全部匹配工具", action: more) }
             }
-        }
-    }
-}
-
-/// Only rendered from an explicit, still current submission. Navigation passes
-/// the public keyword to the real browser so filters and pagination stay native.
-struct CampusSearchRelated: View {
-    let term: String
-    let signedIn: Bool
-    let signIn: () -> Void
-
-    var body: some View {
-        Section {
-            if signedIn {
-                UniNavigationLink { CampusGate { MarketBrowser(initial: MarketCriteria(text: term)) } } label: {
-                    Label { Text("搜闲置") } icon: { ServiceGlyph(.market, size: 21) }
-                }
-                UniNavigationLink { CampusGate { ChannelDirectory(initialQuery: term) } } label: {
-                    Label { Text("找兴趣圈") } icon: { ServiceGlyph(.circles, size: 21) }
-                }
-                UniNavigationLink { CampusGate { SchoolBulletinsView(term: term) } } label: {
-                    Label { Text("查校内通知") } icon: { ServiceGlyph(.notice, size: 21) }
-                }
-            } else {
-                Button("登录后搜索本校闲置、兴趣圈和通知", action: signIn)
-            }
-        } header: {
-            Text("继续查「\(term)」").lineLimit(2).textCase(nil)
         }
     }
 }

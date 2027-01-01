@@ -120,6 +120,19 @@ final class TrialJourneyTests: XCTestCase {
         element.tap()
     }
 
+    // This tap is expected to be consumed. A separate explicit action below
+    // can proceed only after the input closes and the original page survives.
+    @MainActor private func dismissTyping(_ app: XCUIApplication, on control: XCUIElement,
+                                         file: StaticString = #filePath, line: UInt = #line) {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists else { return }
+        tap(control, file: file, line: line)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8), file: file, line: line)
+        XCTAssertTrue(control.exists, "首击不应触发按钮动作", file: file, line: line)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "unipo.dialog").firstMatch.exists,
+                       "首击不应显示操作确认", file: file, line: line)
+    }
+
     @MainActor
     private func capture(_ app: XCUIApplication, _ name: String, anchor: XCUIElement,
                          file: StaticString = #filePath, line: UInt = #line) {
@@ -141,8 +154,10 @@ final class TrialJourneyTests: XCTestCase {
                 return
             }
         }
+        let editingChat = name == "trial-84-chat-keyboard" || name == "trial-85-group-mention"
         guard app.state == .runningForeground, anchor.exists, anchor.frame.intersects(app.frame),
-              !app.alerts.firstMatch.exists, !app.keyboards.firstMatch.exists,
+              !app.alerts.firstMatch.exists,
+              (editingChat ? app.keyboards.firstMatch.exists : !app.keyboards.firstMatch.exists),
               (name == "trial-77-draft-confirmation" ||
                !app.descendants(matching: .any).matching(identifier: "unipo.dialog").firstMatch.exists),
               !app.buttons["campus.guest.school"].exists else {
@@ -188,7 +203,34 @@ final class TrialJourneyTests: XCTestCase {
         }
         tap(person)
         XCTAssertTrue(app.buttons["trial.service"].waitForNonExistence(timeout: 8))
+        if !onHome {
+            switch id {
+            case 5: checkAppointment(app, position: "校学生会负责人")
+            case 9: checkAppointment(app, position: "表白墙审核员")
+            case 6: checkAppointment(app, position: "社团会长", captureFirst: true)
+            case 11: checkAppointment(app, position: "专业联络人")
+            default: break
+            }
+        }
         if !onHome { requireProfile(app, id: id, name: name) }
+        XCTAssertFalse(app.buttons["duty.letter.done"].exists)
+    }
+
+    @MainActor
+    private func checkAppointment(_ app: XCUIApplication, position: String, captureFirst: Bool = false) {
+        let done = app.buttons["duty.letter.done"]
+        let role = app.staticTexts["duty.letter.position"].firstMatch
+        requireEnabled(done)
+        require(role)
+        XCTAssertEqual(role.label, position)
+        if captureFirst {
+            require(app.staticTexts["代码研习社"].firstMatch)
+            require(app.staticTexts["管理本人发起的活动"].firstMatch)
+            XCTAssertFalse(app.staticTexts["核实社团、院学生会及专业联络人申请"].exists)
+            capture(app, "trial-86-duty-letter", anchor: done)
+        }
+        tap(done)
+        XCTAssertTrue(done.waitForNonExistence(timeout: 8))
     }
 
     @MainActor
@@ -221,21 +263,37 @@ final class TrialJourneyTests: XCTestCase {
 
     @MainActor
     private func checkPost(_ app: XCUIApplication, school: XCUIElement) {
-        let options = app.buttons["post.options.111"]
-        tap(options)
-        let open = app.buttons["查看全文"]
-        require(open)
-        require(app.buttons["私信作者"])
-        // The command list opens next to the author on a narrow phone.
-        // A sheet at the bottom would leave the original tap far behind.
-        XCTAssertLessThan(open.frame.midY, app.frame.minY + app.frame.height * 0.62)
-        let menu = app.descendants(matching: .any).matching(identifier: "unipo.menu").firstMatch
-        require(menu)
-        print("UniPO-Menu menu=\(menu.frame) option=\(open.frame) enabled=\(open.isEnabled) hittable=\(open.isHittable)")
-        capture(app,"trial-28-options",anchor:open)
-        tap(open)
+        let row = app.buttons["campus.post.111"]
+        require(row)
+        XCTAssertFalse(app.buttons["post.options.111"].exists)
+        tap(row)
         let detail = app.navigationBars["PO 详情"]
         requirePage(app, "PO 详情")
+        let more = detail.buttons["更多操作"].firstMatch
+        requireEnabled(more)
+        tap(more)
+        let report = app.buttons["举报这条 PO"]
+        require(report)
+        require(app.buttons["举报作者"])
+        let menu = app.descendants(matching:.any).matching(identifier:"unipo.menu").firstMatch
+        require(menu)
+        capture(app,"trial-28-options",anchor:report)
+        tap(report)
+        let reportBar = app.navigationBars["举报"]
+        require(reportBar)
+        let privacy = app.buttons["report.category.privacy"]
+        tap(privacy)
+        XCTAssertTrue(privacy.isSelected)
+        requireEnabled(app.buttons["report.submit"])
+        require(app.buttons["report.category.outsider"])
+        require(app.buttons["report.category.spam"])
+        require(app.buttons["report.category.harmful"])
+        capture(app,"trial-89-report-form",anchor:privacy)
+        let photo = app.buttons["report.evidence.add"]
+        revealDetail(app,photo)
+        tap(reportBar.buttons["取消"])
+        XCTAssertTrue(reportBar.waitForNonExistence(timeout:8))
+        require(detail)
         require(app.descendants(matching: .any).matching(NSPredicate(
             format: "label CONTAINS %@", "图二你下来")).firstMatch)
         XCTAssertFalse(app.staticTexts["同学分享 · 具体要求以原文为准"].exists)
@@ -273,11 +331,11 @@ final class TrialJourneyTests: XCTestCase {
         tap(app.buttons["campus.board.school"])
         let lost = app.buttons["campus.wall.ITEM"]
         tap(lost)
-        let options = app.buttons["post.options.123"]
-        require(options)
+        let notice = app.buttons["campus.post.123"]
+        XCTAssertFalse(app.buttons["post.options.123"].exists)
+        require(notice)
         XCTAssertTrue(lost.isSelected)
-        tap(options)
-        tap(app.buttons["查看全文"])
+        tap(notice)
         requirePage(app, "PO 详情")
         let text = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@", "谁的校园卡落在二食堂了")).firstMatch
@@ -306,11 +364,13 @@ final class TrialJourneyTests: XCTestCase {
         require(detail)
         require(input)
         XCTAssertTrue((input.value as? String)?.contains("123") == true)
+        dismissTyping(app, on: backButton)
         tap(backButton)
         let keep = app.buttons["继续写"]
         tap(keep)
         XCTAssertTrue(keep.waitForNonExistence(timeout: 6))
         XCTAssertTrue((input.value as? String)?.contains("123") == true)
+        dismissTyping(app, on: backButton)
         tap(backButton)
         tap(app.buttons["保留草稿并返回"])
         XCTAssertTrue(detail.waitForNonExistence(timeout: 8))
@@ -318,19 +378,18 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertTrue(lost.isSelected)
         // A saved reply must be recoverable from this exact post. A fresh
         // visit after explicitly discarding it must have normal back navigation.
-        tap(options)
-        tap(app.buttons["查看全文"])
+        tap(notice)
         requirePage(app, "PO 详情")
         require(text)
         require(backButton)
         XCTAssertTrue((input.value as? String)?.contains("123") == true)
+        dismissTyping(app, on: backButton)
         tap(backButton)
         tap(app.buttons["放弃本次输入"])
         XCTAssertTrue(input.waitForNonExistence(timeout: 8))
         require(school)
         XCTAssertTrue(lost.isSelected)
-        tap(options)
-        tap(app.buttons["查看全文"])
+        tap(notice)
         require(text)
         require(input)
         XCTAssertFalse((input.value as? String)?.contains("123") == true)
@@ -344,9 +403,27 @@ final class TrialJourneyTests: XCTestCase {
         tap(search)
         let editor = app.textFields["campus.search.text"]
         require(editor)
-        tap(app.buttons["服务"].firstMatch)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
         let close = app.buttons["campus.search.close"]
+        require(app.staticTexts["搜索历史"])
+        XCTAssertFalse(app.staticTexts["试试这些"].exists)
+        XCTAssertFalse(app.staticTexts["校园直达"].exists)
+        XCTAssertFalse(app.buttons["服务"].exists)
+        require(app.keyboards.firstMatch)
+        dismissTyping(app, on: close)
+        require(editor)
+        tap(editor)
+        editor.typeText("PDF\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        tap(app.buttons["清空"])
+        let record = app.buttons.matching(identifier: "campus.search.history.item").firstMatch
+        require(record)
+        XCTAssertTrue(record.label.contains("PDF"))
+        tap(close)
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
+        tap(search)
+        require(app.keyboards.firstMatch)
+        dismissTyping(app, on: close)
+        require(record)
         capture(app, "trial-69-search", anchor: close)
         tap(close)
         XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
@@ -359,14 +436,25 @@ final class TrialJourneyTests: XCTestCase {
         let bar = app.navigationBars["发起投票"]
         require(bar)
         require(app.buttons["campus.poll.preview"])
+        capture(app, "trial-88-poll-editor", anchor: app.buttons["campus.poll.preview"])
         let date = app.buttons["截止时间"]
         revealDetail(app, date)
         let original = date.value as? String
         XCTAssertFalse(original?.isEmpty ?? true)
         tap(date)
-        require(app.navigationBars["截止时间"])
-        tap(app.buttons["时间"].firstMatch)
         let all = app.descendants(matching: .any)
+        let year = all.matching(identifier: "date.year").firstMatch
+        let month = all.matching(identifier: "date.month").firstMatch
+        let day = all.matching(identifier: "date.day").firstMatch
+        require(year)
+        require(month)
+        require(day)
+        XCTAssertFalse(app.navigationBars["截止时间"].exists)
+        XCTAssertGreaterThan(day.frame.midY, app.frame.midY)
+        capture(app, "trial-87-time-wheel", anchor: day)
+        let done = app.buttons["time.done"]
+        requireEnabled(done)
+        tap(app.buttons["time.clock.tab"])
         let minute = all.matching(identifier: "time.minute").firstMatch
         let hour = all.matching(identifier: "time.hour").firstMatch
         require(hour)
@@ -380,7 +468,6 @@ final class TrialJourneyTests: XCTestCase {
         minute.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dy)).tap()
         let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: minute)
         XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 8), .completed)
-        let done = app.navigationBars["截止时间"].buttons["完成"]
         requireEnabled(done)
         XCTAssertEqual(minute.value as? String, expected)
         capture(app, "trial-71-time-wheel", anchor: minute)
@@ -389,10 +476,25 @@ final class TrialJourneyTests: XCTestCase {
         start.press(forDuration: 0.12, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
         requireEnabled(done)
         XCTAssertNotEqual(minute.value as? String, expected)
-        // Swiping back must preserve the original poll deadline and make no submission.
-        edgeBack(app)
+        // Cancel by dragging the heading, not a wheel. The editor stays mounted.
+        let heading = app.staticTexts["截止时间"].firstMatch
+        require(heading)
+        let grip = heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grip.press(forDuration: 0.08, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: 136)),
+                   withVelocity: .slow, thenHoldForDuration: 0.06)
         XCTAssertTrue(hour.waitForNonExistence(timeout: 8))
         require(date)
+        XCTAssertEqual(date.value as? String, original)
+        tap(date)
+        require(day)
+        tap(app.buttons["time.cancel"])
+        XCTAssertTrue(day.waitForNonExistence(timeout: 8))
+        XCTAssertEqual(date.value as? String, original)
+        tap(date)
+        require(day)
+        requireEnabled(done)
+        tap(done)
+        XCTAssertTrue(day.waitForNonExistence(timeout: 8))
         XCTAssertEqual(date.value as? String, original)
         tap(bar.buttons["取消"])
         XCTAssertTrue(bar.waitForNonExistence(timeout: 8))
@@ -412,6 +514,103 @@ final class TrialJourneyTests: XCTestCase {
             predicate, NSPredicate(format: "identifier != %@", startID)
         ])).firstMatch
         capture(app, "trial-75-trajectory", anchor: moved)
+    }
+
+    // All actions here use disposable PersonalCampus data. Never resolve or
+    // delete a real case on an online account.
+    @MainActor private func checkContentDesk(_ app:XCUIApplication) {
+        let profiles = app.buttons["trial.identities"]
+        openSelector(app)
+        choose(app,id:5,name:"我先吃了")
+        tap(button(app,containing:"校学生会工作台"))
+        requirePage(app,"校学生会工作台")
+        let terms = app.buttons["school.words.open"]
+        require(terms)
+        revealDetail(app,terms)
+        tap(terms)
+        requirePage(app,"本校词库")
+        let input = app.descendants(matching:.any).matching(identifier:"school.words.entry").firstMatch
+        capture(app,"trial-93-school-words",anchor:input)
+        back(app,"本校词库",returningTo:terms)
+        back(app,"校学生会工作台",returningTo:profiles)
+
+        openSelector(app)
+        choose(app,id:4,name:"青岚小站")
+        tap(button(app,containing:"平台工作台"))
+        requirePage(app,"平台工作台")
+        let entry = app.buttons["report.queue.open"]
+        require(entry)
+        revealDetail(app,entry)
+        XCTAssertFalse(terms.exists)
+        tap(entry)
+        requirePage(app,"举报审核")
+        let urgent = app.buttons["report.level.RED"]
+        let report = app.buttons["report.case.41904"]
+        require(report)
+        capture(app,"trial-94-reports",anchor:report)
+        tap(urgent)
+        XCTAssertTrue(urgent.isSelected)
+        require(report)
+        XCTAssertTrue(app.buttons["report.case.41901"].waitForNonExistence(timeout:8))
+        tap(report)
+        requirePage(app,"PO 详情")
+        let review = app.buttons["report.review.open"]
+        require(review)
+        require(app.navigationBars["PO 详情"].buttons["更多操作"])
+        capture(app,"trial-95-review-post",anchor:review)
+        tap(review)
+        let details = "处理单 #41904"
+        require(app.navigationBars[details])
+        let claim = app.buttons["report.claim"]
+        require(claim)
+        revealDetail(app,claim)
+        tap(claim)
+        let hide = app.buttons["report.action.HIDE_CONTENT"]
+        let remove = app.buttons["report.action.DELETE_CONTENT"]
+        require(hide)
+        revealDetail(app,remove)
+        capture(app,"trial-96-review-actions",anchor:remove)
+        back(app,details,returningTo:review)
+        back(app,"PO 详情",returningTo:report)
+        back(app,"举报审核",returningTo:entry)
+        back(app,"平台工作台",returningTo:profiles)
+        openSelector(app)
+        choose(app,id:1,name:"zzy")
+    }
+
+    @MainActor private func checkAnonymousSubmission(_ app:XCUIApplication) {
+        let launch = app.tabBars.buttons["发布"]
+        tap(launch)
+        tap(app.buttons["publish.letter"])
+        let all = app.descendants(matching:.any)
+        let toggle = app.switches.matching(identifier:"letter.anonymous").firstMatch
+        requireEnabled(toggle)
+        revealDetail(app,toggle)
+        if toggle.value as? String != "1" {
+            toggle.coordinate(withNormalizedOffset:CGVector(dx:0.94,dy:0.50)).tap()
+        }
+        XCTAssertEqual(toggle.value as? String,"1")
+        let field = all.matching(identifier:"compose.letter.body").firstMatch
+        tap(field)
+        field.typeText("Thanks for bringing my umbrella back.")
+        let send = app.buttons["compose.editor.submit"]
+        requireEnabled(send)
+        dismissTyping(app,on:send)
+        require(toggle)
+        capture(app,"trial-97-anonymous-editor",anchor:toggle)
+        tap(send)
+        tap(app.buttons["确认投递"])
+        let done = app.buttons["post.detail.close"]
+        require(done)
+        let pending = all.matching(identifier:"post.pending").firstMatch
+        require(pending)
+        require(all.matching(identifier:"letter.private.signature").firstMatch)
+        XCTAssertFalse(send.exists)
+        capture(app,"trial-98-letter-receipt",anchor:pending)
+        tap(done)
+        XCTAssertTrue(pending.waitForNonExistence(timeout:8))
+        XCTAssertTrue(app.buttons["publish.letter"].waitForNonExistence(timeout:8))
+        require(launch)
     }
 
     @MainActor private func checkDailyReceipt(_ app: XCUIApplication) {
@@ -937,6 +1136,8 @@ final class TrialJourneyTests: XCTestCase {
         let inbox = app.navigationBars["搜索消息"]
         require(inbox)
         let files = elements.matching(identifier:"inbox.search.files").firstMatch
+        dismissTyping(app, on: files)
+        XCTAssertFalse(files.isSelected)
         tap(files)
         let hit = elements.matching(identifier:"inbox.search.group.861").firstMatch
         require(hit)
@@ -953,6 +1154,7 @@ final class TrialJourneyTests: XCTestCase {
         let history = app.navigationBars["查找聊天记录"]
         require(history)
         // A real source-only query avoids typing into a device-specific IME.
+        dismissTyping(app, on: elements.matching(identifier:"inbox.source.MARKET").firstMatch)
         tap(elements.matching(identifier:"inbox.source.MARKET").firstMatch)
         let question = elements.matching(NSPredicate(
             format:"identifier == %@ AND label CONTAINS %@", "direct.history.context", "高数还在吗")).firstMatch
@@ -962,6 +1164,81 @@ final class TrialJourneyTests: XCTestCase {
         tap(history.buttons["关闭"])
         XCTAssertTrue(history.waitForNonExistence(timeout:8))
         back(app,"77",returningTo:group)
+    }
+
+    @MainActor
+    private func checkChatKeyboard(_ app: XCUIApplication) {
+        tap(app.tabBars.buttons["消息"])
+        let group = app.buttons["inbox.room.861"]
+        let direct = app.buttons["inbox.direct.881"]
+        let keyboard = app.keyboards.firstMatch
+        let input = app.textViews["chat.input"]
+        let send = app.buttons["chat.send"]
+        let profile = app.navigationBars["个人主页"]
+        let profileBack = profile.buttons["chat.profile.back"]
+        let all = app.descendants(matching: .any)
+
+        tap(direct)
+        requirePage(app, "77")
+        tap(app.buttons["direct.reply.892"])
+        require(app.buttons["direct.inquiry.891"])
+        XCTAssertFalse(app.navigationBars["前后消息"].exists)
+        tap(all.matching(identifier: "direct.peer.893").firstMatch)
+        require(profileBack)
+        require(profile.buttons["更多用户操作"])
+        XCTAssertFalse(profile.buttons["关闭"].exists)
+        let message = app.buttons["chat.profile.message"]
+        requireEnabled(message)
+        tap(message)
+        XCTAssertTrue(profile.waitForNonExistence(timeout: 8))
+        requirePage(app, "77")
+        tap(input)
+        require(keyboard)
+        input.typeText("18")
+        requireEnabled(send)
+        tap(send)
+        let delivered = NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "direct.text.", "18")
+        require(app.staticTexts.matching(delivered).firstMatch)
+        XCTAssertTrue(keyboard.exists, "点按发送应保留当前键盘")
+        input.typeText("12:30\n")
+        let returned = NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "direct.text.", "12:30")
+        require(app.staticTexts.matching(returned).firstMatch)
+        XCTAssertTrue(keyboard.exists, "回车发送应保留当前键盘")
+        XCTAssertFalse((input.value as? String ?? "").contains("12:30"))
+        capture(app, "trial-84-chat-keyboard", anchor: input)
+        let directSearch = app.buttons["direct.search.open"]
+        dismissTyping(app, on: directSearch)
+        requirePage(app, "77")
+        back(app, "77", returningTo: group)
+
+        tap(group)
+        tap(app.buttons["group.reply.877"])
+        require(app.staticTexts["group.text.876"].firstMatch)
+        XCTAssertFalse(app.navigationBars["消息上下文"].exists)
+        let avatar = all.matching(identifier: "group.peer.877").firstMatch
+        tap(avatar)
+        require(profileBack)
+        require(profile.buttons["更多用户操作"])
+        XCTAssertFalse(profile.buttons["关闭"].exists)
+        tap(profileBack)
+        XCTAssertTrue(profile.waitForNonExistence(timeout: 8))
+        require(avatar)
+        avatar.press(forDuration: 0.65)
+        require(keyboard)
+        XCTAssertFalse(profile.exists)
+        XCTAssertTrue((input.value as? String ?? "").hasPrefix("@77 "))
+        input.typeText("+1")
+        requireEnabled(send)
+        capture(app, "trial-85-group-mention", anchor: input)
+        tap(send)
+        let notified = NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "group.text.", "@77 +1")
+        require(app.staticTexts.matching(notified).firstMatch)
+        XCTAssertTrue(keyboard.exists)
+        dismissTyping(app, on: app.buttons["group.info.open"])
+        let bar = app.navigationBars.firstMatch
+        require(button(app, containing: "校园摄影小组"))
+        tap(bar.buttons["BackButton"])
+        require(direct)
     }
 
     @MainActor
@@ -1054,7 +1331,8 @@ final class TrialJourneyTests: XCTestCase {
         require(write)
         require(app.descendants(matching: .any).matching(identifier: "publish.heading").firstMatch)
         require(app.buttons["草稿箱"])
-        require(app.buttons["圈内话题"])
+        require(app.buttons["失物招领"])
+        XCTAssertFalse(app.buttons["圈内话题"].exists)
         let letter = app.buttons["publish.letter"]
         let sale = app.buttons["发闲置"]
         let story = app.buttons["分享经验"]
@@ -1085,11 +1363,13 @@ final class TrialJourneyTests: XCTestCase {
         require(app.buttons["找搭子"])
         require(app.buttons["失物招领"])
         capture(app, "trial-60-publish-help", anchor: app.buttons["找搭子"])
-        tap(app.buttons["留下校园足迹"])
-        require(app.buttons["记录校猫"])
-        require(app.buttons["推荐菜品"])
-        require(app.buttons["补充地点"])
+        XCTAssertEqual(app.buttons.matching(identifier:"失物招领").count,1)
+        XCTAssertFalse(app.buttons["记录校猫"].exists)
+        XCTAssertFalse(app.buttons["补充地点"].exists)
+        tap(app.buttons["校园互助"])
         XCTAssertTrue(app.buttons["问同学"].waitForNonExistence(timeout: 5))
+        require(app.buttons["推荐菜品"])
+        checkSpecialEditors(app,returningTo:write)
         checkEditors(app, post: write, letter: letter, sale: sale)
         tap(cancel)
         XCTAssertTrue(cancel.waitForNonExistence(timeout:8))
@@ -1102,6 +1382,45 @@ final class TrialJourneyTests: XCTestCase {
 
     // Verify the actual secondary editors. No photo picker, camera, account
     // credentials or submission are needed to inspect a new draft.
+    @MainActor private func checkSpecialEditors(_ app:XCUIApplication,returningTo menu:XCUIElement) {
+        let all = app.descendants(matching:.any)
+        tap(app.buttons["失物招领"])
+        let lost = app.navigationBars["失物招领"]
+        require(lost)
+        let title = all.matching(identifier:"compose.post.title").firstMatch
+        require(title)
+        XCTAssertFalse(app.buttons["compose.card"].exists)
+        XCTAssertFalse(app.buttons["校园卡"].exists)
+        XCTAssertFalse(app.buttons["日常"].exists)
+        require(app.buttons["遗失时间"])
+        capture(app,"trial-90-lost-editor",anchor:title)
+        tap(app.buttons["compose.editor.exit"])
+        XCTAssertTrue(lost.waitForNonExistence(timeout:8))
+        require(menu)
+        tap(app.buttons["推荐菜品"])
+        let dish = app.navigationBars["推荐菜品"]
+        require(dish)
+        let name = all.matching(identifier:"campus.dish.title").firstMatch
+        capture(app,"trial-91-dish-editor",anchor:name)
+        tap(dish.buttons["取消"])
+        XCTAssertTrue(dish.waitForNonExistence(timeout:8))
+        require(menu)
+        tap(app.buttons["分享经验"])
+        let theme = app.navigationBars["选择分享主题"]
+        require(theme)
+        let first = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","story.topic.")).firstMatch
+        require(first)
+        if app.keyboards.firstMatch.exists { dismissTyping(app,on:first) }
+        tap(first)
+        let story = app.navigationBars["分享经历"]
+        require(story)
+        let paper = all.matching(identifier:"story.title").firstMatch
+        capture(app,"trial-92-story-editor",anchor:paper)
+        tap(story.buttons["取消"])
+        XCTAssertTrue(story.waitForNonExistence(timeout:8))
+        require(menu)
+    }
+
     @MainActor
     private func checkEditors(_ app: XCUIApplication, post: XCUIElement, letter: XCUIElement, sale: XCUIElement) {
         let elements = app.descendants(matching: .any)
@@ -1121,6 +1440,8 @@ final class TrialJourneyTests: XCTestCase {
                 capture(app, "trial-66-write-letter", anchor: field)
             } else {
                 require(card)
+                XCTAssertFalse(app.buttons["失物招领"].exists)
+                XCTAssertFalse(app.buttons["表白墙"].exists)
                 capture(app, "trial-65-write-post", anchor: field)
             }
             tap(app.buttons["compose.editor.exit"])
@@ -1296,6 +1617,8 @@ final class TrialJourneyTests: XCTestCase {
         field.typeText("PDF")
         XCTAssertTrue((field.value as? String)?.contains("PDF") == true)
         XCTAssertFalse(compact.exists)
+        dismissTyping(app, on: app.buttons["清空搜索"])
+        XCTAssertTrue((field.value as? String)?.contains("PDF") == true)
         tap(app.buttons["清空搜索"])
         XCTAssertFalse((field.value as? String)?.contains("PDF") == true)
     }
@@ -1353,10 +1676,12 @@ final class TrialJourneyTests: XCTestCase {
         edgeBack(app)
         require(field)
         XCTAssertTrue((field.value as? String)?.contains("456") == true)
+        dismissTyping(app, on: close)
         tap(close)
         tap(app.buttons["继续填写"])
         require(close)
         XCTAssertTrue((field.value as? String)?.contains("456") == true)
+        dismissTyping(app, on: close)
         tap(close)
         tap(app.buttons["放弃反馈并返回"])
         XCTAssertTrue(bar.waitForNonExistence(timeout: 8))
@@ -1379,6 +1704,8 @@ final class TrialJourneyTests: XCTestCase {
                        withVelocity: .slow, thenHoldForDuration: 0.16)
         }
         requireEnabled(submit)
+        dismissTyping(app, on: submit)
+        XCTAssertTrue((field.value as? String)?.contains("789") == true)
         tap(submit)
         XCTAssertTrue(close.waitForNonExistence(timeout: 8))
         revealDetail(app, submit)
@@ -1390,6 +1717,13 @@ final class TrialJourneyTests: XCTestCase {
     }
 
     @MainActor private func checkPersonalPages(_ app: XCUIApplication) {
+        let qr = app.buttons["profile.qr"]
+        tap(qr)
+        require(app.buttons["profile.qr.image"])
+        capture(app, "trial-83-profile-qr", anchor: app.buttons["profile.qr.scan"])
+        tap(app.buttons["profile.qr.close"])
+        XCTAssertTrue(app.buttons["profile.qr.scan"].waitForNonExistence(timeout: 8))
+        require(qr)
         let settings = app.buttons["设置"]
         let messages = app.buttons["settings.messages"]
         tap(settings)
@@ -1557,6 +1891,9 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertFalse(button(app, containing: "表白墙审核").exists)
         XCTAssertFalse(button(app, containing: "身份核验").exists)
         capture(app, "trial-07-club", anchor: club)
+        tap(app.buttons["duty.letter.read"])
+        checkAppointment(app, position: "社团会长")
+        requirePage(app, "社团工作台")
         _studyClub(app)
         back(app, "社团工作台", returningTo: app.buttons["trial.identities"])
 
@@ -1573,6 +1910,7 @@ final class TrialJourneyTests: XCTestCase {
         let address = app.textFields["trial.endpoint"]
         tap(address)
         address.typeText("http://127.0.0.1:1")
+        dismissTyping(app, on: app.buttons["trial.testConnection"])
         tap(app.buttons["trial.testConnection"])
         require(app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@", "地址无效")).firstMatch)
         XCTAssertFalse(app.buttons["trial.connect"].exists)
@@ -1595,7 +1933,8 @@ final class TrialJourneyTests: XCTestCase {
         require(app.descendants(matching: .any).matching(identifier: "publish.heading").firstMatch)
         XCTAssertFalse(school.exists && school.isHittable, "发布时底层校名不能接管点按")
         require(app.buttons["publish.post"])
-        require(app.buttons["圈内话题"])
+        require(app.buttons["失物招领"])
+        XCTAssertFalse(app.buttons["圈内话题"].exists)
         let letterTile = app.buttons["publish.letter"]
         require(letterTile)
         XCTAssertEqual(letterTile.label, "表白墙")
@@ -1639,10 +1978,18 @@ final class TrialJourneyTests: XCTestCase {
         choose(app,id:1,name:"zzy")
         checkDarkRoom(app)
 
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN",
+                               "-campus.interface.appearance","light"]
+        app.launch()
+        require(school)
+        checkChatKeyboard(app)
+
         // Scroll a fresh student's feed. Seen markers and browsing history
         // belong to this identity, never to the original light/dark journey.
         tap(app.tabBars.buttons["我的"])
         requireProfile(app,id:1,name:"zzy")
+        checkContentDesk(app)
         openSelector(app)
         choose(app,id:11,name:"陈卓")
         app.terminate()
@@ -1651,6 +1998,7 @@ final class TrialJourneyTests: XCTestCase {
         app.launch()
         checkMoments(app,school:school)
         checkPublish(app)
+        checkAnonymousSubmission(app)
         checkDailyReceipt(app)
     }
 }

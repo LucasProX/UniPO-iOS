@@ -13,7 +13,7 @@ public extension CampusLink {
         case .activity: return "校园活动"
         case .entry: return "校园共建"
         case .bulletin: return "校内通知"
-        case .meetings, .tool, .reviewReceipt, .resource: return nil
+        case .meetings, .tool, .reviewReceipt, .reportCase, .resource: return nil
         }
     }
     var sharePath: String? {
@@ -28,7 +28,7 @@ public extension CampusLink {
         case .activity(let id): return "activity/\(id)"
         case .entry(let id): return "entry/\(id)"
         case .bulletin(let key): return "bulletin/\(key)"
-        case .meetings, .tool, .reviewReceipt, .resource: return nil
+        case .meetings, .tool, .reviewReceipt, .reportCase, .resource: return nil
         }
     }
 }

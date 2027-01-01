@@ -24,6 +24,8 @@ public final class FeedStore {
     private var bookmarks: [Int: String] = [:]
     private var maskedOrder: [String]?
     private var maskedCards: Set<Int64> = []
+    // Retain only the version, never the content of an item that has left the feed.
+    private var completedItems: [Int64:Int] = [:]
     public var requiresRefresh: Bool { loadedPages == 0 || maskedOrder != nil }
     /// A short or fully filtered page is not an empty campus. Do not prompt
     /// the student to be the first author while a next page still exists.
@@ -60,6 +62,7 @@ public final class FeedStore {
         bookmarks = [:]
         maskedOrder = nil
         maskedCards.removeAll()
+        completedItems.removeAll()
         items = []
         cursor = nil
         visited.removeAll()
@@ -177,6 +180,7 @@ public final class FeedStore {
 
     /// 本人编辑帖子后就地替换；改完需要重新审核的帖子不再出现在信息流里。
     public func replace(_ post: PostView) {
+        if board == "recommend", isFinishedItem(post) { remove(postID:post.id); return }
         guard let index = items.firstIndex(where: { $0.post?.id == post.id }) else { return }
         let lane = CampusLane(rawValue: board)
         if post.status == "pending" || (lane != nil && post.board != "school") || (lane == .all && post.isLetter) ||
@@ -272,10 +276,29 @@ public final class FeedStore {
         }
     }
 
+    /// Local resolution may beat the page that was already in flight. Only an
+    /// explicit reopen at a newer version may reintroduce that notice.
+    private func isFinishedItem(_ post:PostView) -> Bool {
+        guard let wall = post.wall, wall.isItem else { return completedItems[post.id] != nil }
+        if wall.state == "OPEN" {
+            if let closedAt = completedItems[post.id] {
+                guard wall.version > closedAt else { return true }
+                completedItems[post.id] = nil
+            }
+            return false
+        }
+        if completedItems.count >= 512, completedItems[post.id] == nil, let old = completedItems.keys.first {
+            completedItems[old] = nil
+        }
+        completedItems[post.id] = max(wall.version,completedItems[post.id] ?? 0)
+        return true
+    }
+
     private func unique(_ items: [CampusStreamItem]) -> [CampusStreamItem] {
         var ids = Set<String>()
         let lane = CampusLane(rawValue: board)
         return items.filter { item in
+            if board == "recommend", let post = item.post, isFinishedItem(post) { return false }
             if let lane, lane != .letter {
                 guard let post = item.post, post.board == "school", !post.isLetter,
                       lane == .all || lane == post.campusLane else { return false }

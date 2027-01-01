@@ -29,7 +29,7 @@ struct CampusDetail: View {
     @Environment(\.dynamicTypeSize) private var type
 
     private var ownerKey:String {
-        "\(id):\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0)"
+        "\(id):\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0):\(auth.profile?.collegeId ?? 0):\(auth.profile?.majorId ?? 0)"
     }
     private var detailList: some View {
         UniDirectory(.reading) {
@@ -95,17 +95,13 @@ struct CampusDetail: View {
 
     @ViewBuilder private var contributionForm: some View {
         if let item, let kind = item.kind.child {
-            CampusComposer(kind: kind, parent: item) {
-                receipt = "已提交，请在「我的投稿」查看审核结果。"
-            }
+            CampusComposer(kind: kind, parent: item) {}
         } else { CampusPageUnavailable("该投稿入口已关闭") }
     }
 
     @ViewBuilder private var resubmissionForm: some View {
         if let item, item.canResubmitPoll {
-            CampusComposer(kind: .poll, resubmission: item) {
-                receipt = "新投票已提交审核，原投稿和投票记录保留。"
-            }
+            CampusComposer(kind: .poll, resubmission: item) {}
             .environment(auth)
         } else { CampusPageUnavailable("暂时无法重新提交投票") }
     }
@@ -158,7 +154,7 @@ struct CampusDetail: View {
             if entry.kind == .poll && entry.live {
                 VStack(alignment:.leading,spacing:10) {
                     HStack {
-                        Label(entry.category == "投票" ? "同学投票" : entry.category,
+                        Label(entry.audience.title + " · " + (entry.category == "投票" ? "同学投票" : entry.category),
                               systemImage:entry.category == "猫咪评选" ? "pawprint.fill" : "chart.bar.fill")
                             .font(.caption.bold()).foregroundStyle(UniColor.violet)
                         Spacer()
@@ -175,7 +171,11 @@ struct CampusDetail: View {
                     }
                 }.padding(.vertical,6)
             } else { CampusRow(item:entry) }
-            if let url = entry.imageUrl.flatMap(AppConfig.absoluteURL) {
+            if entry.restrictedPoll, let path = entry.imageUrl {
+                CampusPrivateThumbnail(path:path,pixels:1080,fit:true) {
+                    Label("仅向投票范围内的同学展示", systemImage:"lock").font(.footnote).foregroundStyle(.secondary)
+                }.clipShape(RoundedRectangle(cornerRadius:UniRadius.button))
+            } else if let url = entry.imageUrl.flatMap(AppConfig.absoluteURL) {
                 RemoteImage(url: url, sizing: .pixels(1080)) { phase in
                     switch phase {
                     case .success(let image): image.resizable().scaledToFit()
@@ -260,7 +260,7 @@ struct CampusDetail: View {
             let standings = publicStandings(entry)
             let ranking = Dictionary(uniqueKeysWithValues: standings.map { ($0.id, $0) })
             Section {
-                if entry.acceptsChildren {
+                if entry.acceptsChildren && entry.allowsParticipation(auth.profile) {
                     Button { composing = true } label: {
                         Label(kind.createLabel, systemImage: "plus.circle")
                     }
@@ -301,7 +301,7 @@ struct CampusDetail: View {
                     if child.status == "BUNDLED" {
                         Text(child.title).uniFont(15)
                     } else if kind == .entry, entry.live, child.live {
-                        let canVote = entry.canSupport(child,at:max(ballotClock,Date()))
+                        let canVote = entry.allowsParticipation(auth.profile) && entry.canSupport(child,at:max(ballotClock,Date()))
                         if entry.showsChoiceTotals {
                             CampusOpenChoice(choice:child,total:entry.points,canVote:canVote,
                                              artwork:!entry.fixedBallot,
@@ -502,7 +502,7 @@ struct CampusDetail: View {
     }
 
     @MainActor private func vote(_ choice: Int64) async {
-        guard !busy, phase == .active, let entry = item, entry.live, !entry.voted,
+        guard !busy, phase == .active, let entry = item, entry.live, !entry.voted, entry.allowsParticipation(auth.profile),
               (entry.kind == .cat && choice == id) ||
               (entry.kind == .poll && children.contains(where:{ $0.id == choice && $0.live && $0.parentId == id }))
               else { return }
@@ -639,7 +639,11 @@ private struct CampusOpenChoice: View {
         return layout {
             Button(action:inspect) {
                 layout {
-                    if let url = choice.imageUrl.flatMap(AppConfig.absoluteURL) {
+                    if choice.restrictedPoll, let path = choice.imageUrl {
+                        CampusPrivateThumbnail(path:path,pixels:360) {
+                            UniColor.mist.overlay(Image(systemName:"lock").foregroundStyle(.secondary))
+                        }.frame(width:72,height:72).clipShape(RoundedRectangle(cornerRadius:14,style:.continuous))
+                    } else if let url = choice.imageUrl.flatMap(AppConfig.absoluteURL) {
                         RemoteImage(url:url,sizing:.pixels(360)) { phase in
                             if case .success(let image) = phase { image.resizable().scaledToFill() }
                             else { UniColor.mist.overlay(Image(systemName:"photo")) }
@@ -702,7 +706,11 @@ private struct CampusBallotResult: View {
         let knownShare = total > 0 && choice.points >= 0 && choice.points <= total
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:6)) : AnyLayout(HStackLayout(spacing:12))
         layout {
-            if let url = choice.imageUrl.flatMap(AppConfig.absoluteURL) {
+            if choice.restrictedPoll, let path = choice.imageUrl {
+                CampusPrivateThumbnail(path:path,pixels:360) {
+                    UniColor.mist.overlay(Image(systemName:"lock").foregroundStyle(.secondary))
+                }.frame(width:72,height:72).clipShape(RoundedRectangle(cornerRadius:14,style:.continuous))
+            } else if let url = choice.imageUrl.flatMap(AppConfig.absoluteURL) {
                 RemoteImage(url:url) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFill() }
                     else { UniColor.mist.overlay(Image(systemName:"photo")) }

@@ -65,7 +65,6 @@ struct PathwayTimelineSection: View {
     @State private var opened: StoryPresentation?
     @State private var adopting: PathwayStory?
     @State private var writing: PathwayWriting?
-    @State private var pending: PostView?
     @State private var feedback: String?
     @State private var favoriting: Int64?
     @State private var favorites: [Int64: Bool] = [:]
@@ -116,15 +115,8 @@ struct PathwayTimelineSection: View {
             if let guide = guide(story) { PathwayPlanEditor(book: book, topic: guide, adopting: story) }
             else { CampusPageUnavailable("成长指南已更新") }
         }
-        .fullScreenCover(item: $writing, onDismiss: {
-            if let pending {
-                opened = StoryPresentation(post:pending,comment:nil)
-                self.pending = nil
-            }
-        }) { mode in
+        .fullScreenCover(item: $writing) { mode in
             StoryCreation(book:book, guide:topic, question:mode == .question) { story in
-                if story.post.status == "pending" { feedback = "已提交审核，通过后会显示在时间线。" }
-                else { pending = story.post }
                 NotificationCenter.default.post(name:.unipoPostPublished,object:story.post)
                 Task { await load(reset:true) }
             }
@@ -268,10 +260,29 @@ struct StoryCreation: View {
             PathwayComposer(topic:selected,year:book.map?.draftYear,question:question,onSaved:saved)
         } else {
             NavigationStack {
-                UniDirectory {
-                    ForEach((book.map?.topics ?? []).filter { search.isEmpty || ($0.title + $0.value).localizedCaseInsensitiveContains(search) }) { row in
-                        Button { chosen = row } label: {
-                            Label(row.title,systemImage:"book").foregroundStyle(.primary)
+                let visible = (book.map?.topics ?? []).filter {
+                    search.isEmpty || ($0.title + $0.groupName + $0.value).localizedCaseInsensitiveContains(search)
+                }
+                WritingSurface {
+                    if visible.isEmpty {
+                        UniEmptyState(icon:"book",title:"没找到相关主题",actionTitle:"清空搜索") { search = "" }
+                    } else {
+                        WritingCard {
+                            ForEach(visible) { row in
+                                if visible.first?.id != row.id { Divider() }
+                                Button { chosen = row } label: {
+                                    HStack(spacing:14) {
+                                        VStack(alignment:.leading,spacing:5) {
+                                            Text(row.groupName).font(.caption).foregroundStyle(UniColor.tertiary)
+                                            Text(row.title).font(.body.weight(.semibold)).foregroundStyle(UniColor.ink)
+                                            Text(row.value).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
+                                                .foregroundStyle(UniColor.secondary)
+                                        }.frame(maxWidth:.infinity,alignment:.leading)
+                                        Image(systemName:"chevron.right").font(.footnote.weight(.semibold))
+                                            .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+                                    }.multilineTextAlignment(.leading).contentShape(Rectangle())
+                                }.buttonStyle(.plain).accessibilityIdentifier("story.topic.\(row.id)")
+                            }
                         }
                     }
                 }
@@ -334,39 +345,25 @@ struct PathwayComposer: View {
 
     private var active: Bool { page?.isActive(page,in:auth) == true }
 
+    @State private var publication: SentPublication?
+
     var body: some View {
+        if let publication { PublicationLanding(receipt: publication) }
+        else { editorPage }
+    }
+
+    private var editorPage: some View {
         NavigationStack {
-            UniEditor {
+            WritingSurface {
                 if restoredOwnDraft {
-                        Section { Text("已恢复未发布的提问，保留了你的原稿。").font(.footnote).foregroundStyle(.secondary) }
-                    }
-                    Section(topic.title) {
-                    UniSelectionField(draft.question ? "当前年级" : "经历时的年级", selection:$draft.year,
-                                      [(0, draft.question ? "请选择目前年级" : "请选择当时年级")] +
-                                      (1...4).map { ($0, pathwayYear($0)) }, inline:true)
-                        .accessibilityIdentifier("pathway.editor.year")
-                    if draft.year == 0 {
-                        Text("选好年级即可发布，无需补填入学年份。")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if !draft.question {
-                        UniDateField("经历时间", selection: $draft.happened, in: ...Date(), displayedComponents: .date)
-                            .environment(\.timeZone, StudyClock.calendar.timeZone)
-                    }
+                    Label("已恢复未发布的提问，保留了你的原稿。",systemImage:"doc.on.doc")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
-                Section {
-                    TextField("标题", text: $draft.title)
-                    TextField(draft.question ? "查过哪些资料？卡在哪一步？" : "行动 · 你具体做了什么？",
-                              text: $draft.content, axis: .vertical).lineLimit(3...12)
-                    if !draft.question {
-                        TextField("卡点 · 哪一步最难？（选填）", text: $draft.obstacle, axis: .vertical)
-                        TextField("结果 · 最后发生了什么？（选填）", text: $draft.result, axis: .vertical)
-                        TextField("适合谁 · 有什么前提？（选填）", text: $draft.audience, axis: .vertical)
-                    }
-                } footer: {
-                    Text(draft.question ? "同时发布到本校校园墙。可以在回复里采纳一条答案。" :
-                        "发布到本校校园墙，时间线仅展示月份和年级。请勿附身份证件、姓名名单和私人联系方式。")
-                }
+                storyPaper
+                storyContext
+                Text(draft.question ? "同步发布到本校校园墙。你可以采纳一条回复。" :
+                    "同步发布到本校校园墙。时间线只显示月份和年级，请隐去姓名和私人联系方式。")
+                    .font(.footnote).foregroundStyle(UniColor.secondary).padding(.horizontal,5)
                 if draft.title.utf16.count > 100 || draft.postText.utf16.count > 4000 {
                     Text("标题最多 100 字，正文最多 4000 字。").foregroundStyle(UniColor.danger)
                 }
@@ -392,6 +389,57 @@ struct PathwayComposer: View {
             dismiss()
         }
         .onChange(of:draft) { _,_ in save() }
+    }
+
+    private var storyPaper:some View {
+        WritingCard(.peach) {
+            WritingLabel(draft.question ? "questionmark.bubble.fill" : "bookmark.fill",topic.title,.peach)
+            TextField(draft.question ? "写下你的问题" : "给这段经历起个标题",text:$draft.title,axis:.vertical)
+                .font(.title2.bold()).lineLimit(1...4).accessibilityIdentifier("story.title")
+            Divider()
+            TextField(draft.question ? "查过哪些资料？卡在哪一步？" : "从第一步说起。你是怎么准备的，后来又做了什么？",
+                      text:$draft.content,axis:.vertical)
+                .font(.body).lineSpacing(4).lineLimit(5...16).accessibilityIdentifier("story.content")
+            if !draft.question {
+                optionalLine("难点", "哪一步最容易走弯路？", $draft.obstacle)
+                optionalLine("结果", "最后怎么样了？", $draft.result)
+                optionalLine("建议", "适合谁，有哪些前提？", $draft.audience)
+            }
+            UniWritingMeter("正文",text:draft.postText,limit:4000,quiet:true)
+                .frame(maxWidth:.infinity,alignment:.trailing)
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private func optionalLine(_ title:String, _ placeholder:String, _ text:Binding<String>) -> some View {
+        let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) :
+            AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:12))
+        return VStack(alignment:.leading,spacing:8) {
+            Divider()
+            line {
+                Text(title).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UniColor.secondary).fixedSize()
+                TextField(placeholder, text:text,axis:.vertical).font(.subheadline)
+                    .lineLimit(1...7).frame(minHeight:42)
+                    .accessibilityLabel(title+"（选填）")
+            }
+        }
+    }
+
+    private var storyContext:some View {
+        WritingCard {
+            WritingLabel("graduationcap",draft.question ? "当前年级" : "经历时的年级")
+            UniChoiceBar("年级",selection:$draft.year,values:Array(1...4)) { pathwayYear($0) }
+                .accessibilityIdentifier("pathway.editor.year")
+            if draft.year == 0 {
+                Text("选好年级即可发布，无需补填入学年份。").font(.footnote).foregroundStyle(.secondary)
+            }
+            if !draft.question {
+                Divider()
+                UniDateField("经历时间",selection:$draft.happened,in:...Date(),displayedComponents:.date)
+                    .environment(\.timeZone,StudyClock.calendar.timeZone)
+            }
+        }
     }
 
     private func restore() {
@@ -427,11 +475,13 @@ struct PathwayComposer: View {
             let story = try await APIClient.shared.sharePathwayStory(topic: topic.id, key: stored.value.intent,
                 question: draft.question, studyYear: draft.year, happened: draft.happened, title: draft.title,
                 content: draft.postText, expectedSchoolId:ticket.space.school,expectedRevision:ticket.revision)
-            try? PrivateNotebook.shared.remove(stored,space:ticket.space,shelf:.experiences)
             guard ticket.isActive(page,in:auth) else { return }
+            guard story.id > 0, story.topic == topic.id, story.post.id > 0,
+                  story.post.author.id == auth.profile?.id else { throw ToolIssue("未能核对这次发布，请先查看我的 PO。") }
+            try? PrivateNotebook.shared.remove(stored,space:ticket.space,shelf:.experiences)
             posted = true
+            publication = SentPublication(post: story.post, in: auth)
             onSaved(story)
-            dismiss()
         } catch {
             guard ticket.isActive(page,in:auth) else { return }
             failure = error.localizedDescription

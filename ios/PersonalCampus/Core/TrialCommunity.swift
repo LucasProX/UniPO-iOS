@@ -676,6 +676,26 @@ extension TrialCampus {
     private func trialClosed(_ row: TrialRow) -> Bool {
         row["endsAt"] != nil && (ActivityTime.parse(row.trText("endsAt")) ?? .distantPast) <= Date()
     }
+    private func trialAudience(_ row: TrialRow) -> Bool {
+        let me = person(who)
+        let school = me.trNum("schoolId")
+        guard school > 0, row["schoolId"] == nil || row.trNum("schoolId") == school else { return false }
+        switch row.trText("scope") {
+        case "", "SCHOOL": return row["scopeId"] == nil || row.trNum("scopeId") == school
+        case "COLLEGE": return row.trNum("scopeId") > 0 && row.trNum("scopeId") == me.trNum("collegeId")
+        case "MAJOR": return row.trNum("scopeId") > 0 && row.trNum("scopeId") == me.trNum("majorId")
+        default: return false
+        }
+    }
+
+    private func trialLiveEntry(_ row: TrialRow) -> Bool {
+        guard row.trText("status") == "LIVE", !blocked(row.trNum("authorId")), trialAudience(row) else { return false }
+        if row.trNum("parentId") == 0 { return true }
+        guard let parent = trFind("trialEntries",row.trNum("parentId")) else { return false }
+        return parent.trText("status") == "LIVE" && trialAudience(parent) && !blocked(parent.trNum("authorId")) &&
+            parent.trText("scope") == row.trText("scope") && parent.trNum("scopeId") == row.trNum("scopeId")
+    }
+
     func trialEntryView(_ entry: TrialRow) -> TrialRow {
         let id = entry.trNum()
         var row = entry
@@ -710,13 +730,16 @@ extension TrialCampus {
     }
     private func trialEntries(_ r: TrialRequest) throws -> Any {
         let b = r.body, id = r.trID(2), canReview = tdCan("report.handle")
-        let entries = rows("trialEntries").filter { !blocked($0.trNum("authorId")) }
+        let me = person(who), school = me.trNum("schoolId")
+        let entries = rows("trialEntries").filter {
+            !blocked($0.trNum("authorId")) && ($0["schoolId"] == nil || $0.trNum("schoolId") == school)
+        }
         if r.parts.count == 2 && r.method == "GET" {
             let mode = r.trMode, parent = r.trQuery("parentId")
             try trCheck(mode != "queue" || canReview, "需要校园审核权限")
             if parent > 0 {
                 guard let owner = entries.first(where: { $0.trNum() == parent }),
-                      owner.trText("status") == "LIVE" || owner.trNum("authorId") == who || canReview else { throw deny("内容不可见") }
+                      trialLiveEntry(owner) || owner.trNum("authorId") == who || canReview else { throw deny("内容不可见") }
             }
             var list = entries.filter { row -> Bool in
                 let status = row.trText("status")
@@ -725,7 +748,13 @@ extension TrialCampus {
                     return row.trNum("authorId") != who && (status == "PENDING" || (status == "LIVE" && !row.trIDs("flags").isEmpty))
                 }
                 guard row.trText("kind") == r.query["kind"], row.trNum("parentId") == parent else { return false }
-                if status == "BUNDLED" { return canReview || row.trNum("authorId") == who }
+                if parent == 0 && !trialAudience(row) { return false }
+                if parent > 0 {
+                    guard let main = trFind("trialEntries",parent), main.trText("scope") == row.trText("scope"),
+                          main.trNum("scopeId") == row.trNum("scopeId") else { return false }
+                    if status == "BUNDLED" { return main.trText("status") == "PENDING" && (canReview || main.trNum("authorId") == who) }
+                    if main.trText("status") != "LIVE" { return false }
+                }
                 guard status == "LIVE", row.trMatches(r.query["q"] ?? "", ["title", "category", "subtitle", "body"]) else { return false }
                 if let category = r.query["tag"], category != row.trText("category") { return false }
                 switch mode {
@@ -743,7 +772,20 @@ extension TrialCampus {
             result["canReview"] = canReview
             return result
         }
-        if r.parts.count == 2 && r.method == "POST" {
+        let restrictedRoute = r.path == "campus/entries/scoped-poll"
+        if (r.parts.count == 2 || restrictedRoute) && r.method == "POST" {
+            guard school > 0, b["expectedSchoolId"] == nil || b.trNum("expectedSchoolId") == school else {
+                throw deny("学校已变化，请重新确认")
+            }
+            if restrictedRoute {
+                guard b.trText("kind") == "POLL", b.trNum("expectedSchoolId") == school,
+                      ["COLLEGE","MAJOR"].contains(b.trText("scope")) else { throw deny("请核对投票范围") }
+            }
+            var scope = b.trText("scope"), target = b.trNum("scopeId")
+            if !scope.isEmpty || target != 0 {
+                guard b.trText("kind") == "POLL", !scope.isEmpty, target > 0, trialAudience(b),
+                      scope == "SCHOOL" || restrictedRoute else { throw deny("发布范围已变化，请重新确认") }
+            }
             let kind = b.trText("kind"), options = b["options"] as? [String] ?? []
             guard let type = CampusKind(rawValue: kind), type.isPublicBoard == (b.trNum("parentId") == 0),
                   type.categories.contains(b.trText("category")), !b.trText("title").isEmpty else { throw deny("请核对投稿主题和分类") }
@@ -753,20 +795,26 @@ extension TrialCampus {
                 try trCheck(CampusDraft.validChoices(options) || (options.isEmpty && b.trText("category") != "投票"), "请检查投票选项")
             }
             if b.trNum("parentId") > 0 {
-                guard let main = trFind("trialEntries", b.trNum("parentId")), main.trText("status") == "LIVE",
+                guard let main = trFind("trialEntries", b.trNum("parentId")), trialLiveEntry(main),
                       main.trText("category") != "投票", !trialClosed(main), !blocked(main.trNum("authorId")),
                       CampusKind(rawValue: main.trText("kind"))?.child?.rawValue == kind else { throw deny("原内容已不可投稿") }
+                scope = main.trText("scope")
+                target = main.trNum("scopeId")
             }
-            if b.trNum("imageId") > 0 { try trCheckPhotos([b.trNum("imageId")], purpose: "campus") }
+            let restricted = scope == "MAJOR" || scope == "COLLEGE"
+            if b.trNum("imageId") > 0 { try trCheckPhotos([b.trNum("imageId")], purpose: restricted ? "poll_photo" : "campus") }
             let created = nextID(), stamp = iso()
             var row: TrialRow = ["id": created, "authorId": who, "status": "PENDING", "points": 0, "samples": 0, "submittedAt": stamp]
             row.trCopy(b, ["kind", "category", "title", "subtitle", "body", "parentId", "imageId", "latitude",
                            "longitude", "priceCents", "waitMinutes", "rating", "endsAt", "options"])
+            row["schoolId"] = school
+            if !scope.isEmpty { row["scope"] = scope; row["scopeId"] = target }
             trPut("trialEntries", row)
             for option in options {
-                let choice: TrialRow = ["id": nextID(), "parentId": created, "authorId": who, "kind": "ENTRY",
+                var choice: TrialRow = ["id": nextID(), "parentId": created, "authorId": who, "kind": "ENTRY",
                                         "category": "作品", "title": option, "body": "", "points": 0, "samples": 0,
                                         "status": "BUNDLED", "bundledOption": true, "submittedAt": stamp, "endsAt": b.trText("endsAt")]
+                choice.trCopy(row,["schoolId","scope","scopeId"])
                 trPut("trialEntries", choice)
             }
             if who != 4 { notify(4, title: "有一份新的校园投稿", text: b.trText("title"), target: "unipo://entry/\(created)") }
@@ -774,11 +822,11 @@ extension TrialCampus {
         }
         guard var row = entries.first(where: { $0.trNum() == id }) else { throw deny("找不到这条校园内容") }
         let owner = row.trNum("authorId"), live = row.trText("status") == "LIVE"
-        try trCheck(live || owner == who || canReview)
+        try trCheck(trialLiveEntry(row) || owner == who || canReview)
         if r.method == "GET" { return trialEntryView(row) }
         switch r.trPart(3) {
         case "vote":
-            try trCheck(live && ["CAT", "ENTRY"].contains(row.trText("kind")))
+            try trCheck(trialLiveEntry(row) && ["CAT", "ENTRY"].contains(row.trText("kind")))
             var ballot = trFind("trialEntries", row.trNum("parentId")) ?? row
             try trCheck(ballot.trText("status") == "LIVE" && !blocked(ballot.trNum("authorId")), "主题已下架")
             var votes = ballot.trMap("votes")
@@ -792,7 +840,7 @@ extension TrialCampus {
             if ballot.trNum() == id { row = ballot }
             else { row["points"] = row.trNum("points") + 1 }
         case "flag":
-            try trCheck(live && owner != who && ["位置或隐私", "信息有误", "不当内容", "其他"].contains(b.trText("reason")),
+            try trCheck(trialLiveEntry(row) && owner != who && ["位置或隐私", "信息有误", "不当内容", "其他"].contains(b.trText("reason")),
                         "请核对举报内容和原因")
             if row.trIDs("flags").contains(who) { return true }
             row.trToggle("flags", who, true)
@@ -881,8 +929,8 @@ extension TrialCampus {
             card["fileName"] = row["fileName"]
             if let image = row.trIDs("imageIds").first { card["coverUrl"] = trMediaPath(image) }
         case .entry(let id):
-            guard let row = trFind("trialEntries", id), row.trText("status") == "LIVE",
-                  !blocked(row.trNum("authorId")), row.trNum("parentId") == 0 else { return nil }
+            guard let row = trFind("trialEntries", id), trialLiveEntry(row),
+                  row.trNum("parentId") == 0 else { return nil }
             card["kind"] = row["kind"]
             card["title"] = row["title"]
             card["detail"] = row["category"]
@@ -928,10 +976,13 @@ extension TrialCampus {
                     (room.trText("entryMode") == "APPROVAL" || trJoinedRoom(room, who) ||
                         room.trMap("seats").trMap(String(who)).trText("role") == "INVITED")
             }
-        case "campus":
+        case "campus","poll_photo":
             return rows("trialEntries").contains { entry in
-                entry.trNum("imageId") == id && !blocked(entry.trNum("authorId")) &&
-                    (entry.trText("status") == "LIVE" || (entry.trText("status") == "PENDING" && tdCan("report.handle")))
+                let scoped = ["MAJOR","COLLEGE"].contains(entry.trText("scope"))
+                guard entry.trNum("imageId") == id, (purpose == "poll_photo") == scoped,
+                      !blocked(entry.trNum("authorId")),
+                      entry["schoolId"] == nil || entry.trNum("schoolId") == person(who).trNum("schoolId") else { return false }
+                return trialLiveEntry(entry) || tdCan("report.handle")
             }
         default: return false
         }

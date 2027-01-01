@@ -67,13 +67,26 @@ extension TrialCampus {
         let purpose = request.query["purpose"] ?? "post"
         guard request.method == "POST", let bytes = request.body["data"] as? Data,
               (8...12 * 1024 * 1024).contains(bytes.count),
-              ["post","avatar","background","activity","market","room","campus","circle","circle_cover"].contains(purpose) else {
+              ["post","avatar","background","activity","market","room","campus","circle","circle_cover",
+               "poll_photo","report_evidence","letter_photo"].contains(purpose) else {
             throw deny("请选择 12 MB 以内的校园照片")
         }
         let mime: String
         if bytes.starts(with:[255,216,255]) { mime = "image/jpeg" }
         else if bytes.starts(with:[137,80,78,71,13,10,26,10]) { mime = "image/png" }
         else { throw deny("请选择 JPG 或 PNG 图片") }
+        if ["poll_photo","report_evidence","letter_photo"].contains(purpose), mime != "image/jpeg" {
+            throw deny("请选择 JPEG 图片")
+        }
+        if purpose == "report_evidence", bytes.count > 5*1024*1024 { throw deny("证据图不能超过 5 MB") }
+        return try storeTrialPhoto(bytes,owner:who,purpose:purpose,mime:mime)
+    }
+
+    func saveTrialEvidenceFixture(_ bytes:Data,account:Int64) throws -> Int64 {
+        try storeTrialPhoto(bytes,owner:account,purpose:"report_evidence",mime:"image/jpeg").tdID
+    }
+
+    private func storeTrialPhoto(_ bytes:Data,owner:Int64,purpose:String,mime:String) throws -> TrialRow {
         let id = nextID()
         if let directory {
             let folder = directory.appendingPathComponent("photos")
@@ -85,7 +98,7 @@ extension TrialCampus {
             try bytes.write(to:file,options:.atomic)
             #endif
         } else { temporaryImages[id] = bytes }
-        let item: TrialRow = ["id":id,"owner":who,"purpose":purpose,"url":"/api/media/\(id)/content",
+        let item: TrialRow = ["id":id,"owner":owner,"purpose":purpose,"url":"/api/media/\(id)/content",
                               "contentType":mime,"sizeBytes":bytes.count]
         state["photos"] = rows("photos") + [item]
         return item
@@ -122,13 +135,31 @@ extension TrialCampus {
         }
         guard let item = rows("photos").first(where:{$0.localID() == id}) else { throw URLError(.fileDoesNotExist) }
         let purpose = item.localText("purpose")
-        guard purpose != "circle_cover" else { throw URLError(.fileDoesNotExist) }
-        if !["post","avatar","background","activity"].contains(purpose) {
+        guard purpose != "circle_cover", purpose != "report_evidence" else { throw URLError(.fileDoesNotExist) }
+        if purpose == "letter_photo" {
+            guard authenticated, trialLetterPhotoAllowed(id,owner:item.localID("owner")) else {
+                throw deny("这张来信配图已不可见")
+            }
+        } else if !["post","avatar","background","activity"].contains(purpose) {
             guard authenticated, item.localID("owner") == who || trialMayViewPhoto(id,purpose:purpose) else {
                 throw deny("切换身份后已无法查看这张图片")
             }
         }
         return (try photoBytes(id),item.localText("contentType"))
+    }
+
+    func trialReportEvidence(_ caseID:Int64, media:Int64) throws -> (Data,String) {
+        guard let ticket = trFind("trialCases",caseID), mayReviewTrialCase(ticket),
+              let report = rows("trialReports").first(where: { entry in
+                  let ids = entry["evidenceIds"] as? [NSNumber] ?? []
+                  return entry.tdInt("caseId") == caseID && ids.contains(where:{$0.int64Value == media})
+              }), let photo = trFind("photos",media), photo.tdInt("owner") == report.tdInt("account"),
+              photo.tdText("purpose") == "report_evidence", photo.tdText("contentType") == "image/jpeg"
+        else { throw URLError(.fileDoesNotExist) }
+        let data = try photoBytes(media)
+        guard data.count <= 5*1024*1024, data.starts(with:[0xff,0xd8,0xff]) else { throw URLError(.cannotDecodeContentData) }
+        recordTrialReview("REPORT_EVIDENCE",subject:caseID,version:ticket.tdInt("version"))
+        return (data,"image/jpeg")
     }
 
     private func photoBytes(_ id:Int64) throws -> Data {

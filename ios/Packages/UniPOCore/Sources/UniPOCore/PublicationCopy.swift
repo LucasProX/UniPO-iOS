@@ -22,6 +22,8 @@ public struct PollCopy: Codable, Equatable {
         source = entry.id
         form = CampusDraft(kind:.poll)
         form.title = entry.title
+        form.scope = entry.scope
+        form.scopeId = entry.scopeId
         form.category = entry.category
         form.body = entry.category == "投票" && entry.body == CampusDraft.pollNote ? "" : entry.body
         form.subtitle = entry.subtitle

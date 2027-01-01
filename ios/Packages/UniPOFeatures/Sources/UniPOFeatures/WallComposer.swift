@@ -5,7 +5,7 @@ import UniPOUI
 struct WallComposer: View {
     @Binding var input: WallInput
     private var meeting: Bool { input.kind == "BUDDY" }
-    private var accent: Color { meeting ? ExchangeColor.green : UniColor.gold }
+    private var accent: Color { meeting ? UniColor.link : input.kind == "LOST" ? UniColor.heart : UniColor.foundItem }
     private var field: String {
         switch input.kind {
         case "LOST": return "遗失时间"
@@ -21,11 +21,12 @@ struct WallComposer: View {
             VStack(alignment: .leading, spacing: 10) {
                 if meeting {
                     UniCounter("想再约", unit: "位同学", value: $input.capacity, in: 1...20)
+                    StripPicker(labels: WallInput.meetups,
+                                selected: input.category, tint: accent, inset: 0) { input.category = $0 }
                 } else {
-                    UniChoiceBar("寻物或招领", selection: $input.kind, [("LOST","我丢了"),("FOUND","我捡到")])
+                    UniChoiceBar("寻物或招领", selection: $input.kind, [("LOST","丢失"),("FOUND","拾到")])
+                        .accessibilityIdentifier("compose.item.kind")
                 }
-                StripPicker(labels: meeting ? WallInput.meetups : WallInput.items,
-                            selected: input.category, tint: accent, inset: 0) { input.category = $0 }
                 UniDateField(field, selection: $input.moment, displayedComponents: [.date, .hourAndMinute])
                     .environment(\.timeZone, ActivityTime.zone).font(.subheadline)
                 Divider()
@@ -35,10 +36,10 @@ struct WallComposer: View {
                         .textInputAutocapitalization(.never).submitLabel(.done)
                 }.font(.subheadline).frame(minHeight: 36)
                 Text(meeting ? "仅你能查看名单。有人加入后，时间、地点和正文将锁定。"
-                     : "审核后公开。保留一处特征，等对方私信核对。请遮挡照片中的证件信息和面孔。")
+                     : "照片请遮住证件号码，私信时再核对物品特征。")
                     .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            .padding(14).background(accent.opacity(0.068), in: RoundedRectangle(cornerRadius: 16))
+            .padding(15).uniInsetCard(meeting ? .neutral : input.kind == "LOST" ? .rose : .peach, radius: 20)
         }
     }
 }

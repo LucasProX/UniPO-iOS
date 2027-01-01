@@ -243,7 +243,14 @@ struct ChannelComposer: View {
         }
     }
 
+    @State private var publication: SentPublication?
+
     var body: some View {
+        if let publication { PublicationLanding(receipt: publication, host: standalone ? .standalone : .pushed) }
+        else { editorPage }
+    }
+
+    private var editorPage: some View {
         observedContent.fullScreenCover(isPresented: $requested) {
             SchoolSheet {
                 if currentDraft, let owner {
@@ -560,7 +567,8 @@ struct ChannelComposer: View {
                   pending == draft, phase != .background else { return }
             ChannelStreamChange.published(topic).notify()
             sent(topic)
-            dismiss()
+            if parentID == nil { publication = SentPublication(.discussion(circle,topic.id), in: auth) }
+            else { dismiss() }
         } catch {
             if currentDraft && identity == auth.circleAccessScope {
                 if let api = error as? APIError {

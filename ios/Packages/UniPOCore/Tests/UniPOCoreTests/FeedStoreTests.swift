@@ -32,6 +32,35 @@ final class FeedStoreTests: XCTestCase {
         return try JSONDecoder().decode(PostPage.self, from: JSONSerialization.data(withJSONObject: value))
     }
 
+    func testClosingItemRemovesItEvenIfAnOlderPageArrivesButKeepsTheDedicatedWall() async throws {
+        let base = try XCTUnwrap(page([123]).items.first)
+        func item(_ status:String,_ version:Int) -> PostView {
+            var row = base
+            row.wall = WallCard(kind:"FOUND",category:"钥匙",place:"一楼",moment:nil,state:status,
+                                capacity:0,joined:0,waiting:0,answerId:nil,version:version)
+            return row
+        }
+        var supplied = item("OPEN",1)
+        let feed = FeedStore(loadPage:{ _,_,_ in
+            PostPage(items:[supplied],nextCursor:nil,hasMore:false,limit:20)
+        })
+        await feed.refresh()
+        XCTAssertEqual(feed.posts.map(\.id),[123])
+        feed.replace(item("CLOSED",2))
+        XCTAssertTrue(feed.posts.isEmpty)
+        await feed.refresh(preservingWindow:true)
+        XCTAssertTrue(feed.posts.isEmpty)
+        supplied = item("OPEN",3)
+        await feed.refresh()
+        XCTAssertEqual(feed.posts.map(\.id),[123])
+        supplied = item("SOLVED",4)
+        await feed.refresh()
+        XCTAssertTrue(feed.posts.isEmpty)
+        await feed.refresh(board:CampusLane.item.rawValue)
+        XCTAssertEqual(feed.posts.first?.wall?.label(),"已领取")
+        XCTAssertEqual(feed.posts.first?.wall?.place,"一楼")
+    }
+
     func testOnlyOneLoadMoreIsInFlightAndDuplicateItemsAreRemoved() async throws {
         let loader = Loader()
         let store = FeedStore(loadPage: loader.load)

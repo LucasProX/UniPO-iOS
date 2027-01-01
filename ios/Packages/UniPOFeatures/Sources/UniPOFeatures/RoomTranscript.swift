@@ -61,6 +61,7 @@ struct RoomTranscript: View {
     let timeline: GroupTimeline
     let foreground: Bool
     let goToTail: Int
+    @Binding var target: ReplyAnchor?
     let handle: (RoomIntent) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var atEnd = false
@@ -73,7 +74,7 @@ struct RoomTranscript: View {
     @State private var mention = false
     @State private var ignored: Int64?
     @Namespace private var space
-    private var readingTail: Bool { foreground && atEnd && !moving && !fetchingHistory }
+    private var readingTail: Bool { foreground && atEnd && !moving && !fetchingHistory && target == nil }
     private var receipt: String {
         "\(timeline.id):\(timeline.seatEpoch):\(readingTail):\(timeline.rows.first?.id ?? 0):\(timeline.detail?.room.unread ?? 0)"
     }
@@ -127,7 +128,8 @@ struct RoomTranscript: View {
                                 .padding(.vertical,42)
                         }
                         ForEach(Array(ordered.enumerated()),id:\.element.id) { index,line in
-                            row(line,previous:index > 0 ? ordered[index-1] : nil).id(line.id)
+                            row(line,previous:index > 0 ? ordered[index-1] : nil)
+                                .quotedHighlight(target?.id == line.id).id(line.id)
                         }
                         tail.id("room-end")
                     }
@@ -171,6 +173,10 @@ struct RoomTranscript: View {
                     }
                 }
                 .onChange(of:goToTail) { _,_ in jump(reader) }
+                .modifier(ChatJump(target: $target, reader: reader, active: foreground) { request in
+                    guard timeline.id == request.conversation else { return .interrupted }
+                    return await timeline.locate(message: request.id)
+                })
                 .overlay(alignment:.bottomTrailing) {
                     if !atEnd && (!nearby || unseen) && !ordered.isEmpty {
                         Button { jump(reader) } label: {
@@ -222,6 +228,7 @@ struct RoomTranscript: View {
     }
 
     private func jump(_ reader: ScrollViewProxy) {
+        target = nil
         withAnimation(reduced ? nil : UniMotion.change) {
             reader.scrollTo("room-end",anchor:.bottom)
         }
@@ -270,6 +277,11 @@ struct RoomBubble: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var size
     private var author: RoomPerson { line.author }
+    private var remind: (() -> Void)? {
+        guard !line.mine, detail.canSend, author.role.active,
+              author.id != detail.me?.id, RoomMentionText(author) != nil else { return nil }
+        return { handle(.mention(author)) }
+    }
 
     var body: some View {
         if line.withdrawn {
@@ -281,11 +293,13 @@ struct RoomBubble: View {
                     CopyMargin(minimum: size.isAccessibilitySize ? 8 : 50, mine: true, item: line.id,
                                receipt: $copied)
                 }
-                else if showAuthor {
-                    UserProfileLink(uid:author.uid,name:author.nickname) {
+                else {
+                    UserProfileLink(uid:author.uid,name:author.nickname,chat:.group(line.groupId),mention:remind) {
                         UniAvatar(url:author.avatarUrl,name:author.nickname,size:36,shape:.circle)
+                            .frame(width:44,height:44)
                     }.disabled(!StudentPlate.visibleUID(author.uid)).accessibilityLabel(author.nickname + "的主页")
-                } else { Color.clear.frame(width:36,height:1).accessibilityHidden(true) }
+                        .accessibilityIdentifier("group.peer.\(line.id)")
+                }
                 VStack(alignment:line.mine ? .trailing : .leading,spacing:4) {
                     if !line.mine && showAuthor { RoomAuthorName(author:author) }
                     RoomLineContent(line:line,handle:handle)
@@ -295,6 +309,9 @@ struct RoomBubble: View {
                 if !line.mine {
                     CopyMargin(minimum: size.isAccessibilitySize ? 0 : 19, mine: false, item: line.id,
                                receipt: $copied)
+                } else {
+                    UniAvatar(url:author.avatarUrl,name:author.nickname,size:36,shape:.circle)
+                        .frame(width:44,height:44).accessibilityHidden(true)
                 }
             }
             .modifier(ChatReplyGesture(enabled:detail.canSend) { handle(.reply(line)) })
@@ -345,7 +362,7 @@ struct RoomBubble: View {
                 Button("提醒 " + author.name,systemImage:"at") { handle(.mention(author)) }
             }
         }
-        Button("查看上下文",systemImage:"scope") { handle(.view(line.id)) }
+        Button("查看上下文",systemImage:"scope") { handle(.context(line.id)) }
         if !line.content.isEmpty {
             Button("复制文字",systemImage:"doc.on.doc") {
                 copied = SocialCopy.write(line.content, item: line.id)
@@ -385,6 +402,7 @@ struct RoomLineContent: View {
                 }
                 .buttonStyle(TactileButton(scale:0.98))
                 .accessibilityHint("查看引用的上下文")
+                .accessibilityIdentifier("group.reply.\(line.id)")
             } else if line.replyMissing {
                 quoted("引用的消息已不可见")
             }
@@ -424,8 +442,8 @@ struct RoomLineContent: View {
         if let name = line.mentionName, !name.isEmpty {
             var at = AttributedString("@" + name + " ")
             at.font = Font.body.weight(.semibold)
-            at.foregroundColor = UniColor.link
-            if line.mentionsMe && !line.mine { at.backgroundColor = UniColor.link.opacity(0.09) }
+            at.foregroundColor = UniColor.shareCount
+            if line.mentionsMe && !line.mine { at.backgroundColor = UniColor.shareCount.opacity(0.09) }
             text.append(at)
         }
         text.append(AttributedString(line.content))
@@ -436,6 +454,7 @@ struct RoomLineContent: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius:line.mine ? 18 : 6,
             bottomLeadingRadius:18,bottomTrailingRadius:18,topTrailingRadius:line.mine ? 6 : 18,style:.continuous)
         return Text(message).font(.body).lineSpacing(2)
+            .accessibilityIdentifier("group.text.\(line.id)")
             .foregroundStyle(line.mine ? UniColor.sentInk : UniColor.ink)
             .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
             .padding(.horizontal,14).padding(.vertical,10)

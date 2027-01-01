@@ -4,12 +4,12 @@ import UniPOUI
 
 enum RoomIntent {
     case mention(RoomPerson), direct(RoomPerson), reply(RoomLine), react(RoomLine,String)
-    case view(Int64), attachment(RoomLine), report(RoomLine), remove(RoomLine), pin(RoomLine)
+    case view(Int64), context(Int64), attachment(RoomLine), report(RoomLine), remove(RoomLine), pin(RoomLine)
     case card(CampusDestination), poll(Int64)
 }
 
 private enum RoomModal: Identifiable, Hashable {
-    case member, report(Int64), line(Int64), file(Int64), poll(Int64), createPoll
+    case report(Int64), line(Int64), file(Int64), poll(Int64), createPoll
     case destination(CampusDestination)
     var id: Self { self }
 }
@@ -35,6 +35,7 @@ struct CampusGroupChat: View {
     @State private var finding = false
     @State private var announcement = false
     @State private var goToTail = 0
+    @State private var jump: ReplyAnchor?
     @State private var sendReceipt = 0
     @State private var success: String?
 
@@ -229,6 +230,7 @@ struct CampusGroupChat: View {
     }
 
     private func clearSheets() {
+        jump = nil
         sheet = nil
         dialog = nil
         destructive = nil
@@ -243,13 +245,6 @@ struct CampusGroupChat: View {
         switch target {
         case .destination(let destination):
             destination.destination
-        case .member:
-            SchoolSheet {
-                RoomPeople(timeline:timeline,initial:.active) { member in
-                    draft.notify(member)
-                    sheet = nil
-                }
-            }
         case .poll(let message):
             SchoolSheet { RoomPollReader(group:id,message:message) }
         case .createPoll:
@@ -291,12 +286,12 @@ struct CampusGroupChat: View {
             } else if info.transferOffered {
                 strip("person.badge.key",title:"交接",text:"群主邀请你接管群聊",action:"查看") { details = true }
             } else if let pin = info.pinned {
-                strip("pin",title:"置顶",text:pin.preview,action:"查看") { sheet = .line(pin.id) }
+                strip("pin",title:"置顶",text:pin.preview,action:"查看") { handle(.view(pin.id)) }
             }
             if let success { Text(success).font(.footnote).padding(7).foregroundStyle(UniColor.link) }
-            RoomTranscript(timeline:timeline,foreground:front,goToTail:goToTail,handle:handle)
+            RoomTranscript(timeline:timeline,foreground:front,goToTail:goToTail,target:$jump,handle:handle)
             if info.canSend {
-                RoomComposer(draft:draft,receipt:sendReceipt,chooseStudent:{ sheet = .member },createPoll:{ sheet = .createPoll },send:send)
+                RoomComposer(draft:draft,receipt:sendReceipt,open:{ handle(.view($0)) },createPoll:{ sheet = .createPoll },send:send)
                     .disabled(busy)
             } else {
                 Text(info.muteAll ? "全员禁言中" : "当前暂时无法发言")
@@ -358,8 +353,16 @@ struct CampusGroupChat: View {
         guard let info = timeline.detail, info.joined, !busy else { return }
         switch action {
         case .reply(let line): draft.reply(to:line)
-        case .mention(let person): draft.notify(person)
-        case .view(let message): sheet = .line(message)
+        case .mention(let person):
+            guard front, info.canSend, !draft.sending, person.id != info.me?.id,
+                  RoomMentionText(person) != nil, timeline.rows.contains(where: {
+                      !$0.mine && !$0.withdrawn && $0.groupId == id && $0.author == person
+                  }) else { return }
+            draft.notify(person)
+        case .view(let message):
+            guard front, message > 0 else { return }
+            jump = ReplyAnchor(id: message, conversation: id)
+        case .context(let message): sheet = .line(message)
         case .poll(let message): sheet = .poll(message)
         case .attachment(let line): sheet = .file(line.id)
         case .card(let target): sheet = .destination(target)
@@ -390,9 +393,12 @@ struct CampusGroupChat: View {
     }
 
     private func send() {
-        guard !busy, draft.valid, timeline.detail?.canSend == true, auth.isAuthenticated else { return }
-        let owner = viewer, seat = timeline.seatEpoch
-        Task { await sendDraft(owner: owner, seat: seat) }
+        guard front, !busy, draft.valid, timeline.detail?.canSend == true, auth.isAuthenticated else { return }
+        let owner = viewer, seat = timeline.seatEpoch, key = draft.key
+        Task {
+            guard key == draft.key, front else { return }
+            await sendDraft(owner: owner, seat: seat)
+        }
     }
 
     private func sendDraft(owner: TeamViewer, seat: UUID) async {
@@ -400,7 +406,7 @@ struct CampusGroupChat: View {
         do {
             let deliver: RoomWriting.Deliver = { room, text, key, mention, reply, file in
                 try await APIClient.shared.groupSend(room, text: text, clientKey: key,
-                                                     mention: mention, reply: reply, file: file)
+                    mention: mention, reply: reply, file: file, expectedRevision: owner.revision)
             }
             let sent = try await draft.send(to: deliver)
             guard sent, owner == viewer, seat == timeline.seatEpoch else { return }

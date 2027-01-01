@@ -2,61 +2,101 @@ import SwiftUI
 import UIKit
 import UniPOCore
 
-/// The two drums share a single draft. Out-of-range local times (including
-/// skipped DST minutes) are never selectable, even during a fast swipe.
+/// All five drums share a temporary civil date. Changing the month preserves
+/// the preferred day across shorter months. Changing the date preserves the
+/// clock unless a boundary clips it or the local time does not exist.
 struct UniTimeWheel: View {
     @Binding var draft: Date
     let window: CampusDateWindow
+    let active: Bool
+    let choosingDate: Bool
+    let preserveTime: Bool
+    @Binding var preferredDay: Int
+    @Binding var preferredClock: Date
     @Binding var invalidTime: Bool
     @Binding var drags: Set<UUID>
-    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @ScaledMetric(relativeTo: .title3) private var size: CGFloat = 22
     private var step: CGFloat { max(46, min(72, size * 1.9)) }
 
     var body: some View {
-        let hour = window.calendar.component(.hour, from: draft)
-        let minute = window.calendar.component(.minute, from: draft)
-        let hours = (0..<24).filter { window.choosing(hour: $0, on: draft) != nil }
-        let minutes = (0..<60).filter { window.choosing(hour: hour, minute: $0, on: draft) != nil }
         HStack(spacing: 0) {
-            drum("小时", choices: hours, value: hour) { n in
-                choose(window.choosing(hour: n, on: draft))
-            }
-            Text("∶").uniFont(23, weight: .bold).foregroundStyle(UniColor.link)
-                .accessibilityHidden(true)
-            drum("分钟", choices: minutes, value: minute) { n in
-                choose(window.choosing(hour: window.calendar.component(.hour, from: draft), minute: n, on: draft))
-            }
+            if choosingDate { dateDrums } else { clockDrums }
         }
         .frame(height: step * 5)
         .background {
             RoundedRectangle(cornerRadius: 17, style: .continuous)
-                .fill(UniColor.link.opacity(0.095)).frame(height: step)
+                .fill(UniColor.link.opacity(0.072)).frame(height: step)
                 .padding(.horizontal, 5)
         }
-        .padding(10)
-        .uniInsetCard(.graphite, radius: 24)
-        .padding(.horizontal, 18)
+        .padding(.vertical, 4)
+        .padding(.horizontal, 12)
     }
 
-    private func choose(_ candidate: Date?) {
-        guard let candidate, window.bounds.contains(candidate) else { return }
+    @ViewBuilder private var dateDrums: some View {
+        let year = window.calendar.component(.year, from: draft)
+        let month = window.calendar.component(.month, from: draft)
+        let day = window.calendar.component(.day, from: draft)
+        drum("年", id: "date.year", choices: Array(window.years), value: year) { pick(year: $0) }
+        drum("月", id: "date.month", choices: window.months(in: year), value: month) { pick(month: $0) }
+        drum("日", id: "date.day", choices: window.days(in: year, month: month), value: day) { pick(day: $0) }
+    }
+
+    @ViewBuilder private var clockDrums: some View {
+        let hour = window.calendar.component(.hour, from: draft)
+        let minute = window.calendar.component(.minute, from: draft)
+        let span = window.calendar.dateInterval(of: .day, for: draft)
+        let unrestricted = span.map {
+            $0.duration == 86400 && $0.start >= window.bounds.lowerBound && $0.end <= window.bounds.upperBound
+        } ?? false
+        let hours = unrestricted ? Array(0..<24) : (0..<24).filter { window.choosing(hour: $0, on: draft) != nil }
+        let minutes = unrestricted ? Array(0..<60) : (0..<60).filter {
+            window.choosing(hour: hour, minute: $0, on: draft) != nil
+        }
+        drum("小时", id: "time.hour", choices: hours, value: hour) { n in
+            chooseClock(window.choosing(hour: n, on: draft))
+        }
+        Text("∶").uniFont(23, weight: .bold).foregroundStyle(UniColor.ink)
+            .accessibilityHidden(true)
+        drum("分钟", id: "time.minute", choices: minutes, value: minute) { n in
+            chooseClock(window.choosing(hour: window.calendar.component(.hour, from: draft), minute: n, on: draft))
+        }
+    }
+
+    private func pick(year: Int? = nil, month: Int? = nil, day: Int? = nil) {
+        guard active else { return }
+        let y = year ?? window.calendar.component(.year, from: draft)
+        let m = month ?? window.calendar.component(.month, from: draft)
+        guard let civil = window.wheelDay(year: y, month: m, day: day ?? preferredDay) else { return }
+        if let day { preferredDay = day }
+        if let chosen = window.choosing(day: civil, preserving: preferredClock) {
+            draft = chosen
+            invalidTime = false
+        } else {
+            draft = window.clamp(window.calendar.startOfDay(for: civil))
+            invalidTime = preserveTime
+        }
+    }
+
+    private func chooseClock(_ candidate: Date?) {
+        guard active, let candidate, window.bounds.contains(candidate) else { return }
         invalidTime = false
+        preferredClock = candidate
         draft = candidate
     }
 
-    private func drum(_ title: String, choices: [Int], value: Int,
+    private func drum(_ title: String, id: String, choices: [Int], value: Int,
                       onSelect: @escaping (Int) -> Void) -> some View {
-        MinuteDrum(numbers: choices, selected: value, step: step, fontSize: min(38, size),
-                   reduced: reduced, active: phase == .active, drags: $drags, onSelect: onSelect)
+        MinuteDrum(numbers: choices, selected: value, suffix: choosingDate ? title : "",
+                   step: step, fontSize: min(choosingDate ? 30 : 38, size),
+                   reduced: reduced, active: active, drags: $drags, onSelect: onSelect)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
-            .accessibilityIdentifier(title == "小时" ? "time.hour" : "time.minute")
+            .accessibilityIdentifier(id)
             .accessibilityLabel(Text(title))
             .accessibilityValue(Text(String(format: "%02d", value)))
             .accessibilityAdjustableAction { direction in
-                guard let current = choices.firstIndex(of: value) else { return }
+                guard active, drags.isEmpty, let current = choices.firstIndex(of: value) else { return }
                 let index = current + (direction == .increment ? 1 : -1)
                 if choices.indices.contains(index) { onSelect(choices[index]) }
             }
@@ -68,6 +108,7 @@ struct UniTimeWheel: View {
 private struct MinuteDrum: UIViewRepresentable {
     let numbers: [Int]
     let selected: Int
+    let suffix: String
     let step: CGFloat
     let fontSize: CGFloat
     let reduced: Bool
@@ -109,7 +150,7 @@ private struct MinuteDrum: UIViewRepresentable {
         private var recovery: Task<Void, Never>?
 
         func configure(_ updated: MinuteDrum) {
-            let rebuild = source?.numbers != updated.numbers || source?.step != updated.step ||
+            let rebuild = source?.numbers != updated.numbers || source?.suffix != updated.suffix || source?.step != updated.step ||
                 source?.fontSize != updated.fontSize
             let revoked = dragID.map { !updated.drags.contains($0) } ?? false
             let reset = rebuild || revoked || source?.active != updated.active || source?.reduced != updated.reduced
@@ -125,13 +166,22 @@ private struct MinuteDrum: UIViewRepresentable {
             }
             source = updated
             if isScrollEnabled != updated.active { isScrollEnabled = updated.active }
-            guard let i = updated.numbers.firstIndex(of: updated.selected) else { return }
+            guard let i = updated.numbers.firstIndex(of: updated.selected) else {
+                labels.forEach { $0.removeFromSuperview() }
+                labels = []
+                index = -1
+                isScrollEnabled = false
+                return
+            }
             if rebuild {
                 labels.forEach { $0.removeFromSuperview() }
-                labels = updated.numbers.map { number in
+                // One year drum can span thousands of years. Only create a
+                // handful of labels and recycle them as they leave the view.
+                labels = updated.numbers.prefix(9).map { _ in
                     let item = UILabel()
-                    item.text = String(format: "%02d", number)
                     item.font = .monospacedDigitSystemFont(ofSize: updated.fontSize, weight: .semibold)
+                    item.adjustsFontSizeToFitWidth = true
+                    item.minimumScaleFactor = 0.55
                     item.textAlignment = .center
                     item.isUserInteractionEnabled = false
                     item.isAccessibilityElement = false
@@ -142,7 +192,7 @@ private struct MinuteDrum: UIViewRepresentable {
             }
             if reset || external {
                 index = i
-                contentSize = CGSize(width: 0, height: CGFloat(labels.count + 4) * updated.step)
+                contentSize = CGSize(width: 0, height: CGFloat(updated.numbers.count + 4) * updated.step)
                 setContentOffset(CGPoint(x: 0, y: CGFloat(i) * updated.step), animated: false)
             }
             styleNumbers()
@@ -161,10 +211,6 @@ private struct MinuteDrum: UIViewRepresentable {
             if lastSize != bounds.size || labels.first?.bounds.height != step {
                 changing = true
                 lastSize = bounds.size
-                for (n, label) in labels.enumerated() {
-                    label.transform = .identity
-                    label.frame = CGRect(x: 0, y: CGFloat(n + 2) * step, width: bounds.width, height: step)
-                }
                 if index >= 0 { contentOffset = CGPoint(x: 0, y: CGFloat(index) * step) }
                 changing = false
             }
@@ -172,15 +218,21 @@ private struct MinuteDrum: UIViewRepresentable {
         }
 
         private func styleNumbers() {
-            guard let source, !labels.isEmpty else { return }
+            guard let source, !labels.isEmpty, labels.count <= source.numbers.count else { return }
             let position = contentOffset.y / source.step
             let center = nearest(contentOffset.y)
             let active = UIColor(UniColor.link)
             let adjacent = UIColor(UniColor.secondary)
-            // Limit per-frame work to the five visible labels and one extra
-            // row on either side, including at the edges of a bounded hour.
-            for n in max(0, center - 3)...min(labels.count - 1, center + 3) {
-                let label = labels[n]
+            let start = max(0, min(source.numbers.count - labels.count, center - labels.count / 2))
+            for n in start..<(start + labels.count) {
+                let label = labels[n % labels.count]
+                if label.tag != n + 1 {
+                    label.tag = n + 1
+                    let number = source.numbers[n]
+                    label.text = source.suffix.isEmpty ? String(format: "%02d", number) : "\(number)" + source.suffix
+                }
+                label.bounds = CGRect(x: 0, y: 0, width: max(1, bounds.width - 4), height: source.step)
+                label.center = CGPoint(x: bounds.width / 2, y: (CGFloat(n) + 2.5) * source.step)
                 let distance = min(2.5, abs(CGFloat(n) - position))
                 label.textColor = index == n ? active : adjacent
                 label.alpha = distance < 0.5 ? 1 : max(0.22, 0.94 - distance * 0.26)

@@ -198,7 +198,7 @@ struct ChannelSpace: View {
         }
         .fullScreenCover(isPresented: $writing, onDismiss: { attachment = nil }) {
             SchoolSheet(showsClose:false) {
-                ChannelComposer(group: group, room: room, attachment: attachment, standalone:true) { topic in openThread = topic.id }
+                ChannelComposer(group: group, room: room, attachment: attachment, standalone:true) { _ in }
             }.environment(auth)
         }
     }

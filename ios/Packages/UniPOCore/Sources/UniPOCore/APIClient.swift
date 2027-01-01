@@ -37,6 +37,14 @@ public actor APIClient {
     public static let shared = APIClient()
 
     nonisolated private let tokenState = AuthTokenState()
+    var schoolPolicy: SchoolPolicyState?
+
+    func policyRevision(_ expected: UInt64?) throws -> UInt64? {
+        let snapshot = tokenState.snapshot()
+        try checkRevision(expected, snapshot:snapshot)
+        guard !Task.isCancelled else { throw CancellationError() }
+        return snapshot.token?.isEmpty == false ? snapshot.revision : nil
+    }
     private let session: URLSession
 
     public init(session: URLSession? = nil) {
@@ -191,7 +199,8 @@ public actor APIClient {
     public func createPost(title: String, content: String, board: String = "school",
                            tags: [String] = [], images: [String] = [], link: PostLink? = nil, wall: WallInput? = nil,
                            attachmentUrl: String? = nil, requestKey: String = UUID().uuidString,
-                           labels: [String]? = nil, destination: PostDestination? = nil) async throws -> PostView {
+                           labels: [String]? = nil, destination: PostDestination? = nil, anonymous: Bool = false,
+                           expectedRevision: UInt64? = nil) async throws -> PostView {
         var body: [String: Any] = [
             "board": board,
             "title": title,
@@ -208,12 +217,19 @@ public actor APIClient {
         if let destination { body["destination"] = destination.body }
         if let attachmentUrl { body["attachmentUrl"] = attachmentUrl }
         if let labels { body["labels"] = labels }
-        return try await request(path: "posts", method: "POST", body: body, headers: ["Idempotency-Key": requestKey])
+        if anonymous { body["anonymous"] = true }
+        // An older service must reject an anonymous post, never ignore a field and sign it.
+        let route = anonymous ? "posts/letters/anonymous" : "posts"
+        let fence = try await checkPublication([title,content] + tags + (labels ?? []),
+                                               school:destination?.schoolId,revision:expectedRevision)
+        return try await request(path: route, method: "POST", body: body, headers: ["Idempotency-Key": requestKey],
+                                 expectedRevision:fence)
     }
 
     /// 作者编辑自己的帖子（F13）：板块和发布时间不变，图片、标签整体替换，link 为空表示去掉关联。
     public func updatePost(id: Int64, title: String, content: String, tags: [String], images: [String],
-                           link: PostLink?, attachmentUrl: String? = nil, labels: [String]? = nil) async throws -> PostView {
+                           link: PostLink?, attachmentUrl: String? = nil, labels: [String]? = nil,
+                           expectedRevision: UInt64? = nil) async throws -> PostView {
         var body: [String: Any] = ["title": title, "content": content, "tags": tags, "images": images]
         switch link {
         case .activity(let ref): body["activityId"] = ref.id
@@ -222,7 +238,8 @@ public actor APIClient {
         }
         if let attachmentUrl { body["attachmentUrl"] = attachmentUrl }
         if let labels { body["labels"] = labels }
-        return try await request(path: "posts/\(id)", method: "PUT", body: body)
+        let fence = try await checkPublication([title,content] + tags + (labels ?? []),revision:expectedRevision)
+        return try await request(path: "posts/\(id)", method: "PUT", body: body, expectedRevision:fence)
     }
 
     public func post(id: Int64) async throws -> PostView {
@@ -246,11 +263,12 @@ public actor APIClient {
     }
 
     public func addComment(postId: Int64, content: String, parentId: Int64? = nil,
-                           requestKey: String = UUID().uuidString) async throws -> CommentView {
+                           requestKey: String = UUID().uuidString, expectedRevision: UInt64? = nil) async throws -> CommentView {
         var body: [String: Any] = ["content": content]
         if let parentId { body["parentId"] = parentId }
+        let fence = try await checkPublication([content],revision:expectedRevision)
         return try await request(path: "posts/\(postId)/comments", method: "POST", body: body,
-                                 headers: ["Idempotency-Key": requestKey])
+                                 headers: ["Idempotency-Key": requestKey], expectedRevision:fence)
     }
 
     @discardableResult
@@ -562,7 +580,8 @@ public actor APIClient {
     }
 
     public func updateActivity(id: Int64, _ input: UpdateActivityInput) async throws -> ActivityView {
-        try await request(path: "activities/\(id)", method: "PUT", body: input.body)
+        let fence = try await checkPublication([input.title,input.description,input.notice,input.location])
+        return try await request(path: "activities/\(id)", method: "PUT", body:input.body,expectedRevision:fence)
     }
 
     public func cancelActivity(id: Int64, reason: String, version: Int? = nil) async throws -> ActivityView {
@@ -597,8 +616,10 @@ public actor APIClient {
 
     public func createActivity(_ input: CreateActivityInput, expectedSchoolId: Int64,
                                expectedRevision: UInt64? = nil) async throws -> ActivityView {
-        try await createInSchool("activities",body:input.body,
-                                 expectedSchoolId:expectedSchoolId,expectedRevision:expectedRevision)
+        let fence = try await checkPublication([input.title,input.description,input.notice,input.location,input.organizerName],
+                                               school:expectedSchoolId,revision:expectedRevision)
+        return try await createInSchool("activities",body:input.body,
+                                        expectedSchoolId:expectedSchoolId,expectedRevision:fence)
     }
 
     // MARK: 互动与社交
@@ -650,24 +671,32 @@ public actor APIClient {
     }
 
     /// 审核员看到的处理单；status 为空看未结案的，也可传 RESOLVED / REJECTED。
-    public func reportCases(status: String? = nil, beforeId: Int64? = nil) async throws -> ReportCasePage {
+    public func reportCases(status: String? = nil, beforeId: Int64? = nil, severity: ReportSeverity? = nil,
+                            postId: Int64? = nil, expectedRevision: UInt64? = nil) async throws -> ReportCasePage {
         var query: [URLQueryItem] = []
         if let status { query.append(URLQueryItem(name: "status", value: status)) }
         if let beforeId { query.append(URLQueryItem(name: "beforeId", value: String(beforeId))) }
-        return try await request(path: "admin/report-cases", query: query)
+        if let severity { query.append(URLQueryItem(name:"severity",value:severity.rawValue)) }
+        if let postId { query.append(URLQueryItem(name:"postId",value:String(postId))) }
+        return try await request(path: "admin/report-cases", query: query,expectedRevision:expectedRevision)
     }
 
-    public func reportCase(id: Int64) async throws -> ReportCaseDetail {
-        try await request(path: "admin/report-cases/\(id)")
+    public func reportCase(id: Int64, expectedRevision: UInt64? = nil) async throws -> ReportCaseDetail {
+        let result: ReportCaseDetail = try await request(path: "admin/report-cases/\(id)",expectedRevision:expectedRevision)
+        guard result.kase.id == id else { throw URLError(.cannotParseResponse) }
+        return result
     }
 
-    public func claimReportCase(id: Int64, version: Int) async throws -> ReportCase {
-        try await request(path: "admin/report-cases/\(id)/claim", method: "POST", body: ["version": version])
+    public func claimReportCase(id: Int64, version: Int, expectedRevision: UInt64? = nil) async throws -> ReportCase {
+        try await request(path: "admin/report-cases/\(id)/claim", method: "POST", body: ["version": version],
+                          expectedRevision:expectedRevision)
     }
 
-    public func resolveReportCase(id: Int64, version: Int, action: CaseAction, reason: String) async throws -> ReportCase {
+    public func resolveReportCase(id: Int64, version: Int, action: CaseAction, reason: String,
+                                  expectedRevision: UInt64? = nil) async throws -> ReportCase {
         try await request(path: "admin/report-cases/\(id)/resolve", method: "POST",
-                          body: ["version": version, "action": action.rawValue, "reason": reason])
+                          body: ["version": version, "action": action.rawValue, "reason": reason],
+                          expectedRevision:expectedRevision)
     }
 
     /// 我提交过的举报和处理结果，按提交时间倒序；beforeId 为上一页的 nextBeforeId。
@@ -678,22 +707,31 @@ public actor APIClient {
     }
 
     /// 举报帖子；同一个人重复举报返回原来的回执。看不到的帖子返回 404。
-    public func reportPost(id: Int64, category: ReportCategory, detail: String?) async throws -> ReportReceipt {
-        var body: [String: Any] = ["category": category.rawValue]
-        if let detail, !detail.isEmpty { body["detail"] = detail }
-        return try await request(path: "posts/\(id)/report", method: "POST", body: body)
+    public func reportPost(id: Int64, category: ReportCategory, detail: String?, evidenceIds: [Int64] = [],
+                           expectedSchoolId: Int64? = nil, expectedRevision: UInt64? = nil) async throws -> ReportReceipt {
+        try await sendReport("posts/\(id)/report", category, detail, evidenceIds, expectedSchoolId, expectedRevision)
     }
 
-    public func reportComment(id: Int64, category: ReportCategory, detail: String?) async throws -> ReportReceipt {
-        var body: [String: Any] = ["category": category.rawValue]
-        if let detail, !detail.isEmpty { body["detail"] = detail }
-        return try await request(path: "posts/comments/\(id)/report", method: "POST", body: body)
+    public func reportComment(id: Int64, category: ReportCategory, detail: String?, evidenceIds: [Int64] = [],
+                              expectedSchoolId: Int64? = nil, expectedRevision: UInt64? = nil) async throws -> ReportReceipt {
+        try await sendReport("posts/comments/\(id)/report", category, detail, evidenceIds, expectedSchoolId, expectedRevision)
     }
 
-    public func reportUser(uid: String, category: ReportCategory, detail: String?) async throws -> Int64 {
-        var body: [String: Any] = ["category": category.rawValue]
+    public func reportUser(uid: String, category: ReportCategory, detail: String?, evidenceIds: [Int64] = [],
+                           expectedSchoolId: Int64? = nil, expectedRevision: UInt64? = nil) async throws -> Int64 {
+        guard uid != "00000000" else { throw ToolIssue("匿名内容请直接举报 PO 或评论。") }
+        return try await sendReport(userPath(uid) + "/report", category, detail, evidenceIds, expectedSchoolId, expectedRevision)
+    }
+
+    private func sendReport<T: Decodable>(_ path: String, _ category: ReportCategory, _ detail: String?,
+                                          _ ids: [Int64], _ school: Int64?, _ revision: UInt64?) async throws -> T {
+        guard ids.count <= 3, Set(ids).count == ids.count, ids.allSatisfy({$0 > 0}),
+              (detail?.utf16.count ?? 0) <= 500 else { throw ToolIssue("请核对说明字数和证据图。") }
+        var body: [String:Any] = ["category":category.rawValue]
         if let detail, !detail.isEmpty { body["detail"] = detail }
-        return try await request(path: userPath(uid) + "/report", method: "POST", body: body)
+        if !ids.isEmpty { body["evidenceIds"] = ids }
+        if let school { body["expectedSchoolId"] = school }
+        return try await request(path:path,method:"POST",body:body,expectedRevision:revision)
     }
 
     public func followers(uid: String) async throws -> [FollowUserView] {
@@ -920,7 +958,7 @@ public actor APIClient {
         }
         #if DEBUG && UNIPO_PERSONAL
         if TrialEnvironment.shared.offline {
-            let response: T = try TrialCampus.shared.perform(TrialRequest(path,method,query,body ?? [:]),token:requestToken)
+            let response: T = try TrialCampus.shared.perform(TrialRequest(path,method,query,body ?? [:],submissionKey: headers["Idempotency-Key"]),token:requestToken)
             if let authentication, authentication.revision != tokenState.snapshot().revision { throw CancellationError() }
             return response
         }

@@ -213,8 +213,9 @@ public extension APIClient {
         formatter.dateFormat = "yyyy-MM-01"
         let body: [String: Any] = ["requestKey": key.uuidString, "kind": question ? "QUESTION" : "EXPERIENCE",
             "studyYear": studyYear, "happened": formatter.string(from: happened), "title": title, "content": content]
+        let fence = try await checkPublication([title,content],school:expectedSchoolId,revision:expectedRevision)
         return try await createInSchool("pathways/\(topic)/stories",body:body,
-                                        expectedSchoolId:expectedSchoolId,expectedRevision:expectedRevision)
+                                        expectedSchoolId:expectedSchoolId,expectedRevision:fence)
     }
 
     func suggestPathwayCorrection(topic: PathwayTopic, detail: String, expectedSchoolId: Int64,

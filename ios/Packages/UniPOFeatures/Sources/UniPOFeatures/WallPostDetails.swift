@@ -4,11 +4,11 @@ import UniPOUI
 
 extension WallCard {
     var insetTone: UniInsetAccent {
-        guard active else { return .neutral }
+        guard active || isItem else { return .neutral }
         switch kind {
         case "BUDDY": return .rose
         case "FOUND": return .peach
-        case "LOST": return .aqua
+        case "LOST": return .rose
         default: return .graphite
         }
     }
@@ -117,34 +117,96 @@ struct AnswerStatus: View {
     }
 }
 
-/// A stylized pair of blank cards, with no real name or credential information.
-private struct LostItemArt: View {
+/// One piece of content on the wall, in a citation and on the detail page.
+/// Only the stamp changes when an item is returned. A photo remains a separate tap target.
+struct LostItemPanel<Gallery: View, Actions: View>: View {
     let wall: WallCard
+    let title: String
+    let text: String
+    var compact = false
+    var open: (() -> Void)? = nil
+    var identifier = "wall.item"
+    @ViewBuilder var gallery: () -> Gallery
+    @ViewBuilder var actions: () -> Actions
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var ink: Color {
+        if !wall.active { return UniColor.returnedItem }
+        return wall.kind == "FOUND" ? UniColor.foundLabel : UniColor.heartCount
+    }
+
+    private var accent: Color {
+        if !wall.active { return UniColor.returnedItem }
+        return wall.kind == "FOUND" ? UniColor.foundItem : UniColor.heart
+    }
 
     var body: some View {
-        if wall.category == "校园卡" || wall.category == "证件" {
-            let tile = RoundedRectangle(cornerRadius: 7, style: .continuous)
-            ZStack {
-                tile.fill(wall.insetTone.highlight).frame(width: 44, height: 32)
-                    .rotationEffect(.degrees(-12)).offset(x: -3, y: -4)
-                HStack(spacing: 4) {
-                    Image(systemName: "person.crop.circle.fill").font(.system(size: 15))
-                    VStack(alignment: .leading, spacing: 3) {
-                        Capsule().frame(width: 12, height: 2.5)
-                        Capsule().frame(width: 8, height: 2).opacity(0.8)
-                    }
-                }
-                .foregroundStyle(Color.white)
-                .frame(width: 47, height: 32)
-                .background(wall.insetTone.illustration, in: tile)
-                .overlay { tile.strokeBorder(Color.white.opacity(0.55), lineWidth: 1) }
-                .shadow(color: wall.insetTone.bright.opacity(0.28), radius: 3.5, y: 3)
-                .rotationEffect(.degrees(7)).offset(x: 2, y: 3)
+        VStack(alignment: .leading, spacing: compact ? 9 : 12) {
+            if let open {
+                Button(action: open) { summary }
+                    .buttonStyle(TactileButton(scale: 0.988))
+                    .accessibilityIdentifier(identifier)
+                    .accessibilityHint("查看失物招领详情")
+            } else {
+                summary.textSelection(.enabled)
             }
-            .frame(width: 56, height: 48)
-            .accessibilityHidden(true)
-        } else {
-            UniInsetIcon(wall.itemSymbol, accent: wall.insetTone, size: 46)
+            gallery()
+            actions()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(compact ? 13 : 16)
+        .uniInsetCard(.neutral, radius: compact ? 19 : 23)
+        .padding(.vertical, 3)
+    }
+
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 9) {
+                Text(verbatim: title).font(compact ? .headline : .title3.weight(.bold))
+                    .foregroundStyle(UniColor.ink).accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 5) {
+                    if wall.active {
+                        Circle().fill(accent).frame(width: 6, height: 6)
+                    } else {
+                        Image(systemName: "checkmark").accessibilityHidden(true)
+                    }
+                    Text(wall.label())
+                }
+                .font(.footnote.weight(.semibold)).foregroundStyle(ink)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(accent.opacity(contrast == .increased ? 0.04 : 0.095), in: Capsule())
+                .fixedSize().id(wall.state)
+                .transition(reduced ? .opacity : .scale(scale: 0.88).combined(with: .opacity))
+            }.animation(reduced ? nil : UniMotion.settle, value: wall.state)
+            if !text.isEmpty && title != text {
+                Text(verbatim: text).uniFont(compact ? 15 : 16).foregroundStyle(UniColor.inkSoft)
+                    .lineSpacing(3).lineLimit(compact && !size.isAccessibilitySize ? 4 : nil)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 13) { facts }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 5) { facts }
+            }
+            .font(.footnote).foregroundStyle(UniColor.secondary)
+        }
+        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth:.infinity, alignment: .leading).contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var facts: some View {
+        if let place = wall.place, !place.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: "mappin").accessibilityHidden(true)
+                Text(place).fontWeight(.medium)
+            }
+        }
+        if !wall.timestamp.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Image(systemName: "clock").accessibilityHidden(true)
+                Text(wall.timestamp + " 左右").monospacedDigit()
+            }
         }
     }
 }
@@ -159,64 +221,7 @@ struct LostItemStatus: View {
     private var stacked: Bool { size >= .xxLarge }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            heading
-            facts
-            if wall.active {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "checkmark.shield").foregroundStyle(wall.insetTone.ink)
-                        .accessibilityHidden(true)
-                    Text("请私信核对独有特征，约在保卫处或值班室交接。勿转账或发送证件照。")
-                        .foregroundStyle(UniColor.secondary).lineSpacing(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }.font(.footnote)
-            }
-            if mine || wall.active { actions }
-        }
-        .padding(17)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .uniInsetCard(wall.insetTone, radius: 24)
-    }
-
-    private var heading: some View {
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                             : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            HStack(spacing: 12) {
-                if !size.isAccessibilitySize { LostItemArt(wall: wall) }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lost ? "寻物启事" : "拾物招领")
-                        .font(.caption.weight(.semibold)).foregroundStyle(wall.insetTone.ink)
-                    if let category = wall.category, !category.isEmpty {
-                        Text(category).font(.headline).foregroundStyle(UniColor.ink)
-                    }
-                }.accessibilityElement(children: .combine)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            WallStateBadge(wall: wall).layoutPriority(1)
-        }
-    }
-
-    private var facts: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) { fields }.fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: 7) { fields }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    @ViewBuilder private var fields: some View {
-        if let place = wall.place, !place.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Image(systemName: "mappin").foregroundStyle(wall.insetTone.ink).accessibilityHidden(true)
-                Text(place).foregroundStyle(UniColor.ink)
-            }.font(.subheadline.weight(.medium))
-        }
-        if !wall.timestamp.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                Image(systemName: "clock").accessibilityHidden(true)
-                Text(wall.timestamp + " 左右").monospacedDigit()
-            }.font(.footnote).foregroundStyle(UniColor.secondary)
-        }
+        if mine || wall.active { actions }
     }
 
     @ViewBuilder private var actions: some View {
@@ -255,12 +260,12 @@ struct LostItemStatus: View {
     private var related: some View {
         UniNavigationLink {
             CampusGate {
-                HelpDesk(kind: lost ? "FOUND" : "LOST", category: wall.category ?? "")
+                HelpDesk(kind: lost ? "FOUND" : "LOST")
             }
             .toolbar(.hidden, for: .tabBar)
         } label: {
             HStack(spacing: 4) {
-                Text(lost ? "看看同类招领" : "看看同类寻物")
+                Text(lost ? "看看招领" : "看看寻物")
                 Image(systemName: "chevron.forward").font(.caption2.weight(.semibold))
                     .accessibilityHidden(true)
             }

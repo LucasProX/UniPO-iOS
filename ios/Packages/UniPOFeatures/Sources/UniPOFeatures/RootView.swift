@@ -296,6 +296,7 @@ public struct RootView: View {
         #if DEBUG && UNIPO_PERSONAL
         if auth.trialReadFailed, auth.session == nil, TrialEnvironment.shared.offline {
             NavigationStack { TrialPicker() }
+                .uniDismissKeyboardFirst()
                 .preferredColorScheme(appearance.preferredScheme)
         } else {
             activePages
@@ -307,6 +308,9 @@ public struct RootView: View {
 
     private var activePages: some View {
         routedPages
+            .uniDismissKeyboardFirst()
+            .modifier(DutyLetterHost(blocked: showCompose || presentGrowth || routed != nil ||
+                                      pendingCheckin != nil || threadOpen))
             .environment(\.uniMenuViewer, inboxKey)
             .onReceive(NotificationCenter.default.publisher(for: .unipoOpenCourse)) { _ in resolveCourseShortcut() }
             .onReceive(NotificationCenter.default.publisher(for: .unipoOpenConversation)) { _ in resolveCourseShortcut() }

@@ -166,7 +166,7 @@ private struct ReactionHalo: View {
             let reach = min(bounds.width, bounds.height) / 2 - 1
             let p = CGFloat(progress)
             let radius = reach * (0.32 + 0.68 * (1 - (1 - p) * (1 - p)))
-            let ink = UniColor.link
+            let ink = star ? UniColor.saved : UniColor.heart
             if !star {
                 // Leave the neighboring count unobscured, including during 9 → 10.
                 let ring = radius * 0.56
@@ -218,12 +218,30 @@ struct StreamMetric: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var size
 
+    private var markInk: Color {
+        switch symbol {
+        case "heart.fill": return UniColor.heart
+        case "bookmark.fill", "star.fill": return UniColor.saved
+        case "arrowshape.turn.up.right" where (count ?? 0) > 0: return UniColor.shared
+        default: return tint
+        }
+    }
+
+    private var countInk: Color {
+        switch symbol {
+        case "heart.fill": return UniColor.heartCount
+        case "bookmark.fill", "star.fill": return UniColor.savedCount
+        case "arrowshape.turn.up.right": return UniColor.shareCount
+        default: return tint
+        }
+    }
+
     var body: some View {
         ReactionButton(selected: ReactionMark.selection(symbol), action: action) { pulse in
             HStack(spacing:4) {
-                ReactionMark(symbol: symbol, size: 16, pulse: pulse)
+                ReactionMark(symbol: symbol, size: 16, pulse: pulse).foregroundStyle(markInk)
                 if let count, count > 0, !size.isAccessibilitySize {
-                    MetricDigits(count: count).uniFont(12, weight: .medium)
+                    MetricDigits(count: count).uniFont(12, weight: .medium).foregroundStyle(countInk)
                 }
             }
             .animation(reduced ? nil : UniMotion.change, value: (count ?? 0) > 0)
@@ -232,4 +250,72 @@ struct StreamMetric: View {
         .foregroundStyle(tint).buttonStyle(TactileButton(scale:0.91))
         .accessibilityLabel(title).accessibilityValue(count.map { String($0) } ?? "")
     }
+}
+
+/// Source and destination share the stable post ID within the current feed only.
+/// The source remains in the lazy stack so a cancelled swipe doesn't change the cursor.
+extension View {
+    @ViewBuilder func fromPost(_ id: Int64, in scope: Namespace.ID?) -> some View {
+        if #available(iOS 18.0, *), let scope {
+            matchedTransitionSource(id: id, in: scope) { source in
+                source.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+        } else { self }
+    }
+
+    @ViewBuilder func expandPost(_ id: Int64, in scope: Namespace.ID?) -> some View {
+        if #available(iOS 18.0, *), let scope {
+            navigationTransition(.zoom(sourceID: id, in: scope))
+        } else { self }
+    }
+}
+
+/// Only a pull *starting* at the title can leave a post. A scroll back from a long
+/// thread, a pinch on a picture and a gesture that dismisses a keyboard stay here.
+struct PostPullReturn: ViewModifier {
+    var enabled: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var atTop = true
+    @State private var armed: Bool?
+    @GestureState private var dragging = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y <= -geometry.contentInsets.top + 1
+                } action: { _, value in atTop = value }
+                .simultaneousGesture(drag)
+                .onChange(of: dragging) { _, active in
+                    if !active { armed = nil }
+                }
+        } else {
+            content
+                .onPreferenceChange(PostTopEdge.self) { y in atTop = y >= -1 }
+                .simultaneousGesture(drag)
+                .onChange(of: dragging) { _, active in
+                    if !active { armed = nil }
+                }
+        }
+    }
+
+    private var drag: some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .updating($dragging) { _, active, _ in active = true }
+            .onChanged { movement in
+                if armed == nil { armed = atTop && enabled && movement.translation.height > 0 }
+            }
+            .onEnded { movement in
+                defer { armed = nil }
+                guard armed == true, enabled, atTop,
+                      movement.translation.height > 68,
+                      movement.translation.height > abs(movement.translation.width) * 1.6 else { return }
+                dismiss()
+            }
+    }
+}
+
+struct PostTopEdge: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }

@@ -15,6 +15,12 @@ public struct Capabilities: Codable, Hashable {
         public let scopeId: Int64?
         public let expiresAt: String?
         public let active: Bool
+        // The permissions endpoint also returns the holder, scope and effective
+        // interval. Older personal-campus snapshots may omit these fields.
+        public var userUid: String? = nil
+        public var scopeType: String? = nil
+        public var startsAt: String? = nil
+        public var revokedAt: String? = nil
 
         public func current(at now: Date) -> Bool {
             guard active else { return false }
@@ -58,6 +64,31 @@ public struct Capabilities: Codable, Hashable {
     }
 }
 
+public enum ReportSeverity: String, CaseIterable, Codable, Hashable, Identifiable, Sendable {
+    case red = "RED", orange = "ORANGE", blue = "BLUE", gray = "GRAY"
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .red: return "紧急"
+        case .orange: return "优先"
+        case .blue: return "常规"
+        case .gray: return "其他"
+        }
+    }
+    public static func highest(_ categories: [String]) -> Self {
+        let levels = Set(categories.map { category -> Self in
+            switch category {
+            case "privacy","harmful","porn": return .red
+            case "fraud","harassment","impersonation": return .orange
+            case "outsider","spam": return .blue
+            case "filter:letter": return .gray
+            default: return category.hasPrefix("filter:") ? .orange : .gray
+            }
+        })
+        return allCases.first(where: levels.contains) ?? .gray
+    }
+}
+
 /// 举报处理单（O01）。version 用于领取、处置时的并发校验。
 public struct ReportCase: Codable, Identifiable, Hashable {
     public struct CategoryCount: Codable, Hashable {
@@ -85,6 +116,10 @@ public struct ReportCase: Codable, Identifiable, Hashable {
     public let resolutionNote: String?
     public let handledAt: String?
     public let version: Int
+    public var severity: String? = nil
+    public var priority: ReportSeverity {
+        severity.flatMap(ReportSeverity.init(rawValue:)) ?? .highest(categories.map(\.category))
+    }
 
     public var isOpen: Bool { status == "PENDING" || status == "IN_PROGRESS" }
 
@@ -113,6 +148,7 @@ public struct ReportCase: Codable, Identifiable, Hashable {
     public var resolutionLabel: String? {
         switch resolution {
         case "REMOVED": return targetType == "COMMENT" ? "已隐藏评论" : "已下架"
+        case "DELETED": return "已删除"
         case "APPROVED": return "已通过审核"
         case "NO_VIOLATION": return "未违规"
         case "HANDLED": return "已用其他方式处理"
@@ -152,17 +188,21 @@ public struct ReportCaseDetail: Codable, Hashable {
         public let detail: String?
         public let reporterUid: String?
         public let createdAt: String?
+        public var evidenceIds: [Int64]? = nil
 
         public var isSystem: Bool { source == "FILTER" }
     }
 
     public let kase: ReportCase
     public let reports: [Report]
+    public var post: PostView? = nil
 }
 
 /// 处置方式，与服务端 `ResolveRequest.action` 一致。
 public enum CaseAction: String, CaseIterable, Identifiable {
     case removeContent = "REMOVE_CONTENT"
+    case hideContent = "HIDE_CONTENT"
+    case deleteContent = "DELETE_CONTENT"
     case approveContent = "APPROVE_CONTENT"
     case noViolation = "NO_VIOLATION"
     case handled = "HANDLED"
@@ -172,6 +212,8 @@ public enum CaseAction: String, CaseIterable, Identifiable {
     public func title(for kase: ReportCase) -> String {
         switch self {
         case .removeContent: return kase.targetType == "COMMENT" ? "隐藏评论" : "下架"
+        case .hideContent: return kase.targetType == "COMMENT" ? "隐藏评论" : "隐藏 PO"
+        case .deleteContent: return "删除 PO"
         case .approveContent: return "通过审核"
         case .noViolation: return "未违规"
         case .handled: return "已用其他方式处理"
@@ -182,7 +224,15 @@ public enum CaseAction: String, CaseIterable, Identifiable {
     public static func available(for kase: ReportCase) -> [CaseAction] {
         var actions: [CaseAction] = []
         if kase.isPendingPost { actions.append(.approveContent) }
-        if kase.targetType != "USER" { actions.append(.removeContent) }
+        if kase.targetType != "USER", kase.targetStatus != "deleted" {
+            if kase.severity == nil { actions.append(.removeContent) }
+            else {
+                if kase.targetStatus != "removed", kase.targetStatus != "hidden" { actions.append(.hideContent) }
+                if kase.targetType == "POST", ["published","pending","removed"].contains(kase.targetStatus ?? "") {
+                    actions.append(.deleteContent)
+                }
+            }
+        }
         actions.append(.noViolation)
         actions.append(.handled)
         return actions

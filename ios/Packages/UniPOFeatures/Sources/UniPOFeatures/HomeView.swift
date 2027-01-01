@@ -85,6 +85,7 @@ struct HomeView: View {
             if let value, selected == board, !feed.isLoading { anchors[selected] = value }
         })
     }
+    @Namespace private var postZoom
     @State private var selectedPost: PostView?
     @State private var discussFirst = false
     @State private var previousViewerID: Int64?
@@ -244,7 +245,7 @@ struct HomeView: View {
         .fullScreenCover(isPresented: $firstPost) {
             ComposeSheet(firstBoard: ComposeBoard(rawValue: board), initialTags: [CampusLane.daily.title]).environment(auth)
         }
-        .postPage($selectedPost, comments: discussFirst, onReturn: returnedFromDetail)
+        .postPage($selectedPost, comments: discussFirst, expansion: reduced ? nil : postZoom, onReturn: returnedFromDetail)
     }
 
     private var reading: some View {
@@ -334,6 +335,7 @@ struct HomeView: View {
         case .post(let post):
             PostCardView(post: post,onOpen:{ discussFirst = false; selectedPost = $0 },
                          onCircleReturn:returnedFromDetail,onDiscussion:{ discussFirst = true; selectedPost = $0 })
+                .fromPost(post.id, in: reduced ? nil : postZoom)
         case .discussion(let topic, let circle):
             ChannelTopicRow(topic: topic, group: nil, streamName: circle, openGroup: {
                 channelPage = ChannelPage(circle: topic.circleId, discussion: nil, author: topic.author.uid)

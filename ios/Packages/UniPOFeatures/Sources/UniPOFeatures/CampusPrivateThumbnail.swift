@@ -5,21 +5,30 @@ import UniPOCore
 struct CampusPrivateThumbnail<Placeholder: View>: View {
     let path: String?
     var pixels: Int = 360
+    var fit = false
     @ViewBuilder let placeholder: () -> Placeholder
     @Environment(AuthStore.self) private var auth
     @Environment(\.scenePhase) private var phase
     @State private var painted: UIImage?
     @State private var loadedKey = ""
     private var key: String {
-        "\(auth.authenticationRevision)/\(auth.profile?.id ?? 0)/\(auth.profile?.schoolId ?? 0)/\(phase == .active)/\(path ?? "")/\(pixels)"
+        "\(auth.authenticationRevision)/\(auth.profile?.id ?? 0)/\(auth.profile?.schoolId ?? 0)/\(auth.profile?.collegeId ?? 0)/\(auth.profile?.majorId ?? 0)/\(phase == .active)/\(path ?? "")/\(pixels)"
     }
 
     var body: some View {
-        Color.clear.overlay {
-            if loadedKey == key, let painted {
-                Image(uiImage:painted).resizable().scaledToFill()
+        Group {
+            if fit {
+                if loadedKey == key, let painted {
+                    Image(uiImage:painted).resizable().scaledToFit()
+                } else {
+                    placeholder().frame(maxWidth:.infinity, minHeight:80)
+                }
             } else {
-                placeholder()
+                Color.clear.overlay {
+                    if loadedKey == key, let painted {
+                        Image(uiImage:painted).resizable().scaledToFill()
+                    } else { placeholder() }
+                }
             }
         }
         .clipped()

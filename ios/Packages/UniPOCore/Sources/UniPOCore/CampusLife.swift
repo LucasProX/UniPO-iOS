@@ -63,6 +63,32 @@ public enum CampusBallotTeaser: Equatable, Sendable {
     case noVotes
 }
 
+public enum PollAudience: String, Codable, CaseIterable, Identifiable, Sendable {
+    case school = "SCHOOL", college = "COLLEGE", major = "MAJOR"
+    public var id: String { rawValue }
+    public var title: String {
+        switch self {
+        case .school: return "全校"
+        case .college: return "学院"
+        case .major: return "专业"
+        }
+    }
+    public func target(_ profile: UserProfile?) -> Int64? {
+        switch self {
+        case .school: return profile?.schoolId
+        case .college: return profile?.collegeId
+        case .major: return profile?.majorId
+        }
+    }
+    public func detail(_ profile: UserProfile?) -> String {
+        switch self {
+        case .school: return "本校同学"
+        case .college: return profile?.college ?? "本学院同学"
+        case .major: return profile?.major ?? "本专业同学"
+        }
+    }
+}
+
 public struct CampusItem: Codable, Identifiable, Hashable, Sendable {
     public let id: Int64
     public let parentId: Int64?
@@ -94,6 +120,14 @@ public struct CampusItem: Codable, Identifiable, Hashable, Sendable {
     public var imageId: Int64?
     public var choiceUnavailable: Bool?
     public var choicePreview: [CampusChoicePreview]?
+    public var scope: PollAudience? = nil
+    public var scopeId: Int64? = nil
+    public var audience: PollAudience { scope ?? .school }
+    public var restrictedPoll: Bool { audience != .school }
+    public func allowsParticipation(_ profile: UserProfile?) -> Bool {
+        if !restrictedPoll { return true }
+        return scopeId != nil && audience.target(profile) == scopeId
+    }
 
     /// Pre-flag servers copied the poll's deadline to each built-in option.
     /// Independent entries always require a description and have no deadline.
@@ -335,6 +369,25 @@ public struct CampusDraft: Codable, Equatable, Sendable {
     public var rating: Int?
     public var endsAt: String?
     public var options: [String]?
+    public var scope: PollAudience?
+    public var scopeId: Int64?
+    public var audience: PollAudience { scope ?? .school }
+
+    /// Changing the visibility never republishes an already uploaded photograph.
+    /// The next send uses a fresh upload under the newly selected scope.
+    public mutating func address(_ level: PollAudience, target: Int64?) throws {
+        guard kind == .poll, let target, target > 0 else { throw ToolIssue("请先补全学校、学院或专业") }
+        guard audience != level || scopeId != target else { return }
+        if audience != level || (level != .school && scopeId != target) { imageId = nil }
+        scope = level
+        scopeId = target
+    }
+
+    public func accepts(_ profile: UserProfile?) -> Bool {
+        if scope == nil { return scopeId == nil }
+        guard kind == .poll, let scopeId, scopeId > 0 else { return false }
+        return audience.target(profile) == scopeId
+    }
 
     public init(kind: CampusKind, parentId: Int64? = nil) {
         self.kind = kind
@@ -351,6 +404,9 @@ public struct CampusDraft: Codable, Equatable, Sendable {
     }
 
     func payload() throws -> [String: Any] {
+        guard scope == nil && scopeId == nil || kind == .poll && scope != nil && (scopeId ?? 0) > 0 else {
+            throw ToolIssue("请选择有效的投票范围")
+        }
         var copy = self
         copy.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         copy.body = body.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -423,8 +479,12 @@ public extension APIClient {
 
     func submitCampus(_ draft: CampusDraft, expectedSchoolId: Int64,
                       expectedRevision: UInt64? = nil) async throws -> CampusItem {
-        try await createInSchool("campus/entries",body:draft.payload(),
-                                 expectedSchoolId:expectedSchoolId,expectedRevision:expectedRevision)
+        let route = draft.audience == .school ? "campus/entries" : "campus/entries/scoped-poll"
+        let payload = try draft.payload()
+        let fence = try await checkPublication([draft.title,draft.subtitle ?? "",draft.body] + (draft.options ?? []),
+                                               school:expectedSchoolId,revision:expectedRevision)
+        return try await createInSchool(route,body:payload,
+                                        expectedSchoolId:expectedSchoolId,expectedRevision:fence)
     }
 
     func voteCampus(_ id: Int64) async throws -> CampusItem {

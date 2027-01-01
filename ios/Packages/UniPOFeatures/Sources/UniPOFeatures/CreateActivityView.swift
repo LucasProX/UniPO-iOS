@@ -77,7 +77,14 @@ struct CreateActivityView: View {
         return choices
     }
 
+    @State private var publication: SentPublication?
+
     var body: some View {
+        if let publication { PublicationLanding(receipt: publication) }
+        else { editorPage }
+    }
+
+    private var editorPage: some View {
         NavigationStack {
             UniEditor {
                 draftStatus
@@ -188,11 +195,6 @@ struct CreateActivityView: View {
                 Button("继续编辑",role:.cancel) {}
             } message: {
                 Text("仅保存在这台设备。重新发布活动时可以继续编辑。")
-            }
-            .uniAlert("活动已发布", isPresented: Binding(get: { published != nil }, set: { if !$0 { dismiss() } })) {
-                Button("好的") { dismiss() }
-            } message: {
-                Text("本校同学现在可以在「校园活动」里看到并报名。")
             }
         }
         .interactiveDismissDisabled(isSubmitting || closing || (ready && hasDraft))
@@ -471,6 +473,7 @@ struct CreateActivityView: View {
             _ = try? await ActivityDraftStore.shared.published(notebook.permit,version:receipt.version)
             guard !Task.isCancelled, present, viewer == watch.viewer, viewer == owner else { return }
             published = result
+            publication = SentPublication(.activity(result.id), in: auth)
             onPublished?()
         } catch is CancellationError {
             return

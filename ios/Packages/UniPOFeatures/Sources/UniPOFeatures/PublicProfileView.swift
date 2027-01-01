@@ -4,6 +4,7 @@ import UniPOUI
 
 struct PublicProfileView: View {
     let uid: String
+    var chat: ConversationOrigin? = nil
     @Environment(AuthStore.self) private var auth
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -83,6 +84,12 @@ struct PublicProfileView: View {
             .navigationTitle("个人主页")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if chat != nil {
+                    UniTopItem(placement: .topBarLeading) {
+                        UniBarButton(.back) { dismiss() }
+                            .accessibilityIdentifier("chat.profile.back")
+                    }
+                }
                 if let value, boundScope == scope, !value.mine {
                     UniTopItem(placement: .topBarTrailing) {
                         UniMenu {
@@ -107,7 +114,9 @@ struct PublicProfileView: View {
                         .disabled(blockBusy || followBusy)
                     }
                 }
-                UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() } }
+                if chat == nil {
+                    UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() } }
+                }
             }
             .fullScreenCover(item: $followList) { target in
                 FollowListView(target: target).environment(auth)
@@ -246,6 +255,7 @@ struct PublicProfileView: View {
                         .background(UniColor.surface.opacity(0.9), in: Capsule())
                     }
                     .buttonStyle(.plain)
+                        .accessibilityIdentifier("chat.profile.message")
                     .disabled(messageBusy || blockBusy || value.isBlockedEitherWay || user.statusIsUnavailable)
                 }
             }
@@ -372,6 +382,11 @@ struct PublicProfileView: View {
         guard auth.isAuthenticated else { auth.requireLogin(); return }
         guard !messageBusy, !blockBusy, scenePhase == .active, boundScope == scope,
               let value, !value.mine, !value.isBlockedEitherWay else { return }
+        // The presenting transcript still owns the draft, offset and receipts.
+        if case .direct(_)? = chat, value.profile.publicUid == uid {
+            dismiss()
+            return
+        }
         let owner = viewer
         let requestID = UUID()
         messageRequestID = requestID
@@ -383,7 +398,12 @@ struct PublicProfileView: View {
             }
         }
         do {
-            let result = try await APIClient.shared.createConversation(peerUid: uid)
+            let result: ConversationView
+            if case .group(let group)? = chat {
+                result = try await APIClient.shared.createConversation(peerUid: uid, source: .group(group))
+            } else {
+                result = try await APIClient.shared.createConversation(peerUid: uid)
+            }
             guard owner == viewer, messageRequestID == requestID, scenePhase == .active,
                   !blockBusy, self.value?.isBlockedEitherWay == false else { return }
             guard result.peer.uid == uid else { throw URLError(.cannotParseResponse) }

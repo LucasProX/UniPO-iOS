@@ -153,7 +153,7 @@ private enum HelpKind: String, CaseIterable, Identifiable {
     }
     var tag: String { isItem ? "失物招领" : title }
     var isItem: Bool { self == .lost || self == .found }
-    var filters: [String] { isItem ? WallInput.items : self == .buddy ? WallInput.meetups : [] }
+    var filters: [String] { self == .buddy ? WallInput.meetups : [] }
     init(tag: String) {
         switch tag {
         case "求助": self = .question

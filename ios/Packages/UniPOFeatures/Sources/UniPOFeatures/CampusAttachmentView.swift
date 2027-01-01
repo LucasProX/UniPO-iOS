@@ -10,6 +10,7 @@ struct CampusAttachmentView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.dynamicTypeSize) private var size
     @State private var showing: CampusDestination?
+    @State private var itemPhoto: ImageViewerTarget?
     // Unknown, unavailable or redirected private references must not display old metadata.
     // A nonmember invitation always has its own CIRCLE payload and public channel route.
     private var destination: CampusLink? {
@@ -62,14 +63,27 @@ struct CampusAttachmentView: View {
 
     var body: some View {
         Group {
-            if asCaption { preview }
+            if let destination, let wall = card.itemNotice {
+                LostItemPanel(wall: wall, title: card.title, text: card.quotedText ?? "",
+                              open: { showing = .link(destination) }, identifier: "attachment.lost") {
+                    if let images = card.images, !images.isEmpty {
+                        let layout = PostMediaGrid.layout(for: min(images.count, PostMediaGrid.maxCells))
+                        PostMediaGrid(urls: images, spacing: 3, cornerRadius: 13) { index in
+                            itemPhoto = ImageViewerTarget(urls: images, index: index)
+                        }
+                        .aspectRatio(images.count == 1 ? 1.95 : CGFloat(layout.columns) / CGFloat(layout.rows), contentMode: .fit)
+                    }
+                } actions: { EmptyView() }
+            } else if asCaption { preview }
             else { preview.uniInsetCard(tone, radius: compact ? 18 : 21) }
         }
         .fullScreenCover(item: $showing, onDismiss: {
             if card.requiresPreviewRefresh || card.kind == "CIRCLE" { onCircleReturn?() }
         }) { $0.destination.environment(auth) }
-        .onChange(of: auth.authenticationRevision) { _, _ in showing = nil }
-        .onChange(of: destination) { _, _ in showing = nil }
+        .fullScreenCover(item: $itemPhoto) { value in PostImageViewer(urls: value.urls, index: value.index) }
+        .onChange(of: auth.authenticationRevision) { _, _ in showing = nil; itemPhoto = nil }
+        .onChange(of: card.images) { _, _ in itemPhoto = nil }
+        .onChange(of: destination) { _, _ in showing = nil; itemPhoto = nil }
     }
 
     @ViewBuilder private var preview: some View {
@@ -225,7 +239,8 @@ struct CampusAttachmentView: View {
     private func thumbnail(side: CGFloat) -> some View {
         ZStack {
             UniInsetIcon(symbol, accent: tone, size: side)
-            if ["MARKET","TOPIC","FILE"].contains(card.kind) {
+            if ["MARKET","TOPIC","FILE"].contains(card.kind) ||
+                (card.kind == "POLL" && MediaURL.localID(card.coverUrl) != nil) {
                 // Keep restricted images out of the persistent public URL cache.
                 CampusPrivateThumbnail(path:card.coverUrl) { Color.clear }
                     .frame(width:side,height:side)

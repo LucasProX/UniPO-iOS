@@ -1,7 +1,35 @@
+import Foundation
 import XCTest
 @testable import UniPOCore
 
 final class CampusSearchRulesTests: XCTestCase {
+    @MainActor func testHistoryIsScopedToTheAccountSchoolAndServiceAndKeepsTheExplicitScope() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let notes = PrivateNotebook(folder: folder)
+        let owner = PrivateNotebook.Space(owner: 7, school: 2)
+        for number in 1...15 {
+            let query = try XCTUnwrap(CampusSearchRecord(text: "PDF \(number)", scope: "guides"))
+            _ = try CampusSearchRecord.update(in: owner, using: notes) { query.recording(in: $0) }
+        }
+        let repeatQuery = try XCTUnwrap(CampusSearchRecord(text: " ｐｄｆ 12 ", scope: "all"))
+        let current = try CampusSearchRecord.update(in: owner, using: notes) { repeatQuery.recording(in: $0) }
+        XCTAssertEqual(current.count, 12)
+        XCTAssertEqual(current.first, repeatQuery)
+        XCTAssertEqual(current.last?.text, "PDF 4")
+        XCTAssertEqual(try CampusSearchRecord.recent(in: owner, using: notes), current)
+        for other in [PrivateNotebook.Space(owner: 7, school: 3), .init(owner: 8, school: 2),
+                      .init(owner: 7, school: 2, server: try XCTUnwrap(URL(string: "https://other.invalid/")))] {
+            XCTAssertTrue(try CampusSearchRecord.recent(in: other, using: notes).isEmpty)
+        }
+        XCTAssertThrowsError(try CampusSearchRecord.update(in: .init(owner: 0, school: 2), using: notes) { _ in [repeatQuery] })
+        XCTAssertNil(CampusSearchRecord(text: " ", scope: "all"))
+        XCTAssertNil(CampusSearchRecord(text: "a", scope: "posts"))
+        XCTAssertNil(CampusSearchRecord(text: "工具", scope: "invalid"))
+        _ = try CampusSearchRecord.update(in: owner, using: notes) { _ in [] }
+        XCTAssertTrue(try notes.ids(space: owner, shelf: .campusSearch).isEmpty)
+    }
+
     func testQuestionUsesPublicTopicOrNothingUntilReady() {
         let text = "计算机大一可以报四级吗"
         let question = GuideQuestion(text)

@@ -77,6 +77,10 @@ struct PostDetailView: View {
     @State private var likingComment: Int64?
     @State private var shareItem: ShareItem?
     @State private var reportTarget: ReportTarget?
+    private let reviewCaseID: Int64?
+    @State private var openReview: ReportCase?
+    @State private var reviewSelection: PostReviewRoute?
+    @State private var removedFromQueue = false
     @State private var confirmingDelete = false
     @State private var isDeleting = false
     @State private var viewing: ImageViewerTarget?
@@ -100,8 +104,12 @@ struct PostDetailView: View {
     }
 
     private let pushed: Bool
+    private let returningFromPublication: Bool
 
-    init(post: PostView, highlight: Int64? = nil, startAtComments: Bool = false, pushed: Bool = false) {
+    init(post: PostView, highlight: Int64? = nil, startAtComments: Bool = false, pushed: Bool = false,
+         returningFromPublication: Bool = false, reviewCaseID: Int64? = nil) {
+        self.reviewCaseID = reviewCaseID
+        self.returningFromPublication = returningFromPublication
         self.pushed = pushed
         self.highlight = highlight
         self.startAtComments = startAtComments
@@ -135,7 +143,7 @@ struct PostDetailView: View {
 
             }
             .fullScreenCover(item: $viewing) { target in
-                PostImageViewer(urls: target.urls, index: target.index)
+                PostImageViewer(urls:target.urls,index:target.index,restricted:target.restricted)
             }
             .fullScreenCover(isPresented: Binding(
                 get: { auth.loginRequested },
@@ -170,7 +178,7 @@ struct PostDetailView: View {
         .toolbar {
             if !pushed || protectsComment {
                 UniTopItem(placement: .topBarLeading) {
-                    UniBarButton(pushed ? .back : .close) {
+                    UniBarButton(pushed || returningFromPublication ? .back : .close) {
                         guard !isSending else { return }
                         if protectsComment, let draft = editor.exitDraft {
                             commentFocused = false
@@ -190,6 +198,7 @@ struct PostDetailView: View {
                         UniMenuOption("编辑", systemImage: "square.and.pencil") { isEditing = true }
                         UniMenuOption("删除这条 PO", systemImage: "trash", role: .destructive) { confirmingDelete = true }
                     } else {
+                        if let openReview, phase == .active { reviewerActions(openReview) }
                         UniMenuOption("举报这条 PO", systemImage: "exclamationmark.bubble") {
                             if auth.isAuthenticated { reportTarget = .post(id: post.id) } else { auth.requireLogin() }
                         }
@@ -208,6 +217,25 @@ struct PostDetailView: View {
                 }
                 .accessibilityLabel("更多操作")
                 .disabled(isDeleting || !currentDetail || chatRequest != nil)
+            }
+        }
+    }
+
+    @ViewBuilder private func reviewerActions(_ item: ReportCase) -> some View {
+        UniMenuOption(item.status == "PENDING" ? "查看举报并领取" : "查看举报证据",systemImage:"checkmark.shield") {
+            reviewSelection = PostReviewRoute(item)
+        }
+        if item.status == "IN_PROGRESS", let holder = item.assigneeUid, holder == auth.profile?.publicUid {
+            let choices = CaseAction.available(for:item)
+            if choices.contains(.hideContent) {
+                UniMenuOption("隐藏该帖",systemImage:"eye.slash") {
+                    reviewSelection = PostReviewRoute(item,action:.hideContent)
+                }
+            }
+            if choices.contains(.deleteContent) {
+                UniMenuOption("删除该帖",systemImage:"trash",role:.destructive) {
+                    reviewSelection = PostReviewRoute(item,action:.deleteContent)
+                }
             }
         }
     }
@@ -249,6 +277,11 @@ struct PostDetailView: View {
             }
             .fullScreenCover(item: $reportTarget) { target in
                 ReportSheet(target: target)
+            }
+            .modifier(PostReportAccess(post:post.id,eligible:currentDetail && !isMine,
+                                       requestedCase:reviewCaseID,available:$openReview,selection:$reviewSelection))
+            .onChange(of:reviewSelection) { _,next in
+                if removedFromQueue && next == nil { dismiss() }
             }
             .fullScreenCover(isPresented: $isEditing) {
                 ComposeSheet(editing: post) { updated in post = updated }
@@ -321,7 +354,19 @@ struct PostDetailView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: .unipoPostDeleted)) { event in
                 guard let id = event.object as? Int64 else { return }
-                if id == post.id { chatRequest = nil }
+                if id == post.id {
+                    chatRequest = nil
+                    guard !isDeleting else { return }
+                    let canReturn = reviewCaseID != nil && !protectsComment
+                    concealDetail()
+                    if canReturn {
+                        removedFromQueue = true
+                        if reviewSelection == nil { dismiss() }
+                    } else {
+                        retryDetail += 1
+                    }
+                    return
+                }
                 guard post.attachment?.target == .post(id) else { return }
                 concealDetail()
                 retryDetail += 1
@@ -349,6 +394,8 @@ struct PostDetailView: View {
     }
 
     private func resetDetailIdentity() {
+        openReview = nil
+        reviewSelection = nil
         chatRequest = nil
         changingRecipient = nil
         closeRequest = nil
@@ -404,6 +451,12 @@ struct PostDetailView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    if let openReview, phase == .active, reviewCaseID == openReview.id {
+                        PostReviewStrip(item:openReview) {
+                            commentFocused = false
+                            reviewSelection = PostReviewRoute(openReview)
+                        }
+                    }
                     header
                     bodyContent
                     // 待审核的帖子还不能点赞、收藏、评论，只给作者看正文和审核提示。
@@ -414,8 +467,17 @@ struct PostDetailView: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.bottom, 24)
+                .background {
+                    if #unavailable(iOS 18.0) {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: PostTopEdge.self, value: proxy.frame(in: .named("post.reading")).minY)
+                        }
+                    }
+                }
             }
             .scrollIndicators(.hidden)
+            .coordinateSpace(name: "post.reading")
+            .modifier(PostPullReturn(enabled: pushed && !protectsComment && !commentFocused && viewing == nil && reportTarget == nil))
             .background(UniColor.surface)
             .replyReading(proxy, viewport: $reading) {
                 landed = true
@@ -530,8 +592,14 @@ struct PostDetailView: View {
     /// 单图按原比例完整展示；多图用与卡片相同的宫格，格子是正方形。点任意一张全屏浏览。
     @ViewBuilder
     private func detailImages(_ images: [String], paired: Bool = false) -> some View {
-        if images.count == 1, let url = AppConfig.absoluteURL(images[0]) {
-            Button { viewing = ImageViewerTarget(urls: images, index: 0) } label: {
+        if images.count == 1, post.anonymous == true {
+            Button { viewing = ImageViewerTarget(urls:images,index:0,restricted:true) } label: {
+                CampusPrivateThumbnail(path:images[0],pixels:1080,fit:true) {
+                    Label("来信配图",systemImage:"lock").foregroundStyle(.secondary)
+                }.clipShape(RoundedRectangle(cornerRadius:UniRadius.tile,style:.continuous))
+            }.buttonStyle(TactileButton(scale:0.99)).accessibilityLabel("查看图片")
+        } else if images.count == 1, let url = AppConfig.absoluteURL(images[0]) {
+            Button { viewing = ImageViewerTarget(urls:images,index:0,restricted:post.anonymous == true) } label: {
                 // 按原比例展示，高度由图片决定，不能量格子；详情页宽度按 1080 像素一档取。
                 RemoteImage(url: url, sizing: .pixels(1080)) { phase in
                     if case .success(let image) = phase {
@@ -550,8 +618,8 @@ struct PostDetailView: View {
             .accessibilityLabel("查看图片")
         } else {
             let layout = PostMediaGrid.layout(for: min(images.count, PostMediaGrid.maxCells))
-            PostMediaGrid(urls: images, spacing: 3, cornerRadius: 13) { index in
-                viewing = ImageViewerTarget(urls: images, index: index)
+            PostMediaGrid(urls: images, spacing: 3, cornerRadius: 13, restricted:post.anonymous == true) { index in
+                viewing = ImageViewerTarget(urls:images,index:index,restricted:post.anonymous == true)
             }
             .aspectRatio(CGFloat(layout.columns) / CGFloat(layout.rows), contentMode: .fit)
             .frame(maxWidth: .infinity)
@@ -561,30 +629,45 @@ struct PostDetailView: View {
     private var bodyContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             publicationStatus
-            if post.isLetter {
-                MailHeading(post: post, expanded: true)
-            } else if !post.title.isEmpty && !post.content.hasPrefix(post.title) {
-                Text(verbatim: post.title).uniFont(19, weight: .semibold)
-                    .foregroundStyle(UniColor.ink).lineSpacing(3)
-                    .accessibilityAddTraits(.isHeader)
+            if let wall = post.wall, wall.isItem {
+                LostItemPanel(wall: wall, title: post.title, text: post.content) {
+                    if !post.streamPhotoURLs.isEmpty { detailImages(post.streamPhotoURLs) }
+                } actions: {
+                    if !isPending { statusPanel(wall) }
+                }
+                linkedContent
+            } else {
+                if post.isLetter {
+                    MailHeading(post: post, expanded: true)
+                } else if !post.title.isEmpty && !post.content.hasPrefix(post.title) {
+                    Text(verbatim: post.title).uniFont(19, weight: .semibold)
+                        .foregroundStyle(UniColor.ink).lineSpacing(3)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                if !post.content.isEmpty {
+                    Text(verbatim: post.content)
+                        .uniFont(16).foregroundStyle(UniColor.inkSoft)
+                        .lineSpacing(post.isLetter ? 8 : 5)
+                        .textSelection(.enabled)
+                }
+                AuthorSignature(labels: post.authorLabels, compact: false)
+                media
+                linkedContent
+                if let wall = post.wall, !isPending { statusPanel(wall) }
             }
-            if !post.content.isEmpty {
-                Text(verbatim: post.content)
-                    .uniFont(16).foregroundStyle(UniColor.inkSoft)
-                    .lineSpacing(post.isLetter ? 8 : 5)
-                    .textSelection(.enabled)
-            }
-            AuthorSignature(labels: post.authorLabels, compact: false)
-            media
-            linkedContent
-            if let wall = post.wall, !isPending { statusPanel(wall) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder private var publicationStatus: some View {
+        if isMine, post.anonymous == true {
+            Label("匿名投递 · 只有你能看见署名",systemImage:"theatermasks")
+                .font(.footnote.weight(.medium)).foregroundStyle(UniColor.secondary)
+                .accessibilityIdentifier("letter.private.signature")
+        }
         if isPending {
             Label("审核中，通过后其他同学才能看到这条 PO", systemImage: "hourglass")
+                .accessibilityIdentifier("post.pending")
                 .uniFont(13, weight: .semibold)
                 .foregroundStyle(UniColor.gold)
                 .padding(12)
@@ -937,7 +1020,7 @@ struct PostDetailView: View {
                 }
             }
             .animation(reduceMotion ? nil : UniMotion.change, value: state.count > 0)
-            .foregroundStyle(state.liked ? UniColor.link : UniColor.tertiary)
+            .foregroundStyle(state.liked ? UniColor.heart : UniColor.tertiary)
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             .contentShape(Rectangle())
         }
@@ -1298,7 +1381,7 @@ struct PostDetailView: View {
         }
         do {
             let created = try await APIClient.shared.addComment(postId: post.id, content: text,
-                                                                parentId:parent,requestKey:intentKey)
+                                                                parentId:parent,requestKey:intentKey,expectedRevision:revision)
             guard isCurrentIdentity(userID:userID,revision:revision), (auth.profile?.schoolId ?? 0) == owner.school else { return }
             let sameComposer = editor.intent == intentKey && editor.parent == parent
             guard editor.acknowledge(created,intent:intentKey,parent:parent,author:userID,viewer:owner) else {
@@ -1423,9 +1506,10 @@ extension View {
     /// A cancelled edge swipe must not refresh the list or drop a reply draft.
     @MainActor
     func postPage(_ selection: Binding<PostView?>, highlight: Int64? = nil,
-                  comments: Bool = false, onReturn: (() -> Void)? = nil) -> some View {
+                  comments: Bool = false, expansion: Namespace.ID? = nil, onReturn: (() -> Void)? = nil) -> some View {
         uniNavigationDestination(item: selection) { post in
             PostDetailView(post: post, highlight: highlight, startAtComments: comments, pushed: true)
+                .expandPost(post.id, in: expansion)
         }
         .onChange(of: selection.wrappedValue?.id) { before, after in
             if before != nil && after == nil { onReturn?() }

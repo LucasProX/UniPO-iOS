@@ -1,6 +1,10 @@
 import Foundation
 import Observation
 
+public enum ChatLookupResult: Equatable, Sendable {
+    case found, unavailable, failed, interrupted
+}
+
 public enum InboxEntry: Identifiable {
     case direct(ConversationView)
     case room(CampusRoom)
@@ -198,6 +202,28 @@ public final class GroupTimeline {
             append = false
         } while recheck && !Task.isCancelled && run == epoch
     }
+    /// The only materialized messages are pages authorized for this seat.
+    /// A sparse page may still have an older cursor. Never bridge two seats.
+    public func locate(message: Int64) async -> ChatLookupResult {
+        guard message > 0, detail?.joined == true else { return .unavailable }
+        let session = seatEpoch
+        var visited = Set<String>()
+        while !Task.isCancelled && seatEpoch == session && detail?.joined == true {
+            if let current = rows.first(where: { $0.id == message }) {
+                return current.groupId == id && !current.withdrawn ? .found : .unavailable
+            }
+            if loading {
+                do { try await Task.sleep(for: .milliseconds(60)) } catch { return .interrupted }
+                continue
+            }
+            guard let next = cursor, rows.last.map({ $0.id > message }) ?? true else { return .unavailable }
+            guard visited.insert(next).inserted else { return .failed }
+            await load(more: true)
+            if issue != nil && session == seatEpoch { return .failed }
+        }
+        return .interrupted
+    }
+
     public static func denied(_ error: Error) -> Bool {
         guard let error = error as? APIError else { return false }
         switch error {

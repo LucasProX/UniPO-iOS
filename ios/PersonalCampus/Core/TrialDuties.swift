@@ -88,6 +88,7 @@ extension TrialCampus {
 
     func duties(_ r: TrialRequest) throws -> Any? {
         switch r.tdPart(0) {
+        case "school" where r.path == "school/word-list": return try trialSchoolWords(r)
         case "users" where r.path == "users/me/capabilities" && r.method == "GET": return access(who)
         case "governance":
             switch r.tdPart(1) {

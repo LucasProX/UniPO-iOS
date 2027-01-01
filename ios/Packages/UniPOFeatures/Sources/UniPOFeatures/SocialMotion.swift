@@ -89,7 +89,6 @@ struct SocialSendButton: View {
     let ready: Bool
     let sending: Bool
     let receipt: Int
-    var promptMention: (() -> Void)? = nil
     let send: () -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.scenePhase) private var phase
@@ -99,11 +98,10 @@ struct SocialSendButton: View {
         let ink = active ? UniColor.actionInk : UniColor.tertiary
         Button {
             guard !sending, phase == .active else { return }
-            if let promptMention { promptMention() }
-            else if ready { send() }
+            if ready { send() }
         } label: {
             ZStack {
-                Circle().fill(active ? UniColor.actionFill : (promptMention == nil ? UniColor.paper : Color.clear))
+                Circle().fill(active ? UniColor.actionFill : UniColor.paper)
                 plane(ink)
             }
             .frame(width: 36, height: 36)
@@ -112,15 +110,9 @@ struct SocialSendButton: View {
             .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale: 0.93, preserveBusyLabel: true))
-        .disabled((!ready && promptMention == nil) || sending)
-        .accessibilityLabel(promptMention == nil ? "发送" : "提醒群成员")
+        .disabled(!ready || sending)
+        .accessibilityLabel("发送")
         .accessibilityValue(sending ? "正在发送" : "")
-    }
-
-    private var mention: some View {
-        Image(systemName: "at")
-            .font(.system(size: 21, weight: .regular)).foregroundStyle(UniColor.secondary)
-            .accessibilityHidden(true)
     }
 
     @ViewBuilder private func plane(_ ink: Color) -> some View {
@@ -130,20 +122,17 @@ struct SocialSendButton: View {
             .accessibilityHidden(true)
         if still || phase != .active {
             if sending { UniBusy().controlSize(.small).tint(ink) }
-            else if promptMention != nil { mention }
             else { icon }
         } else {
             let waiting = sending
-            let showMention = promptMention != nil
             icon.keyframeAnimator(initialValue: Double(1), trigger: receipt) { view, t in
                 let outward = min(1, t / 0.60)
                 let returning = max(0, (t - 0.60) / 0.40)
                 let distance = t < 0.60 ? 26 * outward * outward : -5 * (1 - returning)
-                let alpha = t < 0.60 ? min(1, 2 * (1 - outward)) : (showMention ? 0 : returning)
+                let alpha = t < 0.60 ? min(1, 2 * (1 - outward)) : returning
                 view.offset(x: CGFloat(distance), y: CGFloat(-distance)).opacity(waiting ? 0 : alpha)
                     .overlay {
                         if waiting { UniBusy().controlSize(.small).tint(ink) }
-                        else if showMention { mention.opacity(returning) }
                     }
             } keyframes: { _ in
                 KeyframeTrack {

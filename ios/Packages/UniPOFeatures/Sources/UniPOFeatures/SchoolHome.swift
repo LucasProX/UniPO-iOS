@@ -17,6 +17,7 @@ struct SchoolHome: View {
     @State private var page: Page?
     @State private var changingSchool = false
     @Binding var panelPresented: Bool
+    @Environment(\.campusSearchActive) private var searchActive
     let search: () -> Void
 
     private var scope: String {
@@ -71,6 +72,7 @@ struct SchoolHome: View {
             .layoutPriority(1)
             Button(action: search) {
                 CampusSearchGlyph().frame(width: 22, height: 22).frame(width: 44, height: 44).contentShape(Rectangle())
+                    .opacity(searchActive ? 0 : 1)
             }.accessibilityLabel("搜索").accessibilityIdentifier("campus.search.open")
             Button { if auth.isAuthenticated { page = .editProfile } else { auth.requireLogin() } } label: {
                 Group {
@@ -182,6 +184,7 @@ struct WallTopics: View {
     @State private var localLane = CampusLane.all
     @State private var repeatLane: UInt64 = 0
     @GestureState private var origin: CampusLane?
+    @Namespace private var postZoom
     @State private var selected: PostView?
     @State private var discussFirst = false
     @State private var localReturn: UInt64 = 0
@@ -231,7 +234,7 @@ struct WallTopics: View {
             TabView(selection: current) {
                 ForEach(CampusLane.wall) { category in
                     CampusWallPage(lane: category, active: lane == category, reselect: reselect &+ repeatLane,
-                                   detailReturn: detailReturn &+ localReturn,
+                                   detailReturn: detailReturn &+ localReturn, expansion: reduced || lane != category ? nil : postZoom,
                                    returned: returnedFromDetail) { post, discussion in
                         discussFirst = discussion
                         selected = post
@@ -254,7 +257,7 @@ struct WallTopics: View {
         .onCampusBlock(auth) { change in
             if change.blocked && selected?.author.uid == change.uid { selected = nil }
         }
-        .postPage($selected, comments: discussFirst, onReturn: returnedFromDetail)
+        .postPage($selected, comments: discussFirst, expansion: reduced ? nil : postZoom, onReturn: returnedFromDetail)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("campus.wall")
     }
@@ -270,6 +273,7 @@ private struct CampusWallPage: View {
     let active: Bool
     let reselect: UInt64
     let detailReturn: UInt64
+    let expansion: Namespace.ID?
     let returned: () -> Void
     let open: (PostView,Bool) -> Void
     @Environment(\.scenePhase) private var scene
@@ -299,6 +303,7 @@ private struct CampusWallPage: View {
                     ForEach(feed.posts) { post in
                         PostCardView(post:post,onOpen:{ open($0,false) },onCircleReturn:returned,
                                      onDiscussion:{ open($0,true) })
+                            .fromPost(post.id, in: expansion)
                     }
                     StreamFooter(feed: feed, active: active && visible && scene == .active)
                 }.padding(.bottom, 20)

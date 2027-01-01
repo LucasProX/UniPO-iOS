@@ -9,6 +9,7 @@ struct PostMediaGrid: View {
     let urls: [String]
     var spacing: CGFloat = 4
     var cornerRadius: CGFloat = UniRadius.button
+    var restricted = false
     var onTap: (Int) -> Void = { _ in }
 
     static let maxCells = 9
@@ -50,7 +51,9 @@ struct PostMediaGrid: View {
             UniColor.mist
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
-                    if let url = AppConfig.absoluteURL(raw) {
+                    if restricted {
+                        CampusPrivateThumbnail(path:raw,pixels:720) { Image(systemName:"lock").foregroundStyle(.secondary) }
+                    } else if let url = AppConfig.absoluteURL(raw) {
                         RemoteImage(url: url) { phase in
                             if case .success(let image) = phase {
                                 image.resizable().scaledToFill()
@@ -81,13 +84,14 @@ struct PostImageViewer: View {
     @Environment(\.dismiss) private var dismiss
     let urls: [String]
     @State var index: Int
+    var restricted = false
 
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             TabView(selection: $index) {
                 ForEach(Array(urls.enumerated()), id: \.offset) { offset, raw in
-                    ZoomableImage(raw: raw).id(raw)
+                    ZoomableImage(raw:raw,restricted:restricted).id(raw)
                         .tag(offset)
                 }
             }
@@ -120,6 +124,14 @@ struct PostImageViewer: View {
 
 private struct ZoomableImage: View {
     let raw: String
+    let restricted: Bool
+    @Environment(AuthStore.self) private var auth
+    @Environment(\.scenePhase) private var scene
+    @State private var loaded = ""
+    private var identity:String {
+        if !restricted { return raw }
+        return "\(auth.authenticationRevision)/\(auth.profile?.id ?? 0)/\(auth.profile?.schoolId ?? 0)/\(scene == .active)/\(raw)"
+    }
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var frame = PhotoViewport()
     @State private var photo: UIImage?
@@ -136,7 +148,7 @@ private struct ZoomableImage: View {
     var body: some View {
         GeometryReader { screen in
             Group {
-                if let photo {
+                if let photo, loaded == identity {
                     canvas(photo,in:screen.size)
                 } else if failed {
                     VStack(spacing:12) {
@@ -151,17 +163,36 @@ private struct ZoomableImage: View {
             }
             .frame(width:screen.size.width,height:screen.size.height)
         }
-        .task(id:reload) { await load() }
-        .onDisappear { frame = PhotoViewport() }
+        .task(id:"\(identity):\(reload)") { await load() }
+        .onDisappear {
+            frame = PhotoViewport()
+            if restricted { photo = nil; loaded = "" }
+        }
     }
 
     @MainActor private func load() async {
-        guard !Task.isCancelled, photo == nil else { return }
-        guard let url = AppConfig.absoluteURL(raw) else { failed = true; return }
+        guard !Task.isCancelled, photo == nil || loaded != identity else { return }
+        let stamp = identity
+        photo = nil
+        loaded = ""
         failed = false
         do {
-            let image = try await ImagePipeline.shared.image(for:url)
-            guard !Task.isCancelled else { return }
+            let image: UIImage
+            if restricted {
+                guard scene == .active,auth.isAuthenticated,let id = MediaURL.localID(raw) else {
+                    failed = true; return
+                }
+                let data = try await APIClient.shared.communityPhoto(id,pixels:0)
+                try Task.checkCancellation()
+                image = try await Task.detached(priority:.utility) {
+                    try ToolImaging.decode(data,limit:4096)
+                }.value
+            } else {
+                guard let url = AppConfig.absoluteURL(raw) else { failed = true; return }
+                image = try await ImagePipeline.shared.image(for:url)
+            }
+            guard !Task.isCancelled, stamp == identity else { return }
+            loaded = stamp
             photo = image
         } catch {
             if !Task.isCancelled { failed = true }
@@ -220,5 +251,6 @@ private struct ZoomableImage: View {
 struct ImageViewerTarget: Identifiable {
     let urls: [String]
     let index: Int
+    var restricted = false
     let id = UUID()
 }

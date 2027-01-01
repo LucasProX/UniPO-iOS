@@ -3,6 +3,8 @@ import UniPOCore
 import UniPOUI
 
 extension Notification.Name {
+    static let campusReportsChanged = Notification.Name("unipo.live.report-review")
+    static let campusWordListChanged = Notification.Name("unipo.live.school-words")
     static let campusRoomsChanged = Notification.Name("unipo.live.rooms")
     static let campusFileWithdrawn = Notification.Name("unipo.live.direct.file.withdrawn")
     static let campusDirectReconnected = Notification.Name("unipo.live.direct.resumed")
@@ -29,12 +31,27 @@ struct FileWithdrawal {
     func synchronize(auth: AuthStore, active: Bool) {
         guard active, !auth.isSessionRecoveryPending, let session = auth.session else { stop(); return }
         let revision = auth.authenticationRevision
-        let key = "\(session.user.id):\(revision)"
+        let school = auth.profile?.schoolId
+        let key = "\(session.user.id):\(revision):\(school ?? 0)"
         guard key != sessionID else { return }
         stop()
         sessionID = key
+        if let school {
+            Task { _ = try? await APIClient.shared.schoolWordList(school:school, expectedRevision:revision) }
+        }
         socket.onEvent = { [weak self, weak auth] event, payload in
             guard self?.sessionID == key, auth?.authenticationRevision == revision else { return }
+            if event == "schoolWordListChanged" || event == "reportReview" {
+                guard let school, auth?.profile?.schoolId == school,
+                      (payload["schoolId"] as? NSNumber)?.int64Value == school else { return }
+                if event == "reportReview" { self?.enqueue(event, key:key); return }
+                guard let version = (payload["version"] as? NSNumber)?.int64Value, version > 0 else { return }
+                Task { [weak self] in
+                    _ = try? await APIClient.shared.schoolWordList(school:school, expectedRevision:revision, requiredVersion:version)
+                    self?.enqueue(event,key:key)
+                }
+                return
+            }
             if event == "attachmentRemoved" {
                 if let conversation = payload["conversationId"] as? Int64, conversation > 0,
                    let message = payload["messageId"] as? Int64, message > 0 {
@@ -48,6 +65,9 @@ struct FileWithdrawal {
         }
         socket.onReady = { [weak self, weak auth] in
             guard self?.sessionID == key, auth?.authenticationRevision == revision else { return }
+            if let school, auth?.profile?.schoolId == school {
+                Task { _ = try? await APIClient.shared.schoolWordList(school:school, expectedRevision:revision) }
+            }
             self?.enqueue("ready", key: key)
         }
         socket.connect(token: session.token)
@@ -73,6 +93,8 @@ struct FileWithdrawal {
             self.changes.removeAll()
             self.pending = nil
             let center = NotificationCenter.default
+            if batch.contains("reportReview") { center.post(name:.campusReportsChanged,object:nil) }
+            if batch.contains("schoolWordListChanged") { center.post(name:.campusWordListChanged,object:nil) }
             if batch.contains("ready") {
                 center.post(name:.campusDirectReconnected,object:nil)
             }

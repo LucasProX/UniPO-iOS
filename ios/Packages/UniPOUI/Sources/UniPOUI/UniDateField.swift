@@ -29,7 +29,7 @@ private extension CampusDateWindow {
     }
 }
 
-/// A full-page edit session. Changes stay local until "完成", so opening a date
+/// A private wheel draft. Changes stay local until "完成", so opening a date
 /// never writes to the enclosing draft, triggers reminders or moves a semester.
 public struct UniDateField: View {
     private let title: String
@@ -39,7 +39,8 @@ public struct UniDateField: View {
     private let compact: Bool
     @Environment(\.timeZone) private var zone
     @Environment(\.isEnabled) private var enabled
-    @State private var compactEditor = false
+    @Environment(\.scenePhase) private var phase
+    @State private var editing = false
 
     public init(_ title: String, selection: Binding<Date>,
                 in range: ClosedRange<Date> = Date.distantPast...Date.distantFuture,
@@ -66,237 +67,257 @@ public struct UniDateField: View {
     public var body: some View {
         let window = CampusDateWindow(zone: zone, bounds: range)
         let summary = window.label(selection, parts)
-        Group {
+        Button {
+            guard enabled, phase == .active, !editing else { return }
+            editing = true
+        } label: {
             if compact {
-                // Two independent times share one row. Placing two NavigationLinks
-                // in a List row gives the entire row a single, ambiguous hit target.
-                Button { compactEditor = true } label: {
-                    Text(summary).uniFont(15, weight: .medium).monospacedDigit().foregroundStyle(UniColor.link)
-                        .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
-                        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                }
-                .fullScreenCover(isPresented: $compactEditor) {
-                    NavigationStack { editor(window) }
-                }
+                Text(summary).uniFont(15, weight: .medium).monospacedDigit().foregroundStyle(UniColor.ink)
+                    .padding(.horizontal, 10).frame(minWidth: 44, minHeight: 44)
+                    .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             } else {
-                UniNavigationLink {
-                    editor(window)
-                } label: {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) {
-                            Text(title).fixedSize()
-                            Spacer(minLength: 0)
-                            value(summary).fixedSize()
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(title)
-                            value(summary)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        Text(title).fixedSize()
+                        Spacer(minLength: 0)
+                        value(summary).fixedSize()
                     }
-                    .uniFont(15).foregroundStyle(UniColor.ink).multilineTextAlignment(.leading)
-                    .frame(minHeight: 44).contentShape(Rectangle())
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(title)
+                        value(summary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .uniFont(15).foregroundStyle(UniColor.ink).multilineTextAlignment(.leading)
+                .frame(minHeight: 44).contentShape(Rectangle())
             }
         }
         .buttonStyle(TactileButton(scale: 0.985))
         .accessibilityLabel(title).accessibilityValue(summary)
-    }
-
-    private func editor(_ window: CampusDateWindow) -> some View {
-        UniDatePage(title: title, selection: $selection, window: window, parts: parts,
-                    allowed: enabled, modal: compact)
+        .accessibilityHint("打开滚轮选择，完成后生效")
+        .uniCommandLayer($editing, kind: .wheel) {
+            UniDatePopup(title: title, selection: $selection, window: window, parts: parts,
+                         allowed: enabled && phase == .active)
+        }
+        .onChange(of: zone) { _, _ in editing = false }
     }
 
     private func value(_ summary: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 7) {
             Text(summary).uniFont(15, weight: .medium).monospacedDigit().fixedSize(horizontal: false, vertical: true)
-        }.foregroundStyle(UniColor.link)
+                .foregroundStyle(UniColor.ink)
+            Image(systemName: parts.contains(.date) ? "calendar" : "clock")
+                .font(.footnote.weight(.medium)).foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+        }
     }
 }
 
-private enum DatePanel: Hashable { case day, hour, minute }
-
-private struct UniDatePage: View {
+private struct UniDatePopup: View {
     let title: String
     let window: CampusDateWindow
     let parts: UniDateParts
     let allowed: Bool
-    let modal: Bool
     @Binding private var selection: Date
     @State private var original: Date
     @State private var draft: Date
-    @State private var panel: DatePanel
-    @State private var gridTime = false
+    @State private var preferredDay: Int
+    @State private var preferredClock: Date
+    @State private var choosingDate: Bool
     @State private var invalidLocalTime = false
     @State private var wheelDrags: Set<UUID> = []
-    @Environment(\.scenePhase) private var phase
+    @State private var opened = false
+    @State private var closing = false
+    @GestureState private var drag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.acceptMenuChoice) private var complete
+    @AccessibilityFocusState private var reading: Bool
 
-    init(title: String, selection: Binding<Date>, window: CampusDateWindow, parts: UniDateParts,
-         allowed: Bool, modal: Bool) {
+    init(title: String, selection: Binding<Date>, window: CampusDateWindow, parts: UniDateParts, allowed: Bool) {
         self.title = title
         self.window = window
         self.parts = parts
         self.allowed = allowed
-        self.modal = modal
         _selection = selection
         let value = selection.wrappedValue
+        let start = window.clamp(value)
         _original = State(initialValue: value)
-        _draft = State(initialValue: window.clamp(value))
-        _panel = State(initialValue: parts.contains(.date) ? .day : .hour)
-    }
-
-    private var tabs: [(DatePanel, String)] {
-        var options = [(DatePanel, String)]()
-        if parts.contains(.date) { options.append((.day, "日期")) }
-        if parts.contains(.hourAndMinute) {
-            options.append((.hour, gridTime ? "小时" : "时间"))
-            if gridTime { options.append((.minute, "分钟")) }
-        }
-        return options
+        _draft = State(initialValue: start)
+        _preferredDay = State(initialValue: window.calendar.component(.day, from: start))
+        _preferredClock = State(initialValue: start)
+        _choosingDate = State(initialValue: parts.contains(.date))
     }
 
     private var valid: Bool { allowed && original == selection && window.bounds.contains(draft) }
-    private var usingWheel: Bool { panel != .day && !gridTime && phase == .active }
-    private var mayFinish: Bool { valid && !invalidLocalTime && phase == .active && wheelDrags.isEmpty }
+    private var mayFinish: Bool {
+        opened && !closing && valid && !invalidLocalTime && wheelDrags.isEmpty
+    }
+    private var combined: Bool { parts.contains(.date) && parts.contains(.hourAndMinute) }
+    private var zoneName: String {
+        let zone = window.calendar.timeZone
+        if zone.identifier == "Asia/Shanghai" || zone.identifier == "Asia/Chongqing" { return "北京时间" }
+        return zone.localizedName(for: .shortGeneric, locale: .current) ?? zone.identifier
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if tabs.count > 1 {
-                UniChoiceBar("编辑时间", selection: $panel, tabs).padding(.horizontal, 16)
-            }
-            ScrollViewReader { scroller in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 15) {
-                        heading.id("start")
-                        if panel == .day {
-                            UniMonthCalendar(selection: $draft, window: window,
-                                             preserveTime: parts.contains(.hourAndMinute),
-                                             invalidTime: $invalidLocalTime)
-                        } else {
-                            if gridTime {
-                                digits
-                            } else {
-                                UniTimeWheel(draft: $draft, window: window, invalidTime: $invalidLocalTime,
-                                             drags: $wheelDrags)
-                            }
-                            Button {
-                                withAnimation(reduced ? nil : UniMotion.change) {
-                                    panel = .hour
-                                    gridTime.toggle()
-                                }
-                            } label: {
-                                Label(gridTime ? "滚动选择" : "点选时分", systemImage: gridTime ? "clock" : "square.grid.3x3")
-                                    .uniFont(14, weight: .medium).foregroundStyle(UniColor.link)
-                                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-                            }
-                            .buttonStyle(TactileButton())
-                        }
+        GeometryReader { proxy in
+            ZStack(alignment: .bottom) {
+                UniColor.artInk.opacity(opened ? 0.31 : 0)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { close(save: false) }
+                    .accessibilityHidden(true)
+                VStack(spacing: 0) {
+                    heading
+                    ViewThatFits(in: .vertical) {
+                        editor.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { editor }.scrollBounceBehavior(.basedOnSize)
                     }
-                    .padding(.top, 20).padding(.bottom, 24)
-                    .animation(reduced ? nil : UniMotion.change, value: panel)
                 }
-                .onChange(of: panel) { _, _ in scroller.scrollTo("start", anchor: .top) }
+                .frame(maxWidth: 520)
+                .background {
+                    UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous)
+                        .fill(UniColor.surface).ignoresSafeArea(edges: .bottom)
+                }
+                .contentShape(Rectangle())
+                .offset(y: reduced ? 0 : (opened ? drag : proxy.size.height + proxy.safeAreaInsets.bottom))
+                .animation(reduced ? nil : UniMotion.release, value: drag == 0)
+                .opacity(reduced && !opened ? 0 : 1)
+                .allowsHitTesting(opened && !closing)
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .accessibilityIdentifier("time.popup")
+                .accessibilityAction(.escape) { close(save: false) }
             }
-            if invalidLocalTime {
-                Text("所选日期没有这个当地时间。请先调整时刻，再选日期。")
-                    .uniFont(14).foregroundStyle(UniColor.danger).padding(12)
-            } else if !valid {
-                Text("时间或编辑条件已变动，请返回后重新选择。")
-                    .uniFont(14).foregroundStyle(UniColor.danger).padding(12)
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        .background(UniColor.surface)
-        // A wheel may still be decelerating during a panel transition. Retire
-        // both gestures before any late delegate event can write the draft.
-        .onChange(of: usingWheel) { _, visible in
-            if !visible { wheelDrags.removeAll() }
+        .onAppear {
+            withAnimation(reduced ? nil : UniMotion.transition) { opened = true }
+            reading = true
         }
         .onDisappear { wheelDrags.removeAll() }
-        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if modal {
-                UniTopItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-            }
-            UniTopItem(placement: .confirmationAction) {
-                Button("完成") {
-                    guard mayFinish else { return }
-                    selection = draft
-                    dismiss()
-                }.disabled(!mayFinish)
-            }
-        }
     }
 
     private var heading: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if parts.contains(.date) {
-                Text(window.dayLabel(draft, weekday: true))
-                    .uniFont(parts.contains(.hourAndMinute) ? 16 : 22, weight: .semibold)
+        VStack(spacing: 0) {
+            Capsule().fill(UniColor.tertiary.opacity(0.33)).frame(width: 35, height: 4)
+                .frame(maxWidth: .infinity, minHeight: 24).accessibilityHidden(true)
+            HStack(spacing: 8) {
+                Button("取消") { close(save: false) }
+                    .foregroundStyle(UniColor.secondary)
+                    .frame(minWidth: 48, minHeight: 44)
+                    .accessibilityIdentifier("time.cancel")
+                Spacer(minLength: 0)
+                if !typeSize.isAccessibilitySize { label }
+                Spacer(minLength: 0)
+                Button("完成") {
+                    guard mayFinish else { return }
+                    close(save: true)
+                }
+                .foregroundStyle(UniColor.ink)
+                .fontWeight(.semibold)
+                .frame(minWidth: 48, minHeight: 44)
+                .disabled(!mayFinish)
+                .accessibilityIdentifier("time.done")
             }
-            if parts.contains(.hourAndMinute) {
-                HStack(spacing: 2) {
-                    timeUnit(.hour, .hour, "时")
-                    Text("∶").uniFont(29, weight: .medium).foregroundStyle(UniColor.tertiary)
-                    timeUnit(.minute, .minute, "分")
+            .buttonStyle(TactileButton())
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 10)
+                .updating($drag) { value, amount, _ in amount = max(0, value.translation.height) }
+                .onEnded { value in
+                    if value.translation.height > 72 ||
+                        (value.translation.height > 22 && value.predictedEndTranslation.height > 150) {
+                        close(save: false)
+                    }
+                }
+        )
+    }
+
+    private var label: some View {
+        Text(title).font(.headline).foregroundStyle(UniColor.ink).multilineTextAlignment(.center)
+            .accessibilityAddTraits(.isHeader).accessibilityFocused($reading)
+    }
+
+    private var editor: some View {
+        VStack(spacing: 12) {
+            if typeSize.isAccessibilitySize { label }
+            if combined {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+                layout {
+                    segment(day: true, name: "日期", value: window.dayLabel(draft))
+                    segment(day: false, name: "时间", value: window.clock(draft))
+                }
+                .padding(4)
+                .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                .padding(.horizontal, 18)
+            }
+            UniTimeWheel(draft: $draft, window: window, active: allowed && !closing, choosingDate: choosingDate,
+                         preserveTime: parts.contains(.hourAndMinute), preferredDay: $preferredDay,
+                         preferredClock: $preferredClock, invalidTime: $invalidLocalTime, drags: $wheelDrags)
+            if invalidLocalTime {
+                Text("当天没有原来的当地时间，请重新选择时刻。")
+                    .font(.footnote).foregroundStyle(UniColor.danger)
+            } else if !valid {
+                Text("编辑条件或时间已变动，请取消后重新选择。")
+                    .font(.footnote).foregroundStyle(UniColor.danger)
+            } else {
+                let day = parts.contains(.date) ? window.dayLabel(draft, weekday: true) : ""
+                let zone = parts.contains(.hourAndMinute) ? zoneName : ""
+                Text([day, zone].filter { !$0.isEmpty }.joined(separator: "  ·  "))
+                    .font(.footnote).foregroundStyle(UniColor.secondary).monospacedDigit()
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(.top, 3).padding(.bottom, 19)
+    }
+
+    private func segment(day: Bool, name: String, value: String) -> some View {
+        let selected = day == choosingDate
+        return Button {
+            guard !selected, wheelDrags.isEmpty, !closing else { return }
+            withAnimation(reduced ? nil : UniMotion.feedback) { choosingDate = day }
+        } label: {
+            HStack(spacing: 7) {
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: day ? "calendar" : "clock").font(.footnote.weight(.medium))
+                }
+                Text(verbatim: value).font(.subheadline.weight(selected ? .semibold : .regular)).monospacedDigit()
+            }
+            .foregroundStyle(selected ? UniColor.ink : UniColor.secondary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 13, style: .continuous).fill(UniColor.surface)
+                        .shadow(color: .black.opacity(0.055), radius: 4, y: 1)
                 }
             }
+            .contentShape(Rectangle())
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(UniColor.ink).padding(.horizontal, 21)
+        .buttonStyle(TactileButton())
+        .accessibilityLabel(name).accessibilityValue(value)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(day ? "time.date.tab" : "time.clock.tab")
+        .disabled(!wheelDrags.isEmpty)
     }
 
-    private func timeUnit(_ part: DatePanel, _ component: Calendar.Component, _ suffix: String) -> some View {
-        let n = window.calendar.component(component, from: draft)
-        return Button { panel = gridTime ? part : .hour } label: {
-            Text(String(format: "%02d", n)).uniFont(36, weight: .semibold)
-                .monospacedDigit()
-                .contentTransition(reduced ? .identity : .numericText(value: Double(n)))
-                .animation(reduced ? nil : UniMotion.feedback, value: n)
-                .foregroundStyle((panel == part || (!gridTime && panel != .day)) ? UniColor.link : UniColor.ink)
-                .frame(minWidth: 48, minHeight: 50).contentShape(Rectangle())
-        }
-        .buttonStyle(TactileButton()).accessibilityLabel("\(n)\(suffix)")
-        .accessibilityAddTraits(panel == part ? .isSelected : [])
-    }
-
-    private var digits: some View {
-        let hours = panel == .hour
-        let selected = window.calendar.component(hours ? .hour : .minute, from: draft)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 75 : 51), spacing: 6)],
-                         spacing: 7) {
-            ForEach(0..<(hours ? 24 : 60), id: \.self) { n in
-                digit(n, selected: selected == n, hours: hours)
+    private func close(save: Bool) {
+        guard !closing, opened, allowed, !save || mayFinish else { return }
+        let chosen = draft
+        closing = true
+        withAnimation(reduced ? nil : UniMotion.fold) { opened = false } completion: {
+            complete {
+                guard save, allowed, selection == original, window.bounds.contains(chosen) else { return }
+                selection = chosen
             }
         }
-        .id(panel).padding(.horizontal, 16)
-    }
-
-    private func digit(_ n: Int, selected: Bool, hours: Bool) -> some View {
-        let result = hours ? window.choosing(hour: n, on: draft)
-            : window.choosing(hour: window.calendar.component(.hour, from: draft), minute: n, on: draft)
-        return Button {
-            guard let result else { return }
-            invalidLocalTime = false
-            draft = result
-            if hours { panel = .minute }
-        } label: {
-            Text(String(format: "%02d", n)).uniFont(16, weight: selected ? .semibold : .regular)
-                .monospacedDigit()
-                .frame(maxWidth: .infinity, minHeight: 45)
-                .foregroundStyle(selected ? UniColor.actionInk : UniColor.ink)
-                .background(selected ? UniColor.actionFill : UniColor.paper, in: RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(TactileButton()).disabled(result == nil)
-        .accessibilityLabel("\(n)" + (hours ? "时" : "分"))
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
-/// The same calendar can live in the planner as a persistent filter, or in a
-/// date editor with a temporary draft. Month arrows never change the selection.
+/// The planner's always-visible calendar is a browsing filter. Date input
+/// fields use the transactional wheel above.
 public struct UniMonthCalendar: View {
     @Binding private var selection: Date
     @Environment(\.timeZone) private var zone

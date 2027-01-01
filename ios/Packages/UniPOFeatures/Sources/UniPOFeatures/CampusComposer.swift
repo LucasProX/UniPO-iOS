@@ -181,8 +181,20 @@ struct CampusComposer: View {
         }.filter { !$0.isEmpty }
     }
 
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Namespace private var audienceMark
+
+    private var audienceIsCurrent: Bool {
+        draft.accepts(auth.profile) && parent?.allowsParticipation(auth.profile) != false
+    }
+
+    private var restrictedPhoto: Bool {
+        parent?.restrictedPoll == true || draft.audience != .school
+    }
+
     private var ready: Bool {
-        guard accepted || draft.quickPoll, !processing, !saving, active,
+        guard accepted || draft.quickPoll, !processing, !saving, active, audienceIsCurrent,
               requested == nil || copyWarning == nil,
               !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               draft.quickPoll || !draft.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, draft.body.utf16.count <= 1200,
@@ -197,76 +209,19 @@ struct CampusComposer: View {
         }
     }
 
+    @State private var publication: SentPublication?
+
     var body: some View {
+        if let publication { PublicationLanding(receipt: publication) }
+        else { editorPage }
+    }
+
+    private var editorPage: some View {
         NavigationStack {
-            UniEditor {
-                if kind == .poll {
-                    if let copyWarning { Text(copyWarning).font(.footnote).foregroundStyle(UniColor.danger) }
-                    if restored || resubmission != nil || deadlineAdjusted {
-                        Section {
-                            Label(restored ? "已恢复本机草稿" : "正在修改原投票的副本",systemImage:"doc.on.doc")
-                            if deadlineAdjusted { Text("原截止时间已过，已暂设为七天后，请确认。") }
-                            if let source = resubmission, source.category == "投票", !restored,
-                               (source.options?.count ?? 0) < 2 {
-                                Text("暂时无法恢复全部选项，请重新填写。")
-                            }
-                        }.font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                if let parent {
-                    Section { Text(parent.title).uniFont(16, weight: .medium) } header: { Text("所属主题") }
-                }
-                Section {
-                    if kind == .poll && !draft.quickPoll {
-                        UniSelectionField("征集主题", selection: $draft.category,
-                                          kind.categories.dropFirst().map { ($0, $0) }, inline: true)
-                    } else if kind != .poll && kind.categories.count > 1 {
-                        UniSelectionField("分类", selection: $draft.category,
-                                          kind.categories.map { ($0, $0) }, inline: true)
-                    }
-                    if draft.quickPoll {
-                        CampusIllustratedHeading(artwork:jpeg == nil && draft.imageId == nil ? "ballot_pick" : nil) {
-                            TextField(titlePrompt,text:$draft.title,axis:.vertical)
-                                .font(.headline).lineLimit(1...5)
-                                .accessibilityIdentifier("campus.poll.question")
-                        }
-                    } else {
-                        TextField(titlePrompt, text: $draft.title, axis: .vertical).lineLimit(1...3)
-                    }
-                    if WritingLimit(draft.title, limit: 80).approaching {
-                        UniWritingMeter("标题", text: draft.title, limit: 80)
-                    }
-                    if kind == .cat { TextField("别名（可选）", text: $subtitle) }
-                    if kind == .dish { TextField("食堂、楼层与窗口", text: $subtitle) }
-                    if kind == .place { TextField("校区与区域", text: $subtitle) }
-                    if !draft.quickPoll {
-                        TextField(bodyPrompt, text: $draft.body, axis: .vertical).lineLimit(4...12)
-                        UniWritingMeter("正文", text: draft.body, limit: 1200)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                }
-                extraFields
-                if draft.quickPoll {
-                    Section {
-                        DisclosureGroup("说明与封面（选填）",isExpanded:$extras) {
-                            TextField(bodyPrompt,text:$draft.body,axis:.vertical).lineLimit(2...8)
-                            UniWritingMeter("说明", text: draft.body, limit: 1200, quiet: true)
-                        }
-                    }
-                }
-                if !draft.quickPoll || extras { photoSection }
-                if !draft.quickPoll {
-                    Section {
-                        if catSafety {
-                            Text("不要公开猫咪实时位置、固定投喂点或联系方式。紧急情况请先联系本校值班人员。")
-                                .uniFont(14).foregroundStyle(UniColor.danger)
-                        }
-                        Toggle("我已核实内容并取得必要授权", isOn: $accepted)
-                    } footer: {
-                        Text("经独立审核后向本校同学展示。请勿投稿恶意评比、私人联系方式或未经同意的照片。")
-                    }
-                    Button("提交审核") { Task { await submit() } }.disabled(!ready)
-                }
+            Group {
+                if kind == .poll { pollForm }
+                else if kind == .dish { dishForm }
+                else { otherForm }
             }
             .uniNavigationDestination(isPresented: $previewing) { pollPreview }
             .navigationTitle(kind == .poll && !draft.quickPoll ? "征集作品" : kind.createLabel)
@@ -313,6 +268,262 @@ struct CampusComposer: View {
         }
     }
 
+    @ViewBuilder private var notice:some View {
+        if let copyWarning { Text(copyWarning).font(.footnote).foregroundStyle(UniColor.danger) }
+        if restored || resubmission != nil || deadlineAdjusted {
+            VStack(alignment:.leading,spacing:5) {
+                Label(restored ? "已恢复本机草稿" : "正在修改原投票的副本",systemImage:"doc.on.doc")
+                if deadlineAdjusted { Text("原截止时间已过，已暂设为七天后，请确认。") }
+                if let source = resubmission, source.category == "投票", !restored,
+                   (source.options?.count ?? 0) < 2 { Text("暂时无法恢复全部选项，请重新填写。") }
+            }.font(.footnote).foregroundStyle(.secondary).padding(.horizontal,4)
+        }
+    }
+
+    private var pollForm: some View {
+        WritingSurface {
+            notice
+            WritingCard(.aqua) {
+                if !draft.quickPoll {
+                    UniSelectionField("征集主题", selection:$draft.category,
+                                      kind.categories.dropFirst().map { ($0,$0) }, inline:true)
+                }
+                HStack(alignment:.top,spacing:10) {
+                    VStack(alignment:.leading,spacing:11) {
+                        WritingLabel("chart.bar.xaxis",draft.quickPoll ? "单选 · 每人一票" : "公开征集",.aqua)
+                        TextField(titlePrompt,text:$draft.title,axis:.vertical)
+                            .font(.title3.bold()).lineLimit(2...5)
+                            .accessibilityIdentifier("campus.poll.question")
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                    if !typeSize.isAccessibilitySize {
+                        Image("ballot_pick").resizable().scaledToFit().frame(width:65,height:65)
+                            .accessibilityHidden(true)
+                    }
+                }
+                if WritingLimit(draft.title,limit:80).approaching {
+                    UniWritingMeter("标题",text:draft.title,limit:80)
+                }
+                if draft.quickPoll {
+                    Button {
+                        withAnimation(still ? nil : UniMotion.transition) { extras.toggle() }
+                    } label: {
+                        HStack {
+                            Label("说明与封面（选填）",systemImage:"photo")
+                            Spacer()
+                            Image(systemName:"chevron.down").rotationEffect(.degrees(extras ? 180 : 0))
+                        }.font(.subheadline).foregroundStyle(UniColor.secondary)
+                            .frame(minHeight:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityValue(extras ? "已展开" : "已收起")
+                }
+                if !draft.quickPoll || extras {
+                    TextField(bodyPrompt,text:$draft.body,axis:.vertical).lineLimit(2...8)
+                    UniWritingMeter("说明",text:draft.body,limit:1200,quiet:true)
+                    photoFields
+                }
+            }
+            if draft.quickPoll { choicesCard }
+            else {
+                WritingCard {
+                    WritingLabel("text.badge.plus","预设作品（选填）")
+                    TextField("每行一个选项", text:$choices,axis:.vertical).lineLimit(3...8)
+                    Text("可以留空，也可以预填 2 到 8 个选项。截止前允许投稿和投票。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            WritingCard {
+                audiencePicker
+                Divider()
+                UniDateField("截止时间", selection:$deadline, in:Date()...Date().addingTimeInterval(90 * 86400),
+                             displayedComponents:[.date,.hourAndMinute]).environment(\.timeZone,ActivityTime.zone)
+                Text("按北京时间截止。确认投票后不能改选。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if !draft.quickPoll { approval }
+        }
+    }
+
+    private var choicesCard: some View {
+        WritingCard {
+            HStack {
+                WritingLabel("list.bullet","选项")
+                Spacer()
+                Text("\(fixedChoices.count) / 8").monospacedDigit()
+                    .contentTransition(.numericText()).font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(fixedChoices.indices,id:\.self) { index in
+                HStack(spacing:12) {
+                    Text(String("ABCDEFGH".dropFirst(index).prefix(1)))
+                        .font(.subheadline.bold()).foregroundStyle(UniColor.inkSoft)
+                        .frame(width:32,height:32).background(UniColor.paper,in:Circle()).accessibilityHidden(true)
+                    TextField("选项 \(index+1)",text:Binding(get:{
+                        fixedChoices.indices.contains(index) ? fixedChoices[index] : ""
+                    },set:{ value in
+                        if fixedChoices.indices.contains(index) { fixedChoices[index] = value }
+                    }),axis:.vertical).lineLimit(1...4).frame(minHeight:44)
+                    if fixedChoices.count > 2 {
+                        Button {
+                            guard fixedChoices.count > 2, fixedChoices.indices.contains(index) else { return }
+                            withAnimation(still ? nil : UniMotion.transition) { fixedChoices.remove(at:index) }
+                        } label: {
+                            Image(systemName:"minus.circle").foregroundStyle(UniColor.tertiary).frame(width:44,height:44)
+                        }.buttonStyle(.plain).accessibilityLabel("移除选项 \(index+1)")
+                    }
+                }.overlay(alignment:.bottom) { Divider().padding(.leading,44) }
+                .transition(still ? .identity : .opacity.combined(with:.offset(y:6)))
+            }
+            if fixedChoices.count < 8 {
+                Button {
+                    guard fixedChoices.count < 8 else { return }
+                    withAnimation(still ? nil : UniMotion.settle) { fixedChoices.append("") }
+                } label: {
+                    Label("添加选项",systemImage:"plus").font(.subheadline.weight(.semibold))
+                        .frame(maxWidth:.infinity,minHeight:44)
+                        .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
+                }.buttonStyle(.plain)
+            }
+            if let hint = draft.previewIssue(choices:fixedChoices,deadline:deadline),
+               !draft.title.isEmpty || fixedChoices.contains(where:{ !$0.isEmpty }) {
+                Text(hint).font(.footnote).foregroundStyle(UniColor.secondary)
+                    .accessibilityIdentifier("campus.poll.previewHint")
+            }
+        }
+    }
+
+    private func changeAudience(_ next:PollAudience) {
+        guard !saving, !processing else { return }
+        do {
+            let old = draft.imageId
+            try draft.address(next,target:next.target(auth.profile))
+            if old != nil, draft.imageId == nil, jpeg == nil {
+                needsPhoto = true
+                extras = true
+            }
+        } catch { issue = error.localizedDescription }
+    }
+
+    private var audiencePicker: some View {
+        VStack(alignment:.leading,spacing:10) {
+            WritingLabel("person.2","谁能看见并参与")
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:3)) : AnyLayout(HStackLayout(spacing:3))
+            layout {
+                ForEach(PollAudience.allCases) { level in
+                    let selected = level == draft.audience && audienceIsCurrent
+                    Button {
+                        withAnimation(still ? nil : UniMotion.release) { changeAudience(level) }
+                    } label: {
+                        Text(level.title).font(.subheadline.weight(selected ? .semibold : .regular))
+                            .foregroundStyle(selected ? UniColor.ink : UniColor.secondary)
+                            .frame(maxWidth:.infinity,minHeight:44)
+                            .background {
+                                if selected {
+                                    RoundedRectangle(cornerRadius:12,style:.continuous).fill(UniColor.surface)
+                                        .shadow(color:.black.opacity(0.09),radius:3,y:1)
+                                        .matchedGeometryEffect(id:"poll.scope",in:audienceMark)
+                                }
+                            }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(processing || level.target(auth.profile) == nil)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("campus.poll.scope.\(level.rawValue)")
+                }
+            }.padding(3).background(UniColor.paper,in:RoundedRectangle(cornerRadius:15,style:.continuous))
+            if !audienceIsCurrent {
+                Text("原范围与你当前的资料不符，请重新选择发布范围。")
+                    .font(.footnote).foregroundStyle(UniColor.danger)
+            } else {
+                Text(draft.audience.detail(auth.profile)).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var dishForm: some View {
+        WritingSurface {
+            WritingCard(.sun) {
+                WritingLabel("fork.knife", "今天吃什么",.sun)
+                TextField("菜品名称",text:$draft.title,axis:.vertical)
+                    .font(.title2.bold()).lineLimit(1...3).accessibilityIdentifier("campus.dish.title")
+                if WritingLimit(draft.title,limit:80).approaching {
+                    UniWritingMeter("菜品名称",text:draft.title,limit:80)
+                }
+                Label {
+                    TextField("食堂、楼层与窗口",text:$subtitle,axis:.vertical).lineLimit(1...3)
+                } icon: {
+                    Image(systemName:"mappin.and.ellipse").foregroundStyle(UniColor.foundLabel)
+                }
+                if WritingLimit(subtitle,limit:100).approaching {
+                    UniWritingMeter("窗口",text:subtitle,limit:100)
+                }
+                Divider()
+                HStack(alignment:.firstTextBaseline,spacing:4) {
+                    Text("¥").font(.headline)
+                    TextField("0.00",text:$price).keyboardType(.decimalPad).font(.title2.bold()).monospacedDigit()
+                        .accessibilityLabel("价格（元）")
+                    Text("实付价格").font(.footnote).foregroundStyle(UniColor.secondary)
+                        .fixedSize(horizontal:true,vertical:false)
+                }
+                if !price.isEmpty, CampusDraft.price(price) == nil {
+                    Text("请输入 0.01 到 1000 元，最多两位小数。").font(.footnote).foregroundStyle(UniColor.danger)
+                }
+                UniCounter("排队时长",unit:"分钟",value:$wait,in:0...180)
+            }
+            WritingCard {
+                UniSelectionField("分类",selection:$draft.category,kind.categories.map { ($0,$0) },inline:true)
+                Divider()
+                WritingLabel("text.quote","为什么值得一试？")
+                TextField("口味、分量，或是你的隐藏吃法…",text:$draft.body,axis:.vertical)
+                    .lineLimit(4...12).accessibilityLabel(bodyPrompt)
+                UniWritingMeter("推荐理由",text:draft.body,limit:1200,quiet:true)
+                photoFields
+            }
+            approval
+        }
+    }
+
+    private var approval: some View {
+        VStack(alignment:.leading,spacing:10) {
+            Toggle("我已核实内容并取得必要授权", isOn:$accepted).font(.subheadline)
+            Text(kind == .poll ? "审核后在选定范围展示。请勿投稿恶意评比和私人联系方式。" :
+                 "通过审核后，本校同学可以看到这道菜。请勿上传未经同意的人像。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }.padding(.horizontal,6)
+    }
+
+    private var otherForm: some View {
+        UniEditor {
+            if let parent {
+                Section { Text(parent.title).uniFont(16, weight:.medium) } header: { Text("所属主题") }
+            }
+            Section {
+                if kind.categories.count > 1 {
+                    UniSelectionField("分类", selection:$draft.category, kind.categories.map { ($0,$0) },inline:true)
+                }
+                TextField(titlePrompt,text:$draft.title,axis:.vertical).lineLimit(1...3)
+                if WritingLimit(draft.title,limit:80).approaching {
+                    UniWritingMeter("标题",text:draft.title,limit:80)
+                }
+                if kind == .cat { TextField("别名（可选）",text:$subtitle) }
+                if kind == .place { TextField("校区与区域",text:$subtitle) }
+                TextField(bodyPrompt,text:$draft.body,axis:.vertical).lineLimit(4...12)
+                UniWritingMeter("正文",text:draft.body,limit:1200).frame(maxWidth:.infinity,alignment:.trailing)
+            }
+            if kind == .place { CampusPinEditor(coordinate:$point) }
+            if kind == .review {
+                Section("用餐评分") {
+                    UniChoiceBar("星级",selection:$rating,values:Array(1...5)) { "\($0) 星" }
+                }
+            }
+            Section { photoFields }
+            Section {
+                if catSafety {
+                    Text("不要公开猫咪实时位置、固定投喂点或联系方式。紧急情况请先联系本校值班人员。")
+                        .uniFont(14).foregroundStyle(UniColor.danger)
+                }
+                Toggle("我已核实内容并取得必要授权",isOn:$accepted)
+                if !audienceIsCurrent { Text("你已不在本次征集范围内。").foregroundStyle(UniColor.danger) }
+            } footer: { Text("内容经审核后展示，请勿附私人联系方式或未经同意的照片。") }
+        }
+    }
+
     private var pollPreview: some View {
         UniEditor {
             Section {
@@ -332,6 +543,8 @@ struct CampusComposer: View {
                     if !draft.body.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
                         Text(draft.body).font(.body)
                     }
+                    Label(draft.audience.title + " · " + draft.audience.detail(auth.profile),systemImage:"person.2")
+                        .font(.subheadline.weight(.medium))
                     Label(ActivityTime.short(ActivityTime.iso(deadline))+" 截止 · 北京时间",systemImage:"clock")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding(.vertical,5)
@@ -356,7 +569,7 @@ struct CampusComposer: View {
                     }.frame(maxWidth:.infinity,minHeight:44)
                 }.disabled(!ready)
             } header: {
-                Text("提交前请确认已核实内容并取得必要授权。禁止人身评比和私人联系方式。审核后向本校同学展示。")
+                Text("请确认已核实内容并取得必要授权。审核后在选定范围展示。")
                     .textCase(nil)
             }
         }
@@ -365,69 +578,14 @@ struct CampusComposer: View {
         .uniBackProtected(saving)
     }
 
-    @ViewBuilder private var extraFields: some View {
-        switch kind {
-        case .poll:
-            if draft.quickPoll {
-                Section {
-                    ForEach(fixedChoices.indices,id:\.self) { index in
-                        HStack(spacing:12) {
-                            Text(String("ABCDEFGH".dropFirst(index).prefix(1))).font(.subheadline.bold())
-                                .foregroundStyle(UniColor.violet).frame(width:30,height:30)
-                                .background(UniColor.violet.opacity(0.1),in:Circle()).accessibilityHidden(true)
-                            TextField("选项 \(index+1)",text:Binding(get:{
-                                fixedChoices.indices.contains(index) ? fixedChoices[index] : ""
-                            },set:{ value in
-                                if fixedChoices.indices.contains(index) { fixedChoices[index] = value }
-                            }),axis:.vertical).lineLimit(1...4)
-                            if fixedChoices.count > 2 {
-                                Button {
-                                    if fixedChoices.indices.contains(index) { fixedChoices.remove(at:index) }
-                                } label: {
-                                    Image(systemName:"minus.circle").frame(width:44,height:44)
-                                }.buttonStyle(.borderless).accessibilityLabel("移除选项 \(index+1)")
-                            }
-                        }.frame(minHeight:44)
-                    }
-                    if fixedChoices.count < 8 {
-                        Button { fixedChoices.append("") } label: {
-                            Label("添加选项",systemImage:"plus.circle").frame(minHeight:44)
-                        }
-                    }
-                } header: { Text("投票选项 · 单选") }
-                footer: {
-                    if let hint = draft.previewIssue(choices:fixedChoices,deadline:deadline) {
-                        Text(hint).accessibilityIdentifier("campus.poll.previewHint")
-                    }
-                }
-            }
-            Section {
-                UniDateField("截止时间", selection: $deadline, in: Date()...Date().addingTimeInterval(90 * 86400),
-                           displayedComponents: [.date, .hourAndMinute]).environment(\.timeZone, ActivityTime.zone)
-                if !draft.quickPoll { TextField("每行一个选项", text: $choices, axis: .vertical).lineLimit(3...8) }
-            } header: { Text("北京时间") }
-            footer: {
-                Text(draft.category == "投票"
-                     ? CampusDraft.pollNote
-                     : "开放征集可留空，也可预填 2 到 8 个选项。截止前允许投稿和投票。")
-            }
-        case .dish:
-            Section {
-                TextField("价格（元）", text: $price).keyboardType(.decimalPad)
-                UniCounter("排队时长", unit: "分钟", value: $wait, in: 0...180)
-            } footer: { Text("请填实际支付的价格，最多两位小数。") }
-        case .place:
-            CampusPinEditor(coordinate: $point)
-        case .review:
-            Section("用餐评分") {
-                UniChoiceBar("星级", selection: $rating, values: Array(1...5)) { "\($0) 星" }
-            }
-        default: EmptyView()
-        }
-    }
-
     @ViewBuilder private var previousPhoto: some View {
-        if let id = draft.imageId, let url = AppConfig.absoluteURL("/api/media/\(id)/content") {
+        if restrictedPhoto, let id = draft.imageId {
+            if audienceIsCurrent {
+                CampusPrivateThumbnail(path:"/api/media/\(id)/content",pixels:720,fit:true) {
+                    Text("封面暂时无法显示，可以移除后重新选择。").font(.footnote)
+                }.frame(maxHeight:220)
+            }
+        } else if let id = draft.imageId, let url = AppConfig.absoluteURL("/api/media/\(id)/content") {
             RemoteImage(url:url,sizing:.pixels(720)) { state in
                 switch state {
                 case .success(let image): image.resizable().scaledToFit().frame(maxHeight:220)
@@ -438,8 +596,8 @@ struct CampusComposer: View {
         }
     }
 
-    private var photoSection: some View {
-        Section {
+    private var photoFields: some View {
+        VStack(alignment:.leading,spacing:10) {
             if let jpeg, let image = UIImage(data: jpeg) {
                 Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 220)
             } else if draft.imageId != nil {
@@ -452,7 +610,9 @@ struct CampusComposer: View {
                     .disabled(processing)
             }
             PhotosPicker(selection: $photo, matching: .images) {
-                Label(processing ? "处理照片中…" : "从相册选择照片", systemImage: "photo")
+                Label(processing ? "处理照片中…" : (draft.imageId == nil && jpeg == nil ? "从相册选择照片" : "更换照片"), systemImage:"photo.badge.plus")
+                    .font(.subheadline.weight(.medium)).frame(maxWidth:.infinity,minHeight:56)
+                    .background(UniColor.paper,in:RoundedRectangle(cornerRadius:16,style:.continuous))
             }
             .disabled(processing)
             .onChange(of: photo) { _, item in
@@ -460,9 +620,8 @@ struct CampusComposer: View {
                 processing = true
                 Task { await prepare(item, ticket: ticket) }
             }
-        } footer: {
-            Text("照片将重新编码，移除原始位置元数据。上传前请检查背景、姓名和门牌。")
-            if kind == .poll { Text("本机草稿保留文字和选项，尚未上传的照片需重新选择。") }
+            Text(kind == .poll ? "草稿会保留文字和选项，未上传的照片需重新选择。" : "会移除照片位置数据，请注意检查背景中的个人信息。")
+                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 
@@ -514,17 +673,21 @@ struct CampusComposer: View {
         if kind == .place { draft.latitude = point?.latitude; draft.longitude = point?.longitude }
         do {
             if let jpeg, draft.imageId == nil {
-                let uploaded = try await APIClient.shared.uploadImage(data:jpeg,purpose:"campus",expectedRevision:ticket.revision)
+                let uploaded = try await APIClient.shared.uploadImage(data:jpeg,purpose:restrictedPhoto ? "poll_photo" : "campus",expectedRevision:ticket.revision)
                 guard ticket.isActive(page,in:auth) else { return }
                 draft.imageId = uploaded.id
             }
+            guard audienceIsCurrent else { throw ToolIssue("投票范围已变化，请重新选择。") }
             let submittedCopy = local
-            _ = try await APIClient.shared.submitCampus(draft,expectedSchoolId:ticket.space.school,
+            let created = try await APIClient.shared.submitCampus(draft,expectedSchoolId:ticket.space.school,
                                                         expectedRevision:ticket.revision)
-            if let submittedCopy { try? PrivateNotebook.shared.remove(submittedCopy,space:ticket.space,shelf:.publications) }
             guard ticket.isActive(page,in:auth) else { return }
+            guard created.id > 0, created.mine, created.kind == kind, created.parentId == draft.parentId,
+                  kind != .poll || (created.audience == draft.audience && (!created.restrictedPoll || created.scopeId == draft.scopeId))
+            else { throw ToolIssue("未能确认投稿，请在我的投稿中核对。") }
+            if let submittedCopy { try? PrivateNotebook.shared.remove(submittedCopy,space:ticket.space,shelf:.publications) }
             submitted = true
-            dismiss()
+            publication = SentPublication(.entry(created.id), in: auth)
             onSubmitted()
         } catch {
             guard ticket.isActive(page,in:auth) else { return }

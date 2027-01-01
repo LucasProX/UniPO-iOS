@@ -14,7 +14,10 @@ public final class PrivateNotebook {
             self.server = Data(server.absoluteString.utf8).base64EncodedString().replacingOccurrences(of:"/", with:"_")
         }
     }
-    public enum Shelf: String { case messages, comments, tools, dates, experiences, groups, guideChecks, visits, publications }
+    public enum Shelf: String {
+        case messages, comments, tools, dates, experiences, groups, guideChecks, visits, publications
+        case campusSearch, dutyLetters
+    }
     private let folder: URL
     private let fs = FileManager.default
     init(folder: URL? = nil) {
@@ -63,7 +66,8 @@ public final class PrivateNotebook {
         }
     }
     public func save<T: Codable>(_ row: T, space: Space, shelf: Shelf, previous: Entry<T>? = nil) throws -> Entry<T> {
-        guard (shelf != .visits && shelf != .publications) || space.owner > 0 && space.school > 0 else { throw CocoaError(.fileWriteNoPermission) }
+        guard ![Shelf.visits, .publications, .campusSearch, .dutyLetters].contains(shelf) ||
+              space.owner > 0 && space.school > 0 else { throw CocoaError(.fileWriteNoPermission) }
         guard space.owner >= 0, space.school >= 0, (shelf != .groups && shelf != .messages && shelf != .comments && shelf != .experiences && shelf != .guideChecks) || space.owner > 0 else { throw CocoaError(.fileWriteNoPermission) }
         let id = previous?.id ?? UUID()
         if let previous {

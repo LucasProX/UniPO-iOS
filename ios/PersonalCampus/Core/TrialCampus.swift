@@ -9,8 +9,10 @@ struct TrialRequest {
     let query: [String: String]
     let body: TrialRow
     let parts: [String]
+    let submissionKey: String?
 
-    init(_ path: String, _ method: String = "GET", _ query: [URLQueryItem] = [], _ body: TrialRow = [:]) {
+    init(_ path: String, _ method: String = "GET", _ query: [URLQueryItem] = [], _ body: TrialRow = [:], submissionKey: String? = nil) {
+        self.submissionKey = submissionKey
         self.path = path
         self.method = method
         self.query = query.reduce(into: [:]) { $0[$1.name] = $1.value ?? "" }
@@ -74,6 +76,7 @@ final class TrialCampus: @unchecked Sendable {
             upgradeTrialPassports()
             seedStudies()
             addCampusMoments()
+            seedTrialPolicy()
             state["trialClassmates1"] = true
             try save()
         } catch {
@@ -105,7 +108,8 @@ final class TrialCampus: @unchecked Sendable {
         storageFailure = false
         let classmates = !state.localFlag("trialClassmates1") && isCampusSample(who)
         if !state.localFlag("trialPassportHistory") || !state.localFlag("photoEdition2")
-            || !state.localFlag("letterEdition1") || !state.localFlag("eveningBallot1") || classmates {
+            || !state.localFlag("letterEdition1") || !state.localFlag("eveningBallot1")
+            || !state.localFlag("schoolPolicy1") || classmates {
             let added = classmates ? upgradeTrialClassmates() : Set<Int64>()
             upgradeTrialPassports(adding:added)
             addCampusMoments()
@@ -115,6 +119,7 @@ final class TrialCampus: @unchecked Sendable {
                 state["trialClassmates1"] = true
             }
             addTrialEveningPoll()
+            seedTrialPolicy()
             // A failed atomic save leaves the prior file intact. The next write
             // or launch can safely retry without appending duplicates.
             try? save()
@@ -194,6 +199,16 @@ final class TrialCampus: @unchecked Sendable {
             }
             return try photo(id, authenticated: supplied != nil)
         }
+        if supplied != nil, route.count == 5, route[0] == "admin", route[1] == "report-cases",
+           route[3] == "evidence", let id = Int64(route[2]), let media = Int64(route[4]),
+           url.query == nil, url.fragment == nil {
+            let original = state
+            do {
+                let result = try trialReportEvidence(id,media:media)
+                try save()
+                return result
+            } catch { state = original; throw error }
+        }
         if supplied != nil, let result = try communityDownload(TrialRequest(route.joined(separator:"/"))) { return result }
         throw URLError(.fileDoesNotExist)
     }
@@ -226,7 +241,9 @@ final class TrialCampus: @unchecked Sendable {
             let data = try JSONSerialization.data(withJSONObject:value, options:.fragmentsAllowed)
             let result = try JSONDecoder().decode(type, from:data)
             try Task.checkCancellation()
-            if request.method != "GET" { try save() }
+            if request.method != "GET" || (request.path.hasPrefix("admin/report-cases/") && request.parts.count == 3) {
+                try save()
+            }
             return result
         } catch {
             state = original

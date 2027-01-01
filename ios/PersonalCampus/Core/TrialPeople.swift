@@ -162,7 +162,7 @@ extension TrialCampus {
                 "comments":rows("comments").filter { $0.localID("authorId") == id && $0.localText("status") == "published" }.count,
                 "following":students.filter { follows(id,$0.localID()) }.count,
                 "followers":students.filter { follows($0.localID(),id) }.count,
-                "posts":rows("posts").filter { $0.localID("authorId") == id && $0.localText("status") == "published" }.count]
+                "posts":rows("posts").filter { $0.localID("authorId") == id && !$0.localFlag("anonymous") && $0.localText("status") == "published" }.count]
     }
 
     private func certification(_ id: Int64) -> [TrialRow] {

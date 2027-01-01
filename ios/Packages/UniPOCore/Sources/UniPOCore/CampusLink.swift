@@ -6,6 +6,7 @@ public enum CampusLink: Hashable {
     case post(Int64)
     case market(Int64)
     case reviewReceipt(Int64)
+    case reportCase(Int64)
     case meetings(Int64)
     case channel(Int64)
     case group(Int64)
@@ -54,6 +55,7 @@ public enum CampusLink: Hashable {
             switch key {
             case "post": self = .post(id)
             case "review": self = .reviewReceipt(id)
+            case "report-case": self = .reportCase(id)
             case "market": self = .market(id)
             case "circle": self = .channel(id)
             case "group": self = .group(id)

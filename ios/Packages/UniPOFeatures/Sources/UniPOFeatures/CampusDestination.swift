@@ -68,6 +68,7 @@ enum CampusDestination: Hashable, Identifiable {
     private func open(_ target: CampusLink) -> some View {
         switch target {
         case .reviewReceipt(let id): CampusGate { CommunityReceiptView(id: id) }
+        case .reportCase(let id): CampusGate { ReportCaseDestination(caseID:id) }
         // Legacy notifications can only reopen the item through its current access checks.
         case .meetings(let id), .market(let id): CampusGate { MarketProduct(id: id) }
         case .group(let id): CampusGate { CampusGroupChat(id: id) }

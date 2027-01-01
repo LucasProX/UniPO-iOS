@@ -45,7 +45,13 @@ PHOTOS = ("trial-01-home.png", "trial-02-profile.png", "trial-03-identities.png"
           "trial-71-time-wheel.png", "trial-72-file-info.png", "trial-73-inbox-actions.png",
           "trial-74-attachment.png", "trial-75-trajectory.png", "trial-76-tool-menu.png",
           "trial-77-draft-confirmation.png", "trial-78-tools-folded.png", "trial-79-receipt.png",
-          "trial-80-poll-balance.png", "trial-81-filter-counts.png", "trial-82-inventory.png")
+          "trial-80-poll-balance.png", "trial-81-filter-counts.png", "trial-82-inventory.png",
+          "trial-83-profile-qr.png", "trial-84-chat-keyboard.png", "trial-85-group-mention.png",
+          "trial-86-duty-letter.png", "trial-87-time-wheel.png", "trial-88-poll-editor.png",
+          "trial-89-report-form.png", "trial-90-lost-editor.png", "trial-91-dish-editor.png",
+          "trial-92-story-editor.png", "trial-93-school-words.png", "trial-94-reports.png",
+          "trial-95-review-post.png", "trial-96-review-actions.png", "trial-97-anonymous-editor.png",
+          "trial-98-letter-receipt.png")
 
 
 def confirmed_journey(lines: list[str]) -> str:

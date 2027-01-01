@@ -135,6 +135,51 @@ final class CampusGroupTests: XCTestCase {
         XCTAssertEqual(InboxEntry.merge(direct:[],rooms:[pending.room,joined.room]).map(\.id),["g-99"])
     }
 
+    @MainActor func testMentionPrefixUsesTheMemberAndWholeCharacterBoundaries() async throws {
+        var person = Self.person()
+        person["alias"] = "同名🍎"
+        let first = try JSONDecoder().decode(RoomPerson.self, from: JSONSerialization.data(withJSONObject: person))
+        let token = try XCTUnwrap(RoomMentionText(first))
+        XCTAssertEqual(token.prefix, "@同名🍎 ")
+        XCTAssertEqual(token.uid, "student-A")
+        person["id"] = 51; person["uid"] = "student-B"
+        let second = try JSONDecoder().decode(RoomPerson.self, from: JSONSerialization.data(withJSONObject: person))
+        XCTAssertEqual(RoomMentionText(second)?.prefix, token.prefix)
+        XCTAssertNotEqual(RoomMentionText(second), token)
+        person["role"] = "INVITED"
+        XCTAssertNil(RoomMentionText(try JSONDecoder().decode(RoomPerson.self, from: JSONSerialization.data(withJSONObject: person))))
+        let body = "🍎今天见"
+        XCTAssertEqual(token.replacingPrefix(in: body, range: NSRange(location: token.length - 1, length: 1), with: ""), body)
+        XCTAssertEqual(token.replacingPrefix(in: body, range: NSRange(location: 0, length: token.length + 2), with: "好"), "好今天见")
+        XCTAssertNil(token.replacingPrefix(in: body, range: NSRange(location: 0, length: token.length + 1), with: ""))
+        XCTAssertNil(token.replacingPrefix(in: body, range: NSRange(location: NSNotFound, length: 0), with: ""))
+    }
+
+    @MainActor func testLocatingAnOldReplySpansSparsePagesWithoutAcknowledgingOrChangingSeats() async throws {
+        let remote = try RoomRemote(detail:Self.info(), pages:[
+            page([90,89],next:"a"),page([],next:"b"),page([21,20],next:"c"),page([5])
+        ])
+        let timeline = GroupTimeline(id:99,source:remote)
+        await timeline.load(as:50)
+        let target = await timeline.locate(message:20)
+        XCTAssertEqual(target,.found)
+        XCTAssertEqual(timeline.rows.map(\.id),[90,89,21,20])
+        let cursorRequests = await remote.cursorRequests
+        let receipts = await remote.reads
+        XCTAssertEqual(cursorRequests,["-","a","b"])
+        XCTAssertTrue(receipts.isEmpty)
+        let invisible = await timeline.locate(message:45)
+        XCTAssertEqual(invisible,.unavailable)
+        await remote.delay()
+        let pending = Task { await timeline.locate(message:5) }
+        while !(await remote.waiting()) { await Task.yield() }
+        timeline.suspend()
+        await remote.proceed()
+        let result = await pending.value
+        XCTAssertEqual(result,.interrupted)
+        XCTAssertTrue(timeline.rows.isEmpty)
+    }
+
     func testFilesValidateBeforeSending() throws {
         XCTAssertEqual(try RoomFile(name:"练习.MD",data:Data("阅读".utf8)).type,"text/markdown")
         XCTAssertEqual(try RoomFile(name:"阅读.pdf",data:Data("%PDF-1.7\n%%EOF\n".utf8)).type,"application/pdf")

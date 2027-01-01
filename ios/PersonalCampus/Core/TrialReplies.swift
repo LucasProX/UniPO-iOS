@@ -6,13 +6,8 @@ extension TrialCampus {
         guard let uri = URL(string:url),let link = CampusLink(url:uri),link.attachmentURL == url else { return hidden }
         hidden["url"] = url
         switch link {
-        case .post(let id):
-            guard let item = visiblePost(id), item.localText("status") == "published" else { return hidden }
-            let heading = item.localText("title")
-            var card: TrialRow = ["url":url,"kind":"POST","title":heading.isEmpty ? String(item.localText("content").prefix(48)) : heading,
-                                  "excerpt":String(item.localText("content").prefix(112))]
-            card["coverUrl"] = (item["images"] as? [String])?.first
-            return card
+        case .post:
+            return currentAttachment(url,on:0) ?? hidden
         case .guide(let id):
             return ["kind":"GUIDE","url":url,"title":id == "cet4" ? "大学英语四级" : "成长指南"]
         case .practice: return ["kind":"PRACTICE","url":url,"title":"成长练习"]
@@ -28,7 +23,9 @@ extension TrialCampus {
 
     private func commentView(_ item: TrialRow, rows: [TrialRow]) -> TrialRow {
         var comment = item
-        comment["author"] = author(item.localID("authorId"))
+        let writer = trialPostAuthor(item.localID("authorId"),post:item.localID("postId"))
+        comment["author"] = writer
+        comment["authorId"] = writer.localID()
         comment["liked"] = flag("comment-heart:\(item.localID())")
         comment["replyCount"] = rows.filter { $0.localID("rootId") == item.localID() && $0.localID() != item.localID() }.count
         return comment
@@ -48,7 +45,7 @@ extension TrialCampus {
                                   "likeCount":0,"createdAt":iso(),"status":"published"]
             if parent > 0 { item["parentId"] = parent }
             state["comments"] = rows("comments") + [item]
-            reaction(target?.localID("authorId") ?? post.localID("authorId"),parent > 0 ? "REPLY":"COMMENT",post:id,comment:item)
+            reaction(target?.localID("authorId") ?? trFind("posts",id)?.localID("authorId") ?? post.localID("authorId"),parent > 0 ? "REPLY":"COMMENT",post:id,comment:item)
             return commentView(item,rows:list)
         }
         if r.parts.last != "page" { return list.map { commentView($0,rows:list) } }
@@ -63,7 +60,7 @@ extension TrialCampus {
             let replying = list.first { $0.localID() == parent }
             var view: TrialRow = ["id":item.localID(),"rootId":item.localID("rootId"),"comment":comment,
                                   "childCount":comment.localID("replyCount"),"missingParent":parent > 0 && replying == nil]
-            if let replying, parent != item.localID("rootId") { view["replyToName"] = person(replying.localID("authorId"))["nickname"] }
+            if let replying, parent != item.localID("rootId") { view["replyToName"] = trialPostAuthor(replying.localID("authorId"),post:id)["nickname"] }
             return view
         }
         var result = page(entries,r)
@@ -113,7 +110,9 @@ extension TrialCampus {
             guard item.localID("target") == who, !blocked(item.localID("actorID")),
                   let post = visiblePost(item.localID("postId")) else { return nil }
             var row = item
-            row["actor"] = author(item.localID("actorID"))
+            let writer = trialPostAuthor(item.localID("actorID"),post:post.localID())
+            row["actor"] = writer
+            row["actorID"] = writer.localID()
             row["post"] = post
             row["commentContent"] = visibleComments(post.localID()).first { $0.localID() == item.localID("commentId") }?["content"]
             return row
@@ -180,7 +179,14 @@ extension TrialCampus {
             return response
         }
         guard host, wall.localID("version") == r.body.localID("version") else { throw deny("请刷新后重新确认") }
-        switch r.body.localText("action") {
+        let action = r.body.localText("action")
+        if ["FOUND","LOST"].contains(wall.localText("kind")) {
+            let open = wall.localText("state") == "OPEN"
+            guard (open && ["CLOSE","SOLVE"].contains(action)) || (!open && action == "REOPEN") else {
+                throw deny("请刷新后重新确认失物状态")
+            }
+        }
+        switch action {
         case "CANCEL": wall["state"] = "CANCELLED"
         case "CLOSE": wall["state"] = "CLOSED"
         case "REOPEN": wall["state"] = "OPEN"; wall["answerId"] = nil

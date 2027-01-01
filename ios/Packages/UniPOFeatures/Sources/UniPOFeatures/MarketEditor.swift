@@ -165,7 +165,14 @@ struct MarketEditor: View {
         .padding(.horizontal, 16).padding(.vertical, 3).uniGroupedSurface()
     }
 
+    @State private var publication: SentPublication?
+
     var body: some View {
+        if let publication { PublicationLanding(receipt: publication, host: ownSheet ? .standalone : .pushed) }
+        else { editorPage }
+    }
+
+    private var editorPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 listingDetails
@@ -474,7 +481,8 @@ struct MarketEditor: View {
             guard ticket.isActive(page,in:auth) else { return }
             saved(savedItem)
             NotificationCenter.default.post(name: .marketChanged, object: savedItem.id)
-            dismiss()
+            if item == nil { publication = SentPublication(.market(savedItem.id), in: auth) }
+            else { dismiss() }
         } catch {
             guard ticket.isActive(page,in:auth) else { return }
             report(error,fallback:error.localizedDescription)

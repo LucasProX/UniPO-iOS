@@ -41,6 +41,7 @@ struct DirectTranscript<Content: View>: View {
     let conversation: Int64
     let owner: Int64?
     let active: Bool
+    @Binding var target: ReplyAnchor?
     @ViewBuilder let rows: (ScrollViewProxy) -> Content
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var viewport = DirectViewport()
@@ -55,7 +56,7 @@ struct DirectTranscript<Content: View>: View {
 
     var body: some View {
         let unread = unseen
-        let candidates: Set<Int64> = active && !scrolling ? viewport.readable.intersection(unread) : []
+        let candidates: Set<Int64> = active && !scrolling && target == nil ? viewport.readable.intersection(unread) : []
         GeometryReader { bounds in
             ScrollViewReader { proxy in
                 ScrollView {
@@ -82,9 +83,16 @@ struct DirectTranscript<Content: View>: View {
                     if viewport != next { viewport = next }
                 }
                 .onChange(of: store.messages.last?.id) { old, _ in
-                    if old == nil || viewport.following && !scrolling { end(proxy, animated: old != nil) }
+                    if target == nil && (old == nil || viewport.following && !scrolling) { end(proxy, animated: old != nil) }
                 }
-                .onChange(of: store.scrollToBottomRevision) { _, _ in end(proxy, animated: false) }
+                .onChange(of: store.scrollToBottomRevision) { _, _ in
+                    target = nil
+                    end(proxy, animated: false)
+                }
+                .modifier(ChatJump(target: $target, reader: proxy, active: active) { request in
+                    guard request.conversation == conversation else { return .interrupted }
+                    return await store.locate(message: request.id, in: conversation)
+                })
                 .overlay(alignment: .topTrailing) {
                     if let earlier = unread.first, let first = viewport.first, earlier < first {
                         jump("上方未读", "arrow.up") {
@@ -99,6 +107,7 @@ struct DirectTranscript<Content: View>: View {
                         let count = unread.filter { $0 > last }.count
                         jump(count > 0 ? "\(count) 条新消息" : "最新", "arrow.down", unread: count,
                              latest: unread.last) {
+                            target = nil
                             end(proxy, animated: true)
                         }.accessibilityLabel("回到最新消息")
                             .accessibilityValue(count > 0 ? "\(count) 条新消息" : "")

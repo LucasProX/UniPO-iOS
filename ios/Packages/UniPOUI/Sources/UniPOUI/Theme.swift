@@ -29,6 +29,16 @@ public enum UniColor {
     public static let blueBright = Color(hex: 0xFFBD70)
     public static let artInk = Color(hex: 0x1C1C1E)
     public static let artNavy = Color(hex: 0x29292C)
+    // Semantic accents are confined to interactions and the small state marks on an item.
+    public static let heart = semantic(0xEA364F, 0xFF667F)
+    public static let saved = semantic(0xEEA800, 0xFFD052)
+    public static let shared = semantic(0x149DDD, 0x67CEFF)
+    public static let heartCount = semantic(0xC22444, 0xFF8094)
+    public static let savedCount = semantic(0x926300, 0xFFCF51)
+    public static let shareCount = semantic(0x0079AD, 0x7CD6FF)
+    public static let foundItem = semantic(0xEC7710, 0xFFAF5C)
+    public static let foundLabel = semantic(0xA14D03, 0xFFBF7C)
+    public static let returnedItem = semantic(0x078459, 0x65DEA7)
     public static let market = inkSoft
     public static let violet = link
     public static let jade = semantic(0x006C83, 0x65E1F7)

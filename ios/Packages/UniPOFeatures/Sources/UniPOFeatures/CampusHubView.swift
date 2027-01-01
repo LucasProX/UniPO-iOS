@@ -201,14 +201,13 @@ struct CampusBoard: View {
     @State private var generation = 0
     @State private var errorText: String?
     @State private var composing = false
-    @State private var receipt = false
     private var canReview: Bool { current && pages.canReview && !loading }
     @State private var mapTarget: CampusItem?
     @State private var pollPage: PollPage?
     @State private var ballotClock = Date()
     @Environment(\.scenePhase) private var phase
     private var ownerKey:String {
-        "\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0):\(kind.rawValue):\(scope):\(selection)"
+        "\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0):\(auth.profile?.collegeId ?? 0):\(auth.profile?.majorId ?? 0):\(kind.rawValue):\(scope):\(selection)"
     }
 
     private var searchable: Bool { kind.isPublicBoard && scope.isEmpty }
@@ -312,7 +311,7 @@ struct CampusBoard: View {
                     if kind == .place && current && !items.isEmpty {
                         CampusPlacesMap(items: items) { mapTarget = $0 }.frame(height: 255)
                     }
-                    if kind != .poll {
+                    if kind == .dish {
                         Button { composing = true } label: {
                             Label(kind.createLabel, systemImage: "plus.circle.fill").uniFont(16, weight: .semibold)
                         }
@@ -392,16 +391,13 @@ struct CampusBoard: View {
                 pages = CampusBoardPages(); errorText = nil; loaded = nil; mapTarget = nil
                 if pollPage == .queue { pollPage = nil }
                 finding = false; keyword = ""
-                loading = false; receipt = false
+                loading = false
             }
         }
         .refreshable { await load(reset: true) }
         .fullScreenCover(isPresented: $composing) {
-            CampusComposer(kind: kind, suggested: requestingWorks && kind == .poll ? "摄影" : selection) { receipt = true }
+            CampusComposer(kind: kind, suggested: requestingWorks && kind == .poll ? "摄影" : selection) {}
         }
-        .uniAlert("已提交审核", isPresented: $receipt) {
-            Button("知道了", role: .cancel) {}
-        } message: { Text("你可以在校园共建的「我的投稿」里查看进度。") }
     }
 
     @ViewBuilder private var results: some View {
@@ -552,7 +548,11 @@ struct CampusBallotPreview: View {
             let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) :
                 AnyLayout(HStackLayout(spacing:8))
             VStack(alignment:.leading,spacing:10) {
-                if let url = item.imageUrl.flatMap(AppConfig.absoluteURL) {
+                if item.restrictedPoll, let path = item.imageUrl {
+                    CampusPrivateThumbnail(path:path,pixels:720) {
+                        UniColor.mist.overlay(Image(systemName:"lock").foregroundStyle(.secondary))
+                    }.frame(maxWidth:.infinity).frame(height:140).clipped().clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
+                } else if let url = item.imageUrl.flatMap(AppConfig.absoluteURL) {
                     RemoteImage(url:url,sizing:.pixels(720)) { state in
                         if case .success(let image) = state { image.resizable().scaledToFill() }
                         else { UniColor.mist.overlay(Image(systemName:"photo")) }
@@ -560,7 +560,7 @@ struct CampusBallotPreview: View {
                         .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
                 }
                 layout {
-                    Label(item.category == "投票" ? "同学投票" : item.category,
+                    Label(item.audience.title + " · " + (item.category == "投票" ? "同学投票" : item.category),
                           systemImage:item.category == "猫咪评选" ? "pawprint.fill" : "chart.bar.fill")
                         .font(.caption.bold()).foregroundStyle(UniColor.violet)
                     if type < .xxLarge { Spacer(minLength:0) }
@@ -599,7 +599,11 @@ struct CampusRow: View {
             : AnyLayout(HStackLayout(spacing:6))
         VStack(alignment: .leading, spacing: 8) {
             line {
-                if let url = item.imageUrl.flatMap(AppConfig.absoluteURL) {
+                if item.restrictedPoll, let path = item.imageUrl {
+                    CampusPrivateThumbnail(path:path,pixels:360) {
+                        UniColor.mist.overlay(Image(systemName:"lock").foregroundStyle(.secondary))
+                    }.frame(width:68,height:68).clipShape(RoundedRectangle(cornerRadius:UniRadius.control,style:.continuous))
+                } else if let url = item.imageUrl.flatMap(AppConfig.absoluteURL) {
                     RemoteImage(url: url) { phase in
                         if case .success(let image) = phase { image.resizable().scaledToFill() }
                         else { UniColor.mist.overlay(Image(systemName: item.kind.icon)) }

@@ -1,5 +1,23 @@
 import SwiftUI
 
+/// The source button and the moving lens have the same optical center,
+/// stroke and footprint on the campus and discovery pages.
+public struct CampusSearchGlyph: View {
+    public init() {}
+    public var body: some View {
+        Canvas { context, size in
+            let s = min(size.width, size.height) / 24
+            context.scaleBy(x: s, y: s)
+            var glyph = Path(ellipseIn: CGRect(x: 2.5, y: 2.5, width: 15.4, height: 15.4))
+            glyph.move(to: CGPoint(x: 15.9, y: 15.9))
+            glyph.addLine(to: CGPoint(x: 21.5, y: 21.5))
+            context.stroke(glyph, with: .color(UniColor.ink),
+                           style: StrokeStyle(lineWidth: 2.05, lineCap: .round))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// The field keeps its real intrinsic height. Only the aperture and the lens
 /// move, so narrowing the control never reflows the list or loses IME text.
 private struct SearchWindow: Shape {
@@ -30,9 +48,8 @@ private struct SearchMotion: ViewModifier {
     @State private var width: CGFloat = 0
 
     private var lens: some View {
-        Image(systemName: "magnifyingglass")
-            .font(.system(size: 18, weight: .medium))
-            .foregroundStyle(UniColor.inkSoft)
+        CampusSearchGlyph()
+            .frame(width: 22, height: 22)
             .frame(width: 44, height: 44)
     }
 
@@ -50,7 +67,9 @@ private struct SearchMotion: ViewModifier {
                 .accessibilityHidden(compact)
                 .background(UniColor.paper.opacity(min(1, fraction * 2)))
                 .clipShape(window)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+                    if activate != nil { width = $0 }
+                }
 
             if !caption.isEmpty {
                 Text(caption).uniFont(15, weight: .semibold).foregroundStyle(UniColor.ink)
@@ -62,10 +81,10 @@ private struct SearchMotion: ViewModifier {
 
             // If the scroll rests midway, the editor can already be hidden.
             // The whole remaining pill then opens it, down to the last 44 pt.
-            HStack(spacing: 0) {
-                Color.clear.frame(width: travel * fraction, height: 1)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-                if let activate {
+            if let activate {
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: travel * fraction, height: 1)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                     Button(action: activate) {
                         lens.frame(width: compact ? max(44, window.visibleWidth(in: width)) : 44,
                                    alignment: .leading)
@@ -75,9 +94,19 @@ private struct SearchMotion: ViewModifier {
                     .accessibilityLabel("展开搜索")
                     .accessibilityIdentifier(compact ? "search.compact.open" : "search.field.focus")
                     .accessibilityHidden(!compact)
-                } else {
-                    lens.allowsHitTesting(false).accessibilityHidden(true)
                 }
+            } else {
+                // The source icon is hidden at the same instant. Measure
+                // directly in this layout pass so the lens never starts at x=0.
+                Color.clear.frame(width: 1, height: 1)
+                    .frame(maxWidth: .infinity, maxHeight: 44)
+                    .overlay {
+                        GeometryReader { bounds in
+                            let distance = max(0, bounds.size.width - 44 - inset)
+                            lens.position(x: 22 + distance * fraction, y: bounds.size.height / 2)
+                        }
+                    }
+                    .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
     }

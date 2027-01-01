@@ -12,7 +12,7 @@ struct SearchView: View {
         }
         var prompt: String {
             switch self {
-            case .all: return "搜校园，问指南"
+            case .all: return "搜索校园"
             case .posts: return "搜索标题或正文"
             case .users: return "搜昵称或 UID"
             case .guides: return "搜工具、指南和服务"
@@ -51,6 +51,14 @@ extension View {
     }
 }
 
+private struct CampusSearchActive: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var campusSearchActive: Bool {
+        get { self[CampusSearchActive.self] }
+        set { self[CampusSearchActive.self] = newValue }
+    }
+}
+
 /// Keep the original feed, board selection and scroll position alive. This
 /// stack is local to search results so that a result still pushes normally.
 private struct CampusSearchLayer: ViewModifier {
@@ -61,6 +69,7 @@ private struct CampusSearchLayer: ViewModifier {
     func body(content: Content) -> some View {
         let owner = searchOwner(auth)
         content
+            .environment(\.campusSearchActive, open)
             .allowsHitTesting(!open)
             .accessibilityHidden(open)
             .overlay {
@@ -95,6 +104,9 @@ private struct ScopedCampusSearch: View {
     @State private var openedService: CampusDestination?
     @State private var submittedScope: Scope?
     @State private var prepared = false
+    @State private var recent: [CampusSearchRecord] = []
+    @State private var historyIssue: String?
+    @Environment(\.scenePhase) private var phase
 
     private let pushed: Bool
 
@@ -130,7 +142,8 @@ private struct ScopedCampusSearch: View {
             if inlineClose != nil {
                 HStack(spacing: 4) {
                     searchField
-                        .uniSearchReveal(open: revealed, originInset: trailingCenter - 64)
+                        // Trailing margin + close control + gap + half lens.
+                        .uniSearchReveal(open: revealed, originInset: trailingCenter - (10 + 44 + 4 + 22))
                     Button(action: closeSearch) {
                         UniBarGlyph(.close).foregroundStyle(UniColor.ink)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -144,8 +157,8 @@ private struct ScopedCampusSearch: View {
             } else {
                 searchField.padding(.horizontal, 18)
             }
-            scopeOptions.modifier(UniEntry(index: 1, visible: expanded))
-            results.modifier(UniEntry(index: 2, visible: expanded))
+            if !input.isEmpty { scopeOptions }
+            results.opacity(expanded ? 1 : 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.top, inlineClose == nil ? 8 : 2)
@@ -157,19 +170,21 @@ private struct ScopedCampusSearch: View {
                 UniTopItem(placement: .topBarLeading) { UniBarButton(.close) { dismiss() } }
             }
         }
-        .task {
-            guard owner == searchOwner(auth) else { return }
-            if !prepared {
-                prepared = true
-                if inlineClose != nil {
-                    await Task.yield()
-                    guard !Task.isCancelled, !closing else { return }
-                    withAnimation(reduced ? nil : UniMotion.expand) { revealed = true }
-                    fieldFocused = true
-                } else {
-                    fieldFocused = scope == .users || scope == .posts
-                }
+        .onAppear {
+            guard owner == searchOwner(auth), !prepared else { return }
+            prepared = true
+            if inlineClose != nil { withAnimation(reduced ? nil : UniMotion.expand) { revealed = true } }
+            fieldFocused = true
+        }
+        .task(id: phase) {
+            guard phase == .active else {
+                if phase == .background { recent = []; historyIssue = nil }
+                return
             }
+            readHistory()
+        }
+        .task(id: confirmed && (scope == .guides || scope == .all)) {
+            guard confirmed, scope == .guides || scope == .all else { return }
             await book.load(auth)
         }
         .onChange(of:text) { _, current in
@@ -191,6 +206,38 @@ private struct ScopedCampusSearch: View {
         withAnimation(reduced ? nil : UniMotion.fold) { revealed = false } completion: { inlineClose() }
     }
 
+    private var space: PrivateNotebook.Space? {
+        guard owner == searchOwner(auth), auth.isAuthenticated, !auth.isSessionRecoveryPending,
+              let user = auth.profile, user.id > 0, let school = user.schoolId, school > 0 else { return nil }
+        return .init(owner: user.id, school: school)
+    }
+
+    private func readHistory() {
+        guard let space else { return }
+        do {
+            recent = try CampusSearchRecord.recent(in: space)
+            historyIssue = nil
+        } catch { recent = []; historyIssue = "暂时无法读取搜索记录" }
+    }
+
+    private func editHistory(_ change: ([CampusSearchRecord]) -> [CampusSearchRecord]) {
+        guard owner == searchOwner(auth), phase == .active else { return }
+        guard let space else { recent = change(recent); return }
+        do {
+            recent = try CampusSearchRecord.update(in: space, change)
+            historyIssue = nil
+        } catch { historyIssue = "搜索记录未能保存，请稍后重试" }
+    }
+
+    private func clearHistory() {
+        guard owner == searchOwner(auth), phase == .active else { return }
+        do {
+            if let space { try PrivateNotebook.shared.erase(space: space, shelf: .campusSearch) }
+            recent = []
+            historyIssue = nil
+        } catch { historyIssue = "清空失败，请稍后重试" }
+    }
+
     @ViewBuilder private var scopeOptions: some View {
             if typeSize.isAccessibilitySize {
                 StripPicker(labels: Scope.allCases.map(\.title), selected: scope.title) { selected in
@@ -205,7 +252,7 @@ private struct ScopedCampusSearch: View {
     private var searchField: some View {
         HStack(spacing: 8) {
             if inlineClose == nil && !typeSize.isAccessibilitySize {
-                Image(systemName: "magnifyingglass").foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+                CampusSearchGlyph().frame(width: 20, height: 20)
             }
             TextField(typeSize.isAccessibilitySize ? "搜索" : scope.prompt, text: $text)
                 .accessibilityLabel(scope.prompt)
@@ -225,7 +272,7 @@ private struct ScopedCampusSearch: View {
                 .accessibilityLabel("清空")
                 Button { submit(text) } label: {
                     if typeSize.isAccessibilitySize {
-                        Image(systemName: "magnifyingglass.circle.fill").accessibilityLabel("搜索")
+                        Image(systemName: "arrow.right").accessibilityLabel("搜索")
                     } else {
                         Text("搜索").font(.subheadline.weight(.semibold))
                     }
@@ -244,7 +291,17 @@ private struct ScopedCampusSearch: View {
 
     @ViewBuilder
     private var results: some View {
-        if scope == .users && !auth.isAuthenticated {
+        if !confirmed {
+            if phase == .active && owner == searchOwner(auth) {
+                CampusSearchLanding(recent: recent, issue: historyIssue, submit: { item in
+                    guard let next = Scope(rawValue: item.scope) else { return }
+                    scope = next
+                    submit(item.text)
+                }, remove: { item in
+                    editHistory { $0.filter { $0.id != item.id } }
+                }, clear: clearHistory)
+            }
+        } else if scope == .users && !auth.isAuthenticated {
             VStack(spacing: 12) {
                 UniEmptyState(icon: "person.crop.circle.badge.questionmark", title: "登录后可以搜索同学")
                 Button("去登录", action: signIn)
@@ -254,10 +311,6 @@ private struct ScopedCampusSearch: View {
             .frame(maxHeight: .infinity, alignment: .top)
         } else if scope == .guides || scope == .all {
             discoveryResults
-        } else if !confirmed {
-            UniEmptyState(icon: "magnifyingglass", title: scope == .posts ? "搜同校的帖子" : "找同学",
-                          message: scope == .posts ? "输入 2 至 40 个字，搜索标题或正文" : "输入昵称，或对方主页上的 UID")
-                .frame(maxHeight: .infinity, alignment: .top)
         } else if CampusSearchRules.fullText(submitted) == nil {
             UniEmptyState(icon: "text.magnifyingglass", title: "请输入 2 至 40 个字",
                           message: scope == .users ? "可以用昵称或 UID 找同学" : "只搜索标题和正文")
@@ -289,45 +342,27 @@ private struct ScopedCampusSearch: View {
 
     private var discoveryResults: some View {
         UniDirectory {
-            if input.isEmpty {
-                CampusSearchLanding(servicesOnly: scope == .guides, submit: { submit($0) }, open: open)
-            } else {
-                let question = GuideQuestion(input)
-                let matches = CampusSearchMatches(input)
-                GuideSearchSection(book: book, text: input, expanded: scope == .guides, showEmpty: matches.empty)
-                CampusSearchMatchesSection(matches: matches, expanded: scope == .guides,
-                                           more: { switchScope(.guides) }, open: open)
-                if scope == .all {
-                    if confirmed {
-                        if let term = subject(input, question: question) {
-                            if let keyword = CampusSearchRules.campusTerm(term) {
-                                CampusSearchRelated(term: keyword, signedIn: auth.isAuthenticated, signIn: signIn)
-                            }
-                            if !poQuery.isEmpty {
-                                relatedPosts
-                            } else if CampusSearchRules.fullText(term) != nil {
-                                // A submitted question may have resolved while the local catalog loaded.
-                                Button("查找「\(term)」相关 PO") { submit(input) }
-                            } else {
-                                Text("查 PO 标题或正文需要 2 至 40 个字")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        if question.hasAnswer && CampusSearchRules.fullText(input) != nil {
-                            Button("在 PO 中搜索完整问句") { switchScope(.posts); submit(input) }
-                        }
-                    } else if question.route == nil {
-                        Section {
-                            Button(question.hasAnswer ? "按主题查找相关 PO" : "搜索「\(input)」") { submit(input) }
-                                .multilineTextAlignment(.leading)
-                        } footer: {
-                            if question.hasAnswer { Text("只查询主题，完整问句留在本机。") }
-                        }
+            let question = GuideQuestion(submitted)
+            let matches = CampusSearchMatches(submitted)
+            GuideSearchSection(book: book, text: submitted, expanded: scope == .guides, showEmpty: matches.empty)
+            CampusSearchMatchesSection(matches: matches, expanded: scope == .guides,
+                                       more: { scope = .guides; submit(input) }, open: open)
+            if scope == .all {
+                if !poQuery.isEmpty {
+                    relatedPosts
+                } else if let term = subject(submitted, question: question) {
+                    if CampusSearchRules.fullText(term) != nil {
+                        Button("查找「\(term)」相关 PO") { submit(submitted) }
+                    } else {
+                        Text("查 PO 标题或正文需要 2 至 40 个字")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
+                }
+                if question.hasAnswer && CampusSearchRules.fullText(submitted) != nil {
+                    Button("在 PO 中搜索完整问句") { scope = .posts; submit(input) }
                 }
             }
         }
-
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .tint(studyGreen)
@@ -459,6 +494,9 @@ private struct ScopedCampusSearch: View {
         text = value
         submitted = value
         submittedScope = scope
+        if let query = CampusSearchRecord(text: value, scope: scope.rawValue) {
+            editHistory { query.recording(in: $0) }
+        }
         guard scope != .guides, scope != .users || auth.isAuthenticated else { return }
 
         let term = scope == .all ? subject(value, question: GuideQuestion(value)) : value

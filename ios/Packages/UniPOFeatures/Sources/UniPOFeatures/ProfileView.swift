@@ -14,6 +14,9 @@ struct ProfileView: View {
     @State private var loadIssue = false
     @State private var activityList: ActivityListTab?
     @State private var showWallet = false
+    @State private var showingPass = false
+    @State private var scanAfterPass: String?
+    @State private var scanningContact = false
     @Environment(\.scenePhase) private var phase
     @State private var workload = DeskLoads()
     @State private var duty: DeskLoads.Route?
@@ -93,7 +96,6 @@ struct ProfileView: View {
     @ViewBuilder private func personalPage(_ target: PersonalArea) -> some View {
         switch target {
         case .passport: SocialPassportView(initialReward:reward)
-        case .introduction: IntroductionPassView()
         case .contacts: CampusGate { StudentDirectory() }
         case .drafts: ProfileDrafts()
         case .help: CampusGate { HelpDesk(mode: "mine") }
@@ -169,6 +171,23 @@ struct ProfileView: View {
                 .toolbar(.hidden, for: .tabBar)
         }
         .fullScreenCover(isPresented: $showWallet) { WalletScreen().environment(auth) }
+        .fullScreenCover(isPresented: $showingPass, onDismiss: {
+            defer { scanAfterPass = nil }
+            if phase == .active, auth.isAuthenticated, scanAfterPass == scope { scanningContact = true }
+        }) {
+            IntroductionPassCard { scan in
+                if scan { scanAfterPass = scope }
+                setPass(false)
+            }
+            .environment(auth)
+            .presentationBackground(.clear)
+        }
+        .uniNavigationDestination(isPresented: $scanningContact) {
+            CampusScanner(friendOnly: true)
+                .environment(auth)
+                .toolbar(.visible, for: .navigationBar)
+                .toolbar(.hidden, for: .tabBar)
+        }
         .onChange(of:scope) { _,_ in
             title=nil
             achievement=nil
@@ -178,6 +197,9 @@ struct ProfileView: View {
             destination=nil
             activityList=nil
             showWallet=false
+            scanAfterPass=nil
+            scanningContact=false
+            showingPass=false
             showDeleteConfirm=false
             showSettings=false
             // A school change refreshes private lists. The editor is owned by the account.
@@ -245,6 +267,12 @@ struct ProfileView: View {
         }
     }
 
+    private func setPass(_ shown: Bool) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { showingPass = shown }
+    }
+
     private var topBar: some View {
         HStack(spacing: 8) {
             #if DEBUG && UNIPO_PERSONAL
@@ -254,7 +282,11 @@ struct ProfileView: View {
             #endif
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                CampusScanButton()
+                Button { setPass(true) } label: {
+                    Image(systemName: "qrcode").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("我的名片码")
+                .accessibilityIdentifier("profile.qr")
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape").frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -300,17 +332,9 @@ struct ProfileView: View {
                     .uniFont(12, weight: .medium, design: .monospaced)
                     .foregroundStyle(UniColor.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button { area = .introduction } label: {
-                    Image(systemName: "qrcode")
-                        .font(.system(size: 16, weight: .medium))
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .foregroundStyle(UniColor.inkSoft)
-                .accessibilityLabel("我的名片码")
             }
         }
-        .buttonStyle(TactileButton())
-        .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
     }
 
     private func educationLine(_ profile: UserProfile) -> String? {

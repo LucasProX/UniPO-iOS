@@ -95,12 +95,12 @@ extension TrialCampus {
         var records = rows("trialNotifications")
         let all = r.trPart(1) == "read-all"
         if r.method == "POST" && (all || r.trPart(2) == "read") {
-            for index in records.indices where records[index].trNum("userId") == who {
+            for index in records.indices where records[index].trNum("userId") == who && mayOpenTrialReportHint(records[index]) {
                 if all || records[index].trNum() == r.trID(1) { records[index]["read"] = true }
             }
             state["trialNotifications"] = records
         }
-        let mine = records.filter { $0.trNum("userId") == who }.map { row -> TrialRow in
+        let mine = records.filter { $0.trNum("userId") == who && mayOpenTrialReportHint($0) }.map { row -> TrialRow in
             var view = row
             let actor = view.removeValue(forKey:"actorId") as? NSNumber
             if row.trNum() == 894, row.trNum("userId") == 1, ["MARKET", "MARKET_MEET"].contains(row.trText("type")) {
@@ -193,7 +193,7 @@ extension TrialCampus {
             }
         case "POST":
             guard id > 0, peer != who, let target = trialVisibleStudent(peer),
-                  let post = trFind("posts", id), post.trText("status") == "published",
+                  let post = trFind("posts", id), !post.localFlag("anonymous"), post.trText("status") == "published",
                   [who, peer].contains(post.trNum("authorId")) else { return nil }
             if post["schoolId"] != nil, post.trNum("schoolId") != target.trNum("schoolId") { return nil }
             for key in ["college", "major"] where post.trText("board") == key {

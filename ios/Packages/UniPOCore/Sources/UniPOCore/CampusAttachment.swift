@@ -20,6 +20,13 @@ public struct CampusAttachment: Hashable, Codable {
     public let priceCents: Int?
     public private(set) var fileName: String?
     public private(set) var excerpt: String?
+    public private(set) var wall: WallCard? = nil
+    public private(set) var images: [String]? = nil
+    public var itemNotice: WallCard? {
+        guard kind == "POST", state != "UNAVAILABLE", state != "JOIN", case .post? = target,
+              let wall, wall.isItem else { return nil }
+        return wall
+    }
     public var target: CampusLink? {
         guard kind != "UNAVAILABLE", let url, let raw = URL(string: url),
               let value = CampusLink(url: raw), value.attachmentURL == url else { return nil }
@@ -37,7 +44,7 @@ public struct CampusAttachment: Hashable, Codable {
     public static func editValue(changed: Bool, selection: String?) -> String? {
         changed ? selection ?? "" : nil
     }
-    public var requiresPreviewRefresh: Bool { privateCircle || kind == "POST" }
+    public var requiresPreviewRefresh: Bool { privateCircle || kind == "POST" || kind == "POLL" }
 
     /// The free-form display title is never evidence of the actual file type.
     public var resourceName: String? {

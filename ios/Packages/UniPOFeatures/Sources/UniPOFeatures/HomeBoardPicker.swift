@@ -62,18 +62,3 @@ struct HomeBoardPicker: View {
         .animation(reduced ? nil : UniMotion.transition,value:board)
     }
 }
-
-struct CampusSearchGlyph: View {
-    var body: some View {
-        Canvas { context, size in
-            let s = min(size.width,size.height) / 24
-            context.scaleBy(x:s,y:s)
-            var glyph = Path(ellipseIn:CGRect(x:2.5,y:2.5,width:15.4,height:15.4))
-            glyph.move(to:CGPoint(x:15.9,y:15.9))
-            glyph.addLine(to:CGPoint(x:21.5,y:21.5))
-            context.stroke(glyph, with:.color(UniColor.ink),
-                           style:StrokeStyle(lineWidth:2.05,lineCap:.round))
-        }
-        .accessibilityHidden(true)
-    }
-}

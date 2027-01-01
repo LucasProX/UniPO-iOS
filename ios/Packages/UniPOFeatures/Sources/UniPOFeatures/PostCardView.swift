@@ -94,7 +94,7 @@ struct PostCardView: View {
         .onReceive(NotificationCenter.default.publisher(for: .unipoPostUpdated)) { note in
             if let entry = note.object as? PostView, entry.id == post.id { applyUpdate(entry) }
         }
-        .fullScreenCover(item: $viewing) { target in PostImageViewer(urls: target.urls, index: target.index) }
+        .fullScreenCover(item: $viewing) { target in PostImageViewer(urls:target.urls,index:target.index,restricted:target.restricted) }
         .fullScreenCover(isPresented: $reporting) { ReportSheet(target: .post(id: row.id)) }
         .fullScreenCover(item: $conversation) { MessagesView(initialConversation: $0).environment(auth) }
         .fullScreenCover(item: $readingDiscussion, onDismiss: onCircleReturn) { item in
@@ -115,27 +115,34 @@ struct PostCardView: View {
             let preview = CampusPreview.body(row.isLetter ? row.content : bodyText)
             return VStack(alignment: .leading, spacing: 6) {
                     author
-                    Button { onOpen(row) } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            if row.isLetter {
-                                Text(row.letterHeading).font(.system(.headline,design:.serif,weight:.semibold))
-                                    .lineLimit(size.isAccessibilitySize ? nil : 2)
-                            } else if !row.title.isEmpty && !preview.hasPrefix(row.title) {
-                                Text(row.title).uniFont(17, weight: .semibold).foregroundStyle(UniColor.ink).lineLimit(size.isAccessibilitySize ? nil : 2)
+                    if let wall = row.wall, wall.isItem {
+                        LostItemPanel(wall: wall, title: row.title, text: bodyText, compact: true,
+                                      open: { onOpen(row) }, identifier: "campus.post.\(row.id)") {
+                            if !photos.isEmpty { photoStrip(paired: false) }
+                        } actions: { EmptyView() }
+                    } else {
+                        Button { onOpen(row) } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                if row.isLetter {
+                                    Text(row.letterHeading).font(.system(.headline,design:.serif,weight:.semibold))
+                                        .lineLimit(size.isAccessibilitySize ? nil : 2)
+                                } else if !row.title.isEmpty && !preview.hasPrefix(row.title) {
+                                    Text(row.title).uniFont(17, weight: .semibold).foregroundStyle(UniColor.ink).lineLimit(size.isAccessibilitySize ? nil : 2)
+                                }
+                                if !preview.isEmpty {
+                                    Text(verbatim:preview).uniFont(15).lineSpacing(row.isLetter ? 5 : 3)
+                                        .lineLimit(size.isAccessibilitySize ? 6 : (photos.isEmpty ? 5 : 3))
+                                }
+                                if let wall = row.wall, wall.kind != "QUESTION" { WallPostSummary(wall: wall) }
                             }
-                            if !preview.isEmpty {
-                                Text(verbatim:preview).uniFont(15).lineSpacing(row.isLetter ? 5 : 3)
-                                    .lineLimit(size.isAccessibilitySize ? 6 : (photos.isEmpty ? 5 : 3))
-                            }
-                            if let wall = row.wall, wall.kind != "QUESTION" { WallPostSummary(wall: wall) }
-                        }
-                        .foregroundStyle(UniColor.inkSoft)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    .accessibilityIdentifier("campus.post.\(row.id)")
-                    AuthorSignature(labels: row.authorLabels)
-                    if !photos.isEmpty { media }
+                            .foregroundStyle(UniColor.inkSoft)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                        .accessibilityIdentifier("campus.post.\(row.id)")
+                        AuthorSignature(labels: row.authorLabels)
+                        if !photos.isEmpty { media }
+                    }
                     if row.hasVisibleLink { PostLinkChips(post: row) }
                     PostGuideDoor(post: row)
                     if row.campusPhotoCaption == nil, let attachment = row.visibleAttachment {
@@ -210,20 +217,6 @@ struct PostCardView: View {
             }
             Spacer(minLength: 1)
             if size < .xxLarge { laneStamp }
-            UniMenu {
-                UniMenuOption("查看全文", systemImage: "text.alignleft") { onOpen(row) }
-                if auth.profile?.id != row.author.id {
-                    if StudentPlate.visibleUID(row.author.uid) {
-                        UniMenuOption("私信作者", systemImage: "paperplane") { perform(.message) }
-                    }
-                    UniMenuOption("举报", systemImage: "flag") {
-                        if auth.isAuthenticated { reporting = true } else { auth.requireLogin() }
-                    }
-                }
-            } label: {
-                UniBarGlyph(.more, size: 20)
-                    .foregroundStyle(UniColor.tertiary).frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("更多操作").accessibilityIdentifier("post.options.\(row.id)")
         }
     }
 
@@ -247,11 +240,15 @@ struct PostCardView: View {
         let shown = Array(photos.prefix(3))
         return HStack(spacing: 3) {
             ForEach(shown.indices, id: \.self) { index in
-                Button { viewing = ImageViewerTarget(urls: photos, index: index) } label: {
+                Button { viewing = ImageViewerTarget(urls:photos,index:index,restricted:row.anonymous == true) } label: {
                     UniColor.mist
                         .aspectRatio(paired ? 2.32 : shown.count == 1 ? 1.92 : (shown.count == 2 ? 1.55 : 1.14), contentMode: .fit)
                         .overlay {
-                            if let url = AppConfig.absoluteURL(shown[index]) {
+                            if row.anonymous == true {
+                                CampusPrivateThumbnail(path:shown[index],pixels:720) {
+                                    Image(systemName:"lock").foregroundStyle(.secondary)
+                                }
+                            } else if let url = AppConfig.absoluteURL(shown[index]) {
                                 RemoteImage(url: url) { phase in
                                     if case .success(let image) = phase { image.resizable().scaledToFill() }
                                     else if case .failure = phase { Image(systemName: "photo").foregroundStyle(.secondary) }

@@ -41,6 +41,89 @@ private final class Delayed401Protocol: URLProtocol {
 }
 
 final class APIClientTests: XCTestCase {
+    func testSchoolPolicyFiltersActualPublishingMethodsWithoutSendingDrafts() async throws {
+        let api = client()
+        await api.setAccessToken("school-token",revision:17)
+        StubProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod,"GET")
+            XCTAssertTrue(request.url?.path.hasSuffix("/school/word-list") == true)
+            XCTAssertNil(request.url?.query)
+            XCTAssertNil(request.httpBody)
+            XCTAssertNil(request.httpBodyStream)
+            return (200,try self.successBody(["schoolId":1,"version":1,"terms":["校内代跑Ａ"],"canEdit":false]))
+        }
+        _ = try await api.schoolWordList(school:1,expectedRevision:17)
+        StubProtocol.handler = { _ in XCTFail("草稿不应离开本机"); throw URLError(.badURL) }
+        let draft = "校内代跑a"
+        let actions: [() async throws -> Void] = [
+            { _ = try await api.createPost(title:draft,content:"正文") },
+            { _ = try await api.updatePost(id:1,title:"新标题",content:draft,tags:[],images:[],link:nil) },
+            { _ = try await api.addComment(postId:12,content:draft,parentId:11) },
+            { _ = try await api.postTopic(3,title:draft,content:"正文") },
+            { _ = try await api.postTopic(3,parent:4,title:"",content:draft) },
+            { _ = try await api.sharePathwayStory(topic:"jobs",key:UUID(),question:false,studyYear:2,
+                                                   happened:Date(),title:"经验",content:draft,expectedSchoolId:1) }
+        ]
+        for action in actions {
+            do { try await action(); XCTFail("应在本机拦下") }
+            catch let issue as ToolIssue { XCTAssertTrue(issue.localizedDescription.contains(draft)) }
+        }
+        do { _ = try await api.checkPublication(["正常文本"],school:2); XCTFail("不应套用上个学校的规则") }
+        catch is ToolIssue {}
+        await api.setAccessToken("other-token",revision:18)
+        let fresh = try await api.checkPublication([draft],school:2)
+        XCTAssertEqual(fresh,18)
+    }
+
+    func testFirstMissingPolicyFallsBackButKnownVersionNeedsSync() async throws {
+        let api = client()
+        await api.setAccessToken("reader",revision:7)
+        StubProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod,"GET")
+            XCTAssertNil(request.url?.query)
+            return (404,Data(#"{"code":"NOT_FOUND","message":"未开放","data":null}"#.utf8))
+        }
+        do { _ = try await api.schoolWordList(school:1,expectedRevision:7); XCTFail("模拟服务未开放") }
+        catch {}
+        let checked = try await api.checkPublication(["四六级报名"],school:1)
+        XCTAssertEqual(checked,7)
+        do { _ = try await api.checkPublication(["代考包过"]); XCTFail("内置基础词库") }
+        catch is ToolIssue {}
+        do { _ = try await api.schoolWordList(school:1,expectedRevision:7,requiredVersion:9); XCTFail("版本未同步") }
+        catch {}
+        do { _ = try await api.checkPublication(["普通内容"]); XCTFail("不能继续使用过期策略") }
+        catch let issue as ToolIssue { XCTAssertTrue(issue.localizedDescription.contains("同步")) }
+        StubProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod,"GET")
+            return (200,try self.successBody(["schoolId":1,"version":9,"terms":[],"canEdit":false]))
+        }
+        let ready = try await api.checkPublication(["代考包过"],school:1)
+        XCTAssertEqual(ready,7)
+    }
+
+    func testReportEvidenceValidatesDistinctIDsAndUsesTheOpeningSchool() async throws {
+        let api = client()
+        await api.setAccessToken("reporter",revision:2)
+        StubProtocol.handler = { _ in XCTFail("无效证据不能提交"); throw URLError(.badURL) }
+        let invalid: [[Int64]] = [[0],[1,1],[1,2,3,4]]
+        for ids in invalid {
+            do { _ = try await api.reportPost(id:12,category:.privacy,detail:nil,evidenceIds:ids); XCTFail() }
+            catch is ToolIssue {}
+        }
+        StubProtocol.handler = { request in
+            let body = try XCTUnwrap(try JSONSerialization.jsonObject(with:self.requestBody(request)) as? [String:Any])
+            XCTAssertTrue(request.url?.path.hasSuffix("/posts/12/report") == true)
+            XCTAssertEqual(request.httpMethod,"POST")
+            XCTAssertEqual(body["category"] as? String,"privacy")
+            XCTAssertEqual(body["expectedSchoolId"] as? Int,6)
+            XCTAssertEqual(body["evidenceIds"] as? [Int],[7,4,8])
+            return (200,try self.successBody(["id":19,"status":"PENDING"]))
+        }
+        let result = try await api.reportPost(id:12,category:.privacy,detail:nil,evidenceIds:[7,4,8],
+                                              expectedSchoolId:6,expectedRevision:2)
+        XCTAssertEqual(result.id,19)
+    }
+
     private func client() -> APIClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubProtocol.self]

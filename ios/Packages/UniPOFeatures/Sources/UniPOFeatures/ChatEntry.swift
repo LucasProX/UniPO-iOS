@@ -21,14 +21,15 @@ struct ChatEntryNote: View {
 struct ChatEntry<Actions: View>: View {
     @Binding var text: String
     let file: RoomFile?
-    let focus: FocusState<Bool>.Binding
+    let focus: Binding<Bool>
     let sending, valid: Bool
     let receipt: Int
     let limit: Int
     let menuTitle: String
     let attach: (RoomFile?) -> Void
     let send: () -> Void
-    var promptMention: (() -> Void)? = nil
+    var mention: RoomMentionText? = nil
+    var removeMention: () -> Void = {}
     @ViewBuilder let menu: () -> Actions
 
     @Environment(AuthStore.self) private var auth
@@ -43,6 +44,7 @@ struct ChatEntry<Actions: View>: View {
     @State private var image: UIImage?
     @State private var request = UUID()
     @State private var revision: UInt64?
+    @State private var keyboard = ChatKeyboard()
 
     private var maxInputLines: Int {
         if heightClass == .compact { return 2 }
@@ -55,7 +57,7 @@ struct ChatEntry<Actions: View>: View {
     var body: some View {
         VStack(spacing:0) {
             if let issue { ChatEntryNote(note:issue) { self.issue = nil } }
-            if let file { preview(file).transition(reduced ? .identity : .incomingDraft) }
+            if let file { preview(file).disabled(sending || preparing).transition(reduced ? .identity : .incomingDraft) }
             controls
             if count > limit - 100 {
                 Text("\(count)/\(limit)").font(.caption.monospacedDigit())
@@ -63,7 +65,6 @@ struct ChatEntry<Actions: View>: View {
                     .frame(maxWidth:.infinity,alignment:.trailing).padding(.horizontal,18)
             }
         }
-        .disabled(sending || preparing)
         .animation(reduced ? nil : UniMotion.transition, value:file != nil)
         .onChange(of:auth.authenticationRevision) { _,_ in reset() }
         .onDisappear { if !photo && !files && picked == nil { reset() } }
@@ -98,20 +99,21 @@ struct ChatEntry<Actions: View>: View {
                             .frame(width:34,height:34).background(UniColor.paper,in:Circle())
                     }
                 }.frame(width:44,height:44)
-            }.accessibilityLabel(menuTitle).foregroundStyle(UniColor.secondary)
+            }.accessibilityLabel(menuTitle).foregroundStyle(UniColor.secondary).disabled(sending || preparing)
             let hint = file == nil ? "发消息…" : "添加说明（选填）"
-            TextField(hint, text: $text, prompt: Text(hint).foregroundColor(UniColor.tertiary), axis: .vertical)
-                .lineLimit(1...maxInputLines).focused(focus).font(.body).foregroundStyle(UniColor.ink)
-                .padding(.vertical,10).padding(.horizontal,14).frame(minHeight:44)
+            ChatTextView(text: $text, focused: focus, hint: hint, keyboard: keyboard,
+                         mention: mention, removeMention: removeMention, maxLines: maxInputLines,
+                         locked: sending || preparing, ready: ready, send: send)
+                .frame(maxWidth:.infinity, minHeight:44)
                 .background(UniColor.paper,in:RoundedRectangle(cornerRadius:19,style:.continuous))
-                .tint(UniColor.link)
-            // Keep one stable button when a cleared group draft returns to @.
-            SocialSendButton(ready: ready, sending: sending, receipt: receipt,
-                             promptMention: count == 0 && file == nil && !sending && !valid ? promptMention : nil,
-                             send: send)
+                .uniKeepsChatKeyboard()
+            SocialSendButton(ready: ready, sending: sending, receipt: receipt) {
+                keyboard.send(text: text, mention: mention, send)
+            }
+            .accessibilityIdentifier("chat.send")
+            .uniKeepsChatKeyboard()
         }
         .padding(.leading,7).padding(.trailing,10)
-        .animation(reduced ? nil : UniMotion.feedback,value:count == 0)
     }
 
     private func preview(_ item: RoomFile) -> some View {
@@ -176,8 +178,10 @@ struct DirectEntry: View {
     let store: MessagesStore
     @Binding var route: CampusDestination?
     let open: (Int64) -> Void
+    @Environment(AuthStore.self) private var auth
+    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @FocusState private var typing: Bool
+    @State private var typing = false
 
     private func review(_ price: MarketPriceReview) -> some View {
         VStack(alignment:.leading,spacing:5) {
@@ -200,8 +204,26 @@ struct DirectEntry: View {
         .padding(.horizontal,12)
     }
 
+    private func send(to conversation: Int64?, viewer: TeamViewer) {
+        guard let conversation, viewer == TeamViewer(auth), conversation == store.selected?.id,
+              phase == .active else { return }
+        let text = store.draft, attachment = store.draftFile
+        let source = store.draftSource, reply = store.replyToId
+        Task {
+            guard viewer == TeamViewer(auth), phase == .active, conversation == store.selected?.id,
+                  store.draft == text, store.draftFile == attachment, store.replyToId == reply,
+                  store.draftSource == source else { return }
+            await store.send()
+        }
+    }
+
     var body: some View {
         let conversation = store.selected?.id
+        let viewer = TeamViewer(auth)
+        let text = Binding<String>(get: { store.draft }, set: { value in
+            guard viewer == TeamViewer(auth), conversation == store.selected?.id, !store.isSending else { return }
+            store.draft = value
+        })
         return VStack(spacing:0) {
             if let price = store.priceReview {
                 review(price)
@@ -253,11 +275,11 @@ struct DirectEntry: View {
                         .fixedSize().frame(minHeight:44)
                 }.padding(.horizontal,16)
             }
-            ChatEntry(text:Binding(get:{store.draft},set:{store.draft = $0}),file:store.draftFile,
+            ChatEntry(text:text,file:store.draftFile,
                       focus:$typing,sending:store.isSending,valid:store.canSend,receipt:store.composerReceipt,limit:1000,
                       menuTitle:"照片与文件",attach:{ file in
-                          if conversation == store.selected?.id { store.attach(file) }
-                      },send:{ Task { await store.send() } }) {
+                if viewer == TeamViewer(auth), conversation == store.selected?.id { store.attach(file) }
+            },send:{ send(to: conversation, viewer: viewer) }) {
                 EmptyView()
             }
             .disabled(store.priceReview != nil)

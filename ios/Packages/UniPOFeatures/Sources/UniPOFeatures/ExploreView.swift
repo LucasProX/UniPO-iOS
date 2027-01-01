@@ -75,8 +75,9 @@ struct ExploreView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { searching = true } label: {
-                    ServiceGlyph(.search, size: 22, ink: UniColor.ink)
+                    CampusSearchGlyph().frame(width: 22, height: 22)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
+                        .opacity(searching ? 0 : 1)
                 }.accessibilityLabel("搜索校园").accessibilityIdentifier("explore.search.open")
                 Button { page = .scanner } label: {
                     ServiceGlyph(.finder, size: 23, ink: UniColor.ink)

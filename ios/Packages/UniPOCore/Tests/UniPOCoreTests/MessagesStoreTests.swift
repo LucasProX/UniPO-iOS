@@ -1280,6 +1280,41 @@ final class MessagesStoreTests: XCTestCase {
         XCTAssertFalse(store.isLoading)
     }
 
+    func testReplyJumpsPreserveTheLiveTailAndDraftAcrossHistoryPages() async {
+        let api = API()
+        let store = MessagesStore(api: api)
+        store.synchronize(userID: 1, revision: 1, recoveryPending: false)
+        store.select(conversation(11))
+        let first = Task { await store.loadMessages(11) }
+        await api.thread.wait()
+        api.thread.calls[0].completion.resume(returning: messagePage([message(12), message(11)], cursor: "a"))
+        await first.value
+        store.draft = "回来写完"
+        let start = store.scrollToBottomRevision
+        let other = await store.locate(message: 2, in: 22)
+        XCTAssertEqual(other, .unavailable)
+        let locate = Task { await store.locate(message: 2, in: 11) }
+        await api.thread.wait(2)
+        api.thread.calls[1].completion.resume(returning: messagePage([message(4)], cursor: "b"))
+        await api.thread.wait(3)
+        api.thread.calls[2].completion.resume(returning: messagePage([message(2)], cursor: "c"))
+        let destination = await locate.value
+        XCTAssertEqual(destination, .found)
+        XCTAssertEqual(store.messages.map(\.id), [2,4,11,12])
+        XCTAssertEqual(store.draft, "回来写完")
+        XCTAssertEqual(store.scrollToBottomRevision, start)
+        let missing = await store.locate(message: 3, in: 11)
+        XCTAssertEqual(missing, .unavailable)
+        let stale = Task { await store.locate(message: 1, in: 11) }
+        await api.thread.wait(4)
+        store.select(conversation(22))
+        store.select(conversation(11))
+        api.thread.calls[3].completion.resume(returning: messagePage([message(1)]))
+        let interrupted = await stale.value
+        XCTAssertEqual(interrupted, .interrupted)
+        XCTAssertTrue(store.messages.isEmpty)
+    }
+
     func testHistoryPrependsWithoutMovingTheTailAndRejectsLateResultsAfterSwitchingBack() async {
         let api = API()
         let store = MessagesStore(api: api)

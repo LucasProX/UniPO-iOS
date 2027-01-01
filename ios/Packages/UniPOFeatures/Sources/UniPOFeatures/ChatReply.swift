@@ -6,6 +6,7 @@ import UniPOUI
 struct ReplyAnchor: Identifiable, Hashable {
     let id: Int64
     let conversation: Int64
+    let request = UUID()
 }
 
 struct ChatReplyLine: View {

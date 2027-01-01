@@ -1,6 +1,29 @@
 import Foundation
 import Observation
 
+/// The mention is a single non-editable prefix. Only the UID is transmitted
+/// separately. Typing or pasting another name never creates a recipient.
+public struct RoomMentionText: Equatable, Sendable {
+    public let uid: String
+    public let prefix: String
+    public init?(_ person: RoomPerson?) {
+        guard let person, person.id > 0, person.role.active, StudentPlate.visibleUID(person.uid) else { return nil }
+        uid = person.uid
+        prefix = "@" + person.name + " "
+    }
+    public var length: Int { prefix.utf16.count }
+
+    /// UIKit selection offsets are in UTF-16. Reject malformed ranges so a
+    /// deletion can never split a surrogate or remove unrelated draft text.
+    public func replacingPrefix(in body: String, range: NSRange, with replacement: String) -> String? {
+        guard range.location >= 0, range.location < length, range.length >= 0,
+              range.length <= length - range.location + body.utf16.count else { return nil }
+        let count = max(0, range.location + range.length - length)
+        guard let selected = Range(NSRange(location: 0, length: count), in: body) else { return nil }
+        return body.replacingCharacters(in: selected, with: replacement)
+    }
+}
+
 /// The same payload may be submitted again after losing its response. Editing any component
 /// creates a new intent. Files, quoted text and other people's names stay out of local drafts.
 @MainActor @Observable
@@ -9,6 +32,7 @@ public final class RoomWriting {
     public private(set) var text = ""
     public private(set) var file: RoomFile?
     public private(set) var mention: RoomPerson?
+    public private(set) var mentionFocus = 0
     public private(set) var quote: RoomLine?
     public private(set) var problem: String?
     private var missingFile = false
@@ -81,9 +105,9 @@ public final class RoomWriting {
         changed()
     }
     public func notify(_ person: RoomPerson?) {
-        guard !sending, person?.role.active != false else { return }
+        guard !sending, person == nil || RoomMentionText(person) != nil else { return }
         mention = person
-        if person != nil { missingRecipient = nil }
+        if person != nil { missingRecipient = nil; mentionFocus &+= 1 }
         changed()
     }
     public func reply(to line: RoomLine?) {

@@ -20,7 +20,7 @@ extension TrialCampus {
 
     func queueLetter(id: Int64, body: TrialRow) {
         withdrawLetter(id: id)
-        let envelope = body.tdOnly(["title","content","tags","images"]).tdPlus([
+        let envelope = body.tdOnly(["title","content","tags","images","anonymous"]).tdPlus([
             "id": nextID(), "targetId": id, "account": who, "submittedAt": iso(),
             "state": "waiting", "version": 1
         ])
@@ -121,7 +121,7 @@ extension TrialCampus {
                         "firstReportedAt": iso(), "lastReportedAt": iso()
                     ]
                     tdSave("trialCases", ticket)
-                    notify(4, title: "来信转交复核", text: "有一封来信待平台独立复核。")
+                    trialReviewHint(ticket)
                 }
             case "APPROVE":
                 settleLetter(item, approve: true, reason: "")
@@ -146,10 +146,12 @@ extension TrialCampus {
     }
 
     func trialAppeals(_ r: TrialRequest) throws -> TrialRow {
+        try tdSchool([:])
         let review = tdCan("report.handle")
         let entries = rows("trialAppeals")
         func independent(_ appeal: TrialRow) -> Bool {
             review && appeal.tdInt("handler") != who && appeal.tdInt("account") != who &&
+                !rows("trialReports").contains(where: { $0.tdInt("caseId") == appeal.tdInt("caseId") && $0.tdInt("account") == who }) &&
                 appeal.tdText("status") == "PENDING"
         }
         func record(_ appeal: TrialRow) -> TrialRow {
@@ -199,10 +201,16 @@ extension TrialCampus {
 
 extension TrialCampus {
     private func submitTrialReport(_ r: TrialRequest) throws -> Any {
+        try tdSchool(r.body)
+        guard r.parts.last == "report", (r.tdPart(0) == "users" ? r.parts.count == 3 :
+                (r.tdPart(1) == "comments" ? r.parts.count == 4 : r.parts.count == 3)),
+              r.body.tdText("detail").utf16.count <= 500 else { throw deny("请核对举报对象与说明字数") }
+        let pictures = try validatedTrialEvidence(r.body)
         let type: String, target: Int64, owner: Int64, text: String
         guard let category = ReportCategory(rawValue: r.body.tdText("category")) else { throw deny("请选择举报原因") }
         if r.tdPart(0) == "users" {
-            guard let user = tdAccount(r.tdPart(1)) else { throw deny("未找到这位同学") }
+            guard let user = tdAccount(r.tdPart(1)), r.tdPart(1) != "00000000",
+                  person(user).tdInt("schoolId") == person(who).tdInt("schoolId") else { throw deny("未找到这位同学") }
             type = "USER"
             target = user
             owner = user
@@ -211,11 +219,11 @@ extension TrialCampus {
             let comment = r.tdPart(1) == "comments"
             let key = comment ? "comments" : "posts"
             target = r.tdID(comment ? 2 : 1)
-            guard let row = rows(key).first(where: { $0.tdID == target }),
-                  row.tdText("status") == "published" else { throw deny("该内容已不可见") }
+            guard let row = rows(key).first(where: { $0.tdID == target }), row.tdText("status") == "published",
+                  visiblePost(comment ? row.tdInt("postId") : target) != nil else { throw deny("该内容已不可见") }
             type = comment ? "COMMENT" : "POST"
             owner = row.tdInt("authorId")
-            text = String(row.tdText("content").prefix(200))
+            text = String(((comment ? "" : row.tdText("title") + "\n") + row.tdText("content")).prefix(600))
         }
         guard owner > 0, owner != who, !blocked(owner) else { throw deny("无法举报这项内容") }
         let open = rows("trialCases").first {
@@ -224,25 +232,34 @@ extension TrialCampus {
         var ticket: TrialRow = open ?? [
             "id": nextID(), "targetType": type, "targetId": target, "authorId": owner, "snapshot": text,
             "targetStatus": type == "USER" ? "active" : type == "COMMENT" ? "visible" : "published",
-            "firstReportedAt": iso(), "status": "PENDING", "version": 0
+            "firstReportedAt": iso(), "status": "PENDING", "version": 0, "schoolId": 1
         ]
         func receipt(_ row: TrialRow) -> Any {
             if type == "USER" { return row.tdID }
             return row.tdOnly(["id","status"])
         }
-        if let prior = rows("trialReports").first(where: { $0.tdInt("caseId") == ticket.tdID && $0.tdInt("account") == who }) {
+        let matching = Set(rows("trialCases").filter { $0.tdText("targetType") == type && $0.tdInt("targetId") == target }.map(\.tdID))
+        if let prior = rows("trialReports").first(where: { matching.contains($0.tdInt("caseId")) && $0.tdInt("account") == who }) {
             return receipt(prior)
         }
+        let linked = rows("trialReports").flatMap { ($0["evidenceIds"] as? [NSNumber] ?? []).map(\.int64Value) }
+        guard Set(linked).isDisjoint(with:pictures) else { throw deny("请重新上传本次举报的证据图") }
+        if ticket.tdInt("assignee") == who {
+            for field in ["assignee","assigneeUid","assigneeNickname","claimedAt"] { ticket[field] = nil }
+            ticket["status"] = "PENDING"
+        }
+        ticket["snapshot"] = text
         ticket["lastReportedAt"] = iso()
-        ticket["version"] = ticket.tdInt("version") + 1
+        if open != nil { ticket["version"] = ticket.tdInt("version") + 1 }
         tdSave("trialCases", ticket)
         let report: TrialRow = [
-            "id": nextID(), "caseId": ticket.tdID, "account": who, "reporterUid": person(who).tdText("publicUid"),
+            "id": nextID(), "caseId": ticket.tdID, "account": who, "evidenceIds": pictures,
             "category": category.rawValue, "categoryLabel": category.title, "source": "USER", "targetType": type,
             "status": ticket.tdText("status"), "result": "已受理，等待审核", "createdAt": iso(), "excerpt": text,
             "detail": String(r.body.tdTrim("detail").prefix(500))
         ]
         tdSave("trialReports", report)
+        trialReviewHint(ticket)
         return receipt(report)
     }
 
@@ -255,13 +272,24 @@ extension TrialCampus {
         }
         if item.tdInt("letterId") > 0 {
             categories.append(["category": "filter:letter", "label": "表白墙转交复核", "count": 1])
-        } else {
+        } else if ticket.tdText("targetType") == "USER" {
             let owner = person(ticket.tdInt("authorId"))
             item["targetUserUid"] = owner["publicUid"]
             item["targetUserNickname"] = owner["nickname"]
         }
         item["reportCount"] = reports.count
         item["categories"] = categories
+        item["severity"] = ReportSeverity.highest(categories.map { $0.tdText("category") }).rawValue
+        if ticket.tdText("targetType") != "USER" {
+            item["targetUserUid"] = nil
+            item["targetUserNickname"] = nil
+            let post = ticket.tdText("targetType") == "POST"
+            if let original = trFind(post ? "posts" : "comments",ticket.tdInt("targetId")) {
+                let status = original.tdText("status")
+                if post { item["targetStatus"] = status == "hidden" ? "removed" : status }
+                else { item["targetStatus"] = status == "published" ? "visible" : status }
+            } else if ticket.tdInt("letterId") == 0 { item["targetStatus"] = "deleted" }
+        }
         item["authorId"] = nil
         item["letterId"] = nil
         item["assignee"] = nil
@@ -282,21 +310,32 @@ extension TrialCampus {
         }
         if r.tdPart(0) != "admin" && r.method == "POST" { return try submitTrialReport(r) }
         guard tdCan("report.handle") else { throw deny("当前没有处理举报的权限") }
-        let cases = rows("trialCases").filter { $0.tdInt("authorId") != who }
+        try tdSchool([:])
+        let cases = rows("trialCases").filter { mayReviewTrialCase($0) }
         if r.method == "GET" && r.parts.count == 2 {
+            let severity = r.query["severity"]?.uppercased()
+            if let severity, ReportSeverity(rawValue:severity) == nil { throw deny("举报优先级无效") }
+            let post = Int64(r.query["postId"] ?? "")
+            if r.query["postId"] != nil, (post ?? 0) <= 0 { throw deny("请选择有效的 PO") }
             let selected = cases.filter { item in
-                if let status = r.query["status"] { return item.tdText("status") == status }
+                if let post, item.tdText("targetType") != "POST" || item.tdInt("targetId") != post { return false }
+                if let severity, trialReportView(item).tdText("severity") != severity { return false }
+                if let status = r.query["status"], status.lowercased() != "open" { return item.tdText("status") == status }
                 return reportOpenStates.contains(item.tdText("status"))
             }
             return batch(selected.map(trialReportView))
         }
         guard var ticket = cases.first(where: { $0.tdID == r.tdID(2) }) else { throw deny("未找到这张处理单") }
         let reports = rows("trialReports").filter { $0.tdInt("caseId") == ticket.tdID }
-        if r.method == "GET" {
-            let fields = ["id","source","category","categoryLabel","detail","reporterUid","createdAt"]
-            return ["kase": trialReportView(ticket), "reports": reports.map { $0.tdOnly(fields) }] as TrialRow
+        if r.method == "GET", r.parts.count == 3 {
+            let fields = ["id","source","category","categoryLabel","detail","evidenceIds","createdAt"]
+            var detail:TrialRow = ["kase": trialReportView(ticket),"reports":reports.map { $0.tdOnly(fields) }]
+            detail["post"] = trialReviewPost(ticket)
+            recordTrialReview("REPORT_VIEW",subject:ticket.tdID,version:ticket.tdInt("version"))
+            return detail
         }
-        guard r.method == "POST", ticket.tdInt("version") == r.body.tdInt("version"),
+        guard r.method == "POST", r.parts.count == 4, r.body["version"] is NSNumber,
+              ticket.tdInt("version") == r.body.tdInt("version"),
               reportOpenStates.contains(ticket.tdText("status")) else { throw deny("处理单已变化，请刷新") }
         let pending = ticket.tdText("status") == "PENDING"
         guard pending || ticket.tdInt("assignee") == who else { throw deny("这张处理单已被领取") }
@@ -312,23 +351,42 @@ extension TrialCampus {
             let reason = r.body.tdTrim("reason")
             try tdReason(reason, limit: 500)
             let command = r.body.tdText("action")
+            guard reason.utf16.count <= 500 else { throw deny("处理理由最多 500 字") }
             if ticket.tdInt("letterId") > 0 {
                 guard let letter = rows("trialLetters").first(where: { $0.tdID == ticket.tdInt("letterId") }),
-                      letter.tdText("state") == "escalated", ["APPROVE_CONTENT","REMOVE_CONTENT"].contains(command)
-                else { throw deny("转交的来信需要选择通过或下架") }
-                settleLetter(letter, approve: command == "APPROVE_CONTENT", reason: reason)
-            } else if command == "REMOVE_CONTENT" {
+                      letter.tdText("state") == "escalated",
+                      ["APPROVE_CONTENT","REMOVE_CONTENT","HIDE_CONTENT","DELETE_CONTENT"].contains(command)
+                else { throw deny("转交的来信需要先核对原文") }
+                if command == "DELETE_CONTENT" {
+                    tdSave("trialLetters",letter.tdPlus(["state":"done","reviewer":who,"result":"DELETED",
+                        "decidedAt":iso(),"version":letter.tdInt("version")+1]))
+                    change("posts",id:ticket.tdInt("targetId")) { $0["status"] = "deleted" }
+                    notify(ticket.tdInt("authorId"),title:"来信已删除",text:"经校内审核，这封来信不再展示。")
+                } else {
+                    settleLetter(letter, approve: command == "APPROVE_CONTENT", reason:"经校内审核，这封来信暂不刊登")
+                }
+            } else if ["HIDE_CONTENT","REMOVE_CONTENT","DELETE_CONTENT"].contains(command) {
                 let kind = ticket.tdText("targetType"), target = ticket.tdInt("targetId")
                 let key = kind == "POST" ? "posts" : "comments"
-                guard kind != "USER", rows(key).contains(where: { $0.tdID == target && $0.tdText("status") == "published" })
-                else { throw deny("原内容已变化，不能继续下架") }
-                change(key, id: target) { $0["status"] = "hidden" }
+                let delete = command == "DELETE_CONTENT"
+                guard kind != "USER", !delete || kind == "POST", let original = trFind(key,target),
+                      original.tdInt("authorId") == ticket.tdInt("authorId"),
+                      (delete ? ["published","pending","hidden"] : ["published","pending"]).contains(original.tdText("status"))
+                else { throw deny("原内容已变化，请重新核对") }
+                change(key,id:target) { $0["status"] = delete ? "deleted" : "hidden" }
                 let author = ticket.tdInt("authorId")
-                addAppeal(caseID: ticket.tdID, type: kind, target: target, author: author, text: ticket.tdText("snapshot"))
-                notify(author, title: "内容已下架", text: reason)
+                if delete { notify(author,title:"PO 已删除",text:"经校内审核，这条 PO 已停止展示。") }
+                else {
+                    addAppeal(caseID: ticket.tdID,type:kind,target:target,author:author,text:ticket.tdText("snapshot"))
+                    notify(author,title:"内容已下架",text:"如有异议，可在身份申请与申诉中申请独立复核。")
+                }
             }
             switch command {
-            case "REMOVE_CONTENT":
+            case "DELETE_CONTENT":
+                ticket["resolution"] = "DELETED"
+                ticket["targetStatus"] = "deleted"
+                outcome = "内容已删除"
+            case "REMOVE_CONTENT","HIDE_CONTENT":
                 ticket["resolution"] = "REMOVED"
                 ticket["targetStatus"] = ticket.tdText("targetType") == "POST" ? "removed" : "hidden"
                 outcome = "内容已下架"
@@ -346,6 +404,8 @@ extension TrialCampus {
         } else { throw deny("请刷新处理单") }
         ticket["version"] = ticket.tdInt("version") + 1
         tdSave("trialCases", ticket)
+        let action = r.tdPart(3) == "claim" ? "REPORT_CLAIM" : "REPORT_" + r.body.tdText("action")
+        recordTrialReview(action,subject:ticket.tdID,version:ticket.tdInt("version"))
         for report in reports {
             var copy = report.tdPlus(ticket.tdOnly(["status","handledAt"]))
             copy["result"] = outcome

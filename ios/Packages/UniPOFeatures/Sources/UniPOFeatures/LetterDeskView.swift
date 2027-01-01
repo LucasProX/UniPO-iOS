@@ -737,6 +737,9 @@ private struct ReviewPhoto: View {
     }
 
     private func bytes(_ url: URL) async throws -> Data {
+        if let id = MediaURL.localID(source) {
+            return try await APIClient.shared.communityPhoto(id,pixels:0)
+        }
         #if DEBUG && UNIPO_PERSONAL
         if TrialEnvironment.shared.offline || url.host == TrialEnvironment.localURL.host {
             return try TrialMedia.imageData(url)

@@ -2,7 +2,9 @@ import SwiftUI
 import UIKit
 
 enum UniCommandKind {
-    case menu, confirmation, alert
+    case menu, confirmation, alert, wheel
+
+    var requiresSource: Bool { self == .menu || self == .wheel }
 
     var identifier: String { self == .menu ? "unipo.menu" : "unipo.dialog" }
 }
@@ -31,7 +33,7 @@ private struct CommandLayer: ViewModifier {
         content
             .background {
                 if visible, presented, let panel, openedFor == viewer,
-                   phase == .active, enabled || kind != .menu {
+                   phase == .active, enabled || !kind.requiresSource {
                     CommandSource(kind: kind, panel: panel, finish: finish)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -46,11 +48,11 @@ private struct CommandLayer: ViewModifier {
             .onChange(of: viewer) { _, now in
                 if let openedFor, now != openedFor { cancel() }
             }
-            .onChange(of: enabled) { _, now in if !now, kind == .menu { cancel() } }
-            .onChange(of: phase) { _, now in if now != .active, kind == .menu { cancel() } }
+            .onChange(of: enabled) { _, now in if !now, kind.requiresSource { cancel() } }
+            .onChange(of: phase) { _, now in if now != .active, kind.requiresSource { cancel() } }
             .onDisappear {
                 visible = false
-                if kind == .menu { cancel() }
+                if kind.requiresSource { cancel() }
             }
     }
 
@@ -58,7 +60,7 @@ private struct CommandLayer: ViewModifier {
         guard visible, presented, phase == .active, openedFor == viewer else { return }
         // A dialog's Binding setter may release the target used by its action.
         // A menu, in contrast, must close before the next route is opened.
-        if kind == .menu {
+        if kind.requiresSource {
             cancel()
             if enabled { action?() }
         } else {
@@ -90,9 +92,22 @@ private struct CommandSource: UIViewRepresentable {
         let size = context.environment.dynamicTypeSize
         let direction = context.environment.layoutDirection
         let locale = context.environment.locale
+        let zone = context.environment.timeZone
         let reduced = context.environment.accessibilityReduceMotion
         source.finish = finish
         source.drawPanel = { [weak source] anchor, session in
+            // A date wheel owns its bottom-aligned surface and vertical pans.
+            // Retain the editor's lifecycle and recheck the same source ticket
+            // on confirmation, including when the editor is a full-screen cover.
+            if kind == .wheel {
+                return AnyView(panel
+                    .environment(\.acceptMenuChoice, { action in source?.choose(action, for: session) })
+                    .environment(\.colorScheme, scheme)
+                    .environment(\.dynamicTypeSize, size)
+                    .environment(\.layoutDirection, direction)
+                    .environment(\.locale, locale)
+                    .environment(\.timeZone, zone))
+            }
             var surface = CommandSurface(kind: kind, anchor: anchor, panel: panel, reduced: reduced,
                                          finish: { action in source?.choose(action, for: session) })
             #if DEBUG && UNIPO_PERSONAL && targetEnvironment(simulator)

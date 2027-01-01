@@ -310,8 +310,8 @@ class PagePresentationTests(unittest.TestCase):
         self.assertIn('PublishTile(letter: false, ready: ready) { route = .post }', publish)
         self.assertIn('PublishTile(letter: true, ready: ready) { route = .confession }', publish)
         self.assertIn('Image(letter ? "publish_letter" : "publish_po").renderingMode(.original)', publish)
-        tiles = re.findall(r'quick\("([^"]+)", "(service_[a-z]+)", \.(\w+),',publish)
-        self.assertEqual(tiles, [("发闲置","service_market","sale"), ("圈内话题","service_circle","group"),
+        tiles = re.findall(r'quick\("([^"]+)", "([a-z_]+)", \.(\w+),',publish)
+        self.assertEqual(tiles, [("发闲置","service_market","sale"), ("失物招领","market_find","lost"),
                                  ("发起投票","service_poll","poll"), ("分享经验","service_growth","story")])
         for asset in ["publish_letter", "publish_po", *(t[1] for t in tiles)]:
             self.assertTrue((IOS / "UniPO/Resources/Assets.xcassets" / (asset + ".imageset") / (asset + ".png")).is_file())
@@ -403,8 +403,11 @@ class PagePresentationTests(unittest.TestCase):
             self.assertIn("PhotoListEdit", source)
             self.assertNotRegex(source, r"(?:draft\.images|photos)\.(?:remove|swapAt)\((?:at:\s*)?index")
         journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
-        self.assertIn('app.buttons["post.options.111"]', journey)
-        self.assertIn('app.buttons["查看全文"]', journey)
+        self.assertIn('XCTAssertFalse(app.buttons["post.options.111"].exists)', journey)
+        self.assertIn('let row = app.buttons["campus.post.111"]', journey)
+        self.assertIn('let more = detail.buttons["更多操作"].firstMatch', journey)
+        self.assertIn('app.buttons["举报这条 PO"]', journey)
+        self.assertNotIn('app.buttons["查看全文"]', journey)
         self.assertIn('app.buttons["inbox.category.会话"]', journey)
         self.assertIn('app.buttons["查看全部会话"]', journey)
         self.assertIn('for category in ["通知", "赞和评论"]', journey)
@@ -491,7 +494,7 @@ class PagePresentationTests(unittest.TestCase):
         self.assertLess(extra.index('choose(app,id:11,'), extra.index("checkMoments(app,school:school)"))
         self.assertLess(extra.index('"light"'), extra.index("checkMoments(app,school:school)"))
         catalogue = capture_names()
-        self.assertEqual(len(catalogue), 82)
+        self.assertEqual(len(catalogue), 98)
         self.assertEqual(catalogue[24:29], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png",
                                          "trial-28-options.png", "trial-29-letter-wall.png"))
         wall = contents.split("tap(mailbox)", 1)[1].split('back(app, "表白墙"', 1)[0]
@@ -505,7 +508,8 @@ class PagePresentationTests(unittest.TestCase):
                          'XCTAssertEqual(letter.label, "表白墙")',
                          'app.buttons["inbox.room.861"]', "周六摄影路线", "那我带三脚架"]:
             self.assertIn(expected, contents)
-        self.assertNotIn('app.buttons["表白墙"]', contents)
+        self.assertNotIn('tap(app.buttons["表白墙"])', contents)
+        self.assertIn('XCTAssertFalse(app.buttons["表白墙"].exists)', contents)
         self.assertIn('.accessibilityIdentifier(letter ? "publish.letter" : "publish.post")',
                       (FEATURES / "PublishMenu.swift").read_text(encoding="utf-8-sig"))
         self.assertIn(".accessibilityHidden(showCompose || auth.loginRequested)",
@@ -569,7 +573,7 @@ class PagePresentationTests(unittest.TestCase):
 
     def test_deeper_journey_shows_content_and_preserves_source_identity(self):
         test = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
-        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,83)])
+        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,99)])
         self.assertEqual(test.count("app.screenshot()"), 1)
         capture = test.split("private func capture(", 1)[1].split("let shot = XCTAttachment", 1)[0]
         for check in ("banner.waitForNonExistence", "alert.waitForNonExistence",

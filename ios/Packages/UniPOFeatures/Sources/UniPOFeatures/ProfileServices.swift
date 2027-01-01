@@ -3,7 +3,7 @@ import UniPOCore
 import UniPOUI
 
 enum PersonalArea: String, Identifiable {
-    case journal, drafts, year, organize, posts, saved, help, history, positions, passport, introduction, contacts
+    case journal, drafts, year, organize, posts, saved, help, history, positions, passport, contacts
     var id:String { rawValue }
 }
 
@@ -88,7 +88,7 @@ struct ProfileServices: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var activities: ActivityListTab?
-    @State private var review = false
+    @State private var wordsAllowed = false
 
     private var school: Int64? { auth.profile?.schoolId }
     private var canPublish: Bool {
@@ -111,7 +111,7 @@ struct ProfileServices: View {
                     if access.atSchool("letter.review",school) { mailbox }
                     if access.atSchool("student.verify",school) { verification }
                     if canPublish { agenda }
-                    if access.canHandleReports { moderation(access) }
+                    if access.canHandleReports || wordsAllowed { moderation(access) }
                 }
                 resources
             }
@@ -132,8 +132,14 @@ struct ProfileServices: View {
         .onChange(of: activities) { before, after in
             if before != nil && after == nil { Task { await reload() } }
         }
-        .fullScreenCover(isPresented:$review,onDismiss:{ Task { await reload() } }) {
-            ModerationQueueView().environment(auth)
+        .task(id:"\(auth.authenticationRevision):\(school ?? 0):\(grants.map(\.id))") {
+            wordsAllowed = false
+            guard let page = CampusEditorSession(auth), grants.contains(where: {
+                $0.scopeId == page.space.school && ["SCHOOL_OPERATOR","SCHOOL_AUTHORITY","STUDENT_UNION"].contains($0.role)
+            }) else { return }
+            let value = try? await APIClient.shared.schoolWordList(school:page.space.school,expectedRevision:page.revision)
+            guard !Task.isCancelled, page.isActive(page,in:auth) else { return }
+            wordsAllowed = value?.canEdit == true
         }
     }
 
@@ -165,6 +171,23 @@ struct ProfileServices: View {
             }
             if capabilities?.platformRole == "ADMIN" && activeGrants.isEmpty && activeTeams.isEmpty {
                 DeskIdentity(name:"平台管理员",position:nil,scope:nil,expiration:nil,opensTeam:false)
+                deskRule
+            }
+            if !activeTeams.isEmpty || !activeGrants.isEmpty {
+                Button {
+                    DutyLetterRequest(viewer: TeamViewer(auth), review: true).post()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "envelope.open").foregroundStyle(UniColor.gold)
+                        Text("重读任职信").font(.subheadline.weight(.medium)).foregroundStyle(UniColor.ink)
+                        Spacer()
+                        Image(systemName: "chevron.forward").font(.footnote.weight(.medium))
+                            .foregroundStyle(UniColor.tertiary)
+                    }
+                    .frame(minHeight: 46).padding(.horizontal, 16).contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButton())
+                .accessibilityIdentifier("duty.letter.read")
                 deskRule
             }
             shortcuts
@@ -298,12 +321,20 @@ struct ProfileServices: View {
         VStack(alignment:.leading,spacing:11) {
             deskHeading("内容管理")
             VStack(spacing:0) {
-                Button { review = true } label: { DeskResource("内容审核",.shield) }
+                if access.canHandleReports {
+                    UniNavigationLink { ModerationQueueView() } label: { DeskResource("内容审核",.shield) }
+                        .accessibilityIdentifier("report.queue.open")
+                }
                 if access.canReviewCommunity(school:school) {
                     deskRule
                     UniNavigationLink { CampusGate { CommunityReviews() } } label: {
                         DeskResource("闲置与圈子审核",.circles)
                     }
+                }
+                if wordsAllowed {
+                    if access.canHandleReports || access.canReviewCommunity(school:school) { deskRule }
+                    UniNavigationLink { SchoolWordListView() } label: { DeskResource("本校词库",.resume) }
+                        .accessibilityIdentifier("school.words.open")
                 }
             }.buttonStyle(TactileButton(scale:0.985)).deskSurface()
         }
