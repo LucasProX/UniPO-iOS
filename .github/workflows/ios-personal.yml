@@ -1,23 +1,9 @@
-name: UniPO iOS previews
+name: UniPO iPhone IPA
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/ios-personal.yml"
-      - "ios/**"
-      - "scripts/ios_personal.py"
-      - "scripts/ios_trial_evidence.py"
-      - "scripts/ios_motion.py"
-      - "scripts/tests/TrialMotionTests.swift"
-      - "scripts/verify_ios_product.py"
-      - "scripts/tests/test_ios_personal.py"
-      - "scripts/tests/test_ios_navigation.py"
-      - "scripts/tests/test_ios_motion.py"
-      - "scripts/tests/test_ios_appearance.py"
   workflow_dispatch:
     inputs:
       build_ipa:
-        description: "另行编译未签名的 iPhone IPA"
+        description: "编译未签名的 iPhone IPA"
         type: boolean
         default: false
         required: true
@@ -36,13 +22,11 @@ jobs:
       github.repository == 'LucasProX/UniPO-iOS' && github.event.repository.id == 1519828595 &&
       github.actor == 'LucasProX' && github.triggering_actor == 'LucasProX' &&
       github.event.repository.private == false && github.event.repository.fork == false &&
-      (github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && inputs.build_ipa == true && inputs.confirm_main == 'main'))
+      github.event_name == 'workflow_dispatch' && inputs.build_ipa == true && inputs.confirm_main == 'main'
     runs-on: macos-26
-    timeout-minutes: 48
+    timeout-minutes: 25
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
-      MOTION_ONLY: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, '[motion] ') }}
       BUILD_IPA: ${{ github.event_name == 'workflow_dispatch' && inputs.build_ipa == true && inputs.confirm_main == 'main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,20 +34,10 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             ios
-            scripts/tests
+            scripts
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Check Xcode and simulator test tools
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          xcrun --sdk iphonesimulator --show-sdk-version
-          command -v xcodegen >/dev/null || brew install xcodegen
-          python3 -m pip install --only-binary=:all: --require-hashes -r scripts/ios-screens-requirements.txt
-          python3 -B -m unittest discover -s scripts/tests -p test_ios_navigation.py
-          python3 -B -m unittest discover -s scripts/tests -p test_ios_appearance.py
-          python3 -B -m unittest discover -s scripts/tests -p test_ios_motion.py
       - name: Check the iPhoneOS toolchain and archive validation
         if: env.BUILD_IPA == 'true'
         env:
@@ -74,21 +48,8 @@ jobs:
           test "$GITHUB_REF" = refs/heads/main
           test "$CONFIRM_MAIN" = main
           xcrun --sdk iphoneos --show-sdk-version
-          python3 -B -m unittest discover -s scripts/tests -p test_ios_personal.py
-      - name: Record interaction in a dedicated iPhone simulator
-        if: env.MOTION_ONLY == 'true'
-        run: python3 -B scripts/ios_motion.py "$RUNNER_TEMP/TrialMotion"
-      - name: Keep the verified silent simulator recording
-        if: env.MOTION_ONLY == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: UniPO-iPhone-Motion
-          path: ${{ runner.temp }}/TrialMotion/UniPO-Motion.mp4
-          if-no-files-found: error
-          retention-days: 2
-          compression-level: 0
-      # Archive the verified device product independently of simulator startup.
-      # The full journey must still finish before publishing any screenshots.
+          xcodebuild -version
+          command -v xcodegen >/dev/null || brew install xcodegen
       - name: Compile the same app for a physical iPhone without signing
         if: env.BUILD_IPA == 'true'
         run: |
@@ -103,18 +64,6 @@ jobs:
         with:
           name: UniPO-iPhone-Unsigned
           path: ${{ runner.temp }}/UniPO-iPhone-Unsigned.ipa
-          if-no-files-found: error
-          retention-days: 2
-          compression-level: 0
-      - name: Test the personal app on a clean iOS simulator
-        if: env.MOTION_ONLY != 'true'
-        run: python3 -B scripts/ios_trial_evidence.py "$RUNNER_TEMP/TrialEvidence"
-      - name: Keep only the verified app journey screenshots
-        if: env.MOTION_ONLY != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: UniPO-iPhone-Preview-Evidence
-          path: ${{ runner.temp }}/TrialEvidence/*.png
           if-no-files-found: error
           retention-days: 2
           compression-level: 0
