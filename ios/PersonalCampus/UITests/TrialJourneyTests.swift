@@ -112,7 +112,8 @@ final class TrialJourneyTests: XCTestCase {
         if !element.isHittable {
             let ready = XCTNSPredicateExpectation(predicate:NSPredicate(format:"hittable == true"),object:element)
             guard XCTWaiter.wait(for:[ready],timeout:6) == .completed else {
-                XCTFail("控件暂不可点击 \(element)",file:file,line:line)
+                let tree = XCUIApplication().debugDescription
+                XCTFail("控件暂不可点击 \(element) 区域 \(element.frame)\n\(tree.prefix(8800))",file:file,line:line)
                 return
             }
         }
@@ -1228,10 +1229,18 @@ final class TrialJourneyTests: XCTestCase {
                        withVelocity: .slow, thenHoldForDuration: 0.14)
         }
         capture(app, "trial-78-tools-folded", anchor: compact)
+        XCTAssertGreaterThanOrEqual(compact.frame.width, 43.5)
+        XCTAssertGreaterThanOrEqual(compact.frame.height, 43.5)
+        XCTAssertTrue(app.frame.contains(compact.frame))
         tap(compact)
         require(field)
         XCTAssertTrue(compact.waitForNonExistence(timeout: 7))
         XCTAssertTrue(field.isHittable)
+        field.typeText("PDF")
+        XCTAssertTrue((field.value as? String)?.contains("PDF") == true)
+        XCTAssertFalse(compact.exists)
+        tap(app.buttons["清空搜索"])
+        XCTAssertFalse((field.value as? String)?.contains("PDF") == true)
     }
 
     @MainActor private func checkStudyAndNotices(_ app: XCUIApplication) {

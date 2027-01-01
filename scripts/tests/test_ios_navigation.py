@@ -204,6 +204,18 @@ class PagePresentationTests(unittest.TestCase):
         post = feature("PostDetailView").split("private func sendComment()", 1)[1]
         self.assertLess(post.index("editor.acknowledge("), post.index("commentReceipt &+="))
 
+    def test_collapsed_lens_has_its_own_layout_and_input_path(self):
+        motion = (IOS / "Packages/UniPOUI/Sources/UniPOUI/UniSearchMotion.swift").read_text(encoding="utf-8-sig")
+        self.assertIn("ZStack(alignment: .leading)", motion)
+        self.assertIn("Color.clear.frame(width: travel * fraction", motion)
+        self.assertIn('compact ? "search.compact.open" : "search.field.focus"', motion)
+        self.assertNotIn(".offset(x: travel", motion)
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        tested = journey.split('capture(app, "trial-78-tools-folded"', 1)[1].split("\n    }", 1)[0]
+        for check in ("tap(compact)", "compact.frame.height", "field.isHittable", 'field.typeText("PDF")',
+                      'tap(app.buttons["清空搜索"])'):
+            self.assertIn(check, tested)
+
     def test_the_clock_and_the_writer_wait_for_real_values(self):
         ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
         date = (ui / "UniDateField.swift").read_text(encoding="utf-8-sig")

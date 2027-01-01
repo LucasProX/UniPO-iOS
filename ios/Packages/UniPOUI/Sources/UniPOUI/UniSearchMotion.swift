@@ -23,7 +23,6 @@ private struct SearchMotion: ViewModifier {
     let inset: CGFloat
     let caption: String
     let activate: (() -> Void)?
-    @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var width: CGFloat = 0
 
@@ -37,40 +36,44 @@ private struct SearchMotion: ViewModifier {
     func body(content: Content) -> some View {
         let compact = activate != nil && progress >= 0.5
         let fraction: CGFloat = reduce ? (compact ? 1 : 0) : progress
-        let sign: CGFloat = direction == .rightToLeft ? -1 : 1
         let travel = max(0, width - 44 - inset)
-        content
-            .opacity(1 - min(1, fraction * 2))
-            .allowsHitTesting(!compact)
-            .accessibilityHidden(compact)
-            .background(UniColor.paper.opacity(min(1, fraction * 2)))
-            .clipShape(SearchWindow(fraction: fraction, inset: inset))
-            .overlay(alignment: .leading) {
-                if !caption.isEmpty {
-                    Text(caption).uniFont(15, weight: .semibold).foregroundStyle(UniColor.ink)
-                        .lineLimit(1)
-                        .frame(maxWidth: max(0, travel * fraction - 8), alignment: .leading)
-                        .opacity(max(0, (fraction - 0.6) * 2.5))
-                        .accessibilityHidden(!compact).allowsHitTesting(false)
-                }
+        // Only the editor goes transparent. An overlay attached to a disabled
+        // TextField can remain visible to VoiceOver but reject all touches.
+        ZStack(alignment: .leading) {
+            content
+                .opacity(1 - min(1, fraction * 2))
+                .allowsHitTesting(!compact)
+                .accessibilityHidden(compact)
+                .background(UniColor.paper.opacity(min(1, fraction * 2)))
+                .clipShape(SearchWindow(fraction: fraction, inset: inset))
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+
+            if !caption.isEmpty {
+                Text(caption).uniFont(15, weight: .semibold).foregroundStyle(UniColor.ink)
+                    .lineLimit(1)
+                    .frame(maxWidth: max(0, travel * fraction - 8), alignment: .leading)
+                    .opacity(max(0, (fraction - 0.6) * 2.5))
+                    .accessibilityHidden(!compact).allowsHitTesting(false)
             }
-            .overlay(alignment: .leading) {
-                // Keep the control and its touch target on the same trajectory,
-                // including when a drag stops halfway through the collapse.
+
+            // This is real layout space in the current writing direction. The
+            // visible lens and the system hit frame travel as one 44 pt button.
+            HStack(spacing: 0) {
+                Color.clear.frame(width: travel * fraction, height: 1)
+                    .allowsHitTesting(false).accessibilityHidden(true)
                 if let activate {
                     Button(action: activate) {
-                        lens.contentShape(Circle())
+                        lens.contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).accessibilityLabel("展开搜索")
-                    .accessibilityIdentifier("search.compact.open")
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("展开搜索")
+                    .accessibilityIdentifier(compact ? "search.compact.open" : "search.field.focus")
                     .accessibilityHidden(!compact)
-                    .offset(x: travel * fraction * sign)
                 } else {
-                    lens.offset(x: travel * fraction * sign)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                    lens.allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
     }
 }
 
