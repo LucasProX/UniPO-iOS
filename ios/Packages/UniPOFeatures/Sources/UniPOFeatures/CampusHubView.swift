@@ -84,7 +84,7 @@ private struct CampusLanding: View {
     var body: some View {
         UniDirectory {
             Section {
-                NavigationLink {
+                UniNavigationLink {
                     CampusBoard(kind: .poll)
                 } label: {
                     VStack(alignment: .leading, spacing: 12) {
@@ -94,25 +94,25 @@ private struct CampusLanding: View {
                             .uniFont(14).foregroundStyle(.white.opacity(0.9))
                     }.foregroundStyle(.white).padding(.vertical, 12)
                 }
-                .listRowBackground(LinearGradient(colors: [UniColor.artNavy, Color(hex: 0x354D69)],
+                .listRowBackground(LinearGradient(colors: [UniColor.artNavy, Color(hex: 0x472885)],
                                                   startPoint: .leading, endPoint: .trailing))
             }
             Section("同学一起记录") {
                 destination(.cat, "认识校园猫，补充故事与救助进展")
                 destination(.dish, "按价格、排队和口碑挑选下一餐")
                 destination(.place, "找打印店、补卡点和雨天路线")
-                NavigationLink { CampusYearView() } label: {
+                UniNavigationLink { CampusYearView() } label: {
                     Label("我的学期与年度报告", systemImage: "calendar.badge.checkmark")
                 }
             }
             Section {
-                NavigationLink {
+                UniNavigationLink {
                     CampusBoard(kind: .poll, scope: "mine")
                 } label: {
                     Label("我的投稿", systemImage: "tray.full")
                 }
                 if canReview {
-                    NavigationLink {
+                    UniNavigationLink {
                         CampusBoard(kind: .poll, scope: "queue")
                     } label: {
                         Label("校园审核", systemImage: "person.badge.shield.checkmark")
@@ -142,7 +142,7 @@ private struct CampusLanding: View {
     }
 
     private func destination(_ kind: CampusKind, _ description: String) -> some View {
-        NavigationLink { CampusBoard(kind: kind) } label: {
+        UniNavigationLink { CampusBoard(kind: kind) } label: {
             Label {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(kind.label).uniFont(16, weight: .semibold)
@@ -334,10 +334,14 @@ struct CampusBoard: View {
         .toolbar {
             if searchable {
                 UniTopItem(placement:.topBarTrailing) {
-                    Button(finding ? "关闭搜索" : "搜索" + kind.label,systemImage:finding ? "xmark" : "magnifyingglass") {
+                    Button {
                         finding.toggle()
                         if !finding { keyword = "" }
-                    }.accessibilityIdentifier("campus.search")
+                    } label: {
+                        if finding { UniBarGlyph(.close) } else { Image(systemName: "magnifyingglass") }
+                    }
+                    .accessibilityLabel(finding ? "关闭搜索" : "搜索" + kind.label)
+                    .accessibilityIdentifier("campus.search")
                 }
             }
             if kind == .poll && scope.isEmpty {
@@ -355,15 +359,15 @@ struct CampusBoard: View {
                                 if canReview { pollPage = .queue }
                             }
                         }
-                    } label: { Image(systemName:"ellipsis.circle") }.accessibilityLabel("更多操作")
+                    } label: { UniBarGlyph(.more) }.accessibilityLabel("更多操作")
                     Button { requestingWorks=false; composing=true } label: {
                         Image(systemName:"plus")
                     }.accessibilityLabel("发起投票")
                 }
             }
         }
-        .navigationDestination(item: $mapTarget) { item in CampusDetail(id: item.id, canReview: canReview) }
-        .navigationDestination(item: $pollPage) { page in
+        .uniNavigationDestination(item: $mapTarget) { item in CampusDetail(id: item.id, canReview: canReview) }
+        .uniNavigationDestination(item: $pollPage) { page in
             if kind == .poll && scope.isEmpty && (page == .mine || canReview) {
                 CampusGate { CampusBoard(kind:.poll,scope:page.rawValue) }
             } else { UniFeedback("当前无法打开投票管理", systemImage:"lock") }
@@ -395,7 +399,7 @@ struct CampusBoard: View {
         .fullScreenCover(isPresented: $composing) {
             CampusComposer(kind: kind, suggested: requestingWorks && kind == .poll ? "摄影" : selection) { receipt = true }
         }
-        .alert("已提交审核", isPresented: $receipt) {
+        .uniAlert("已提交审核", isPresented: $receipt) {
             Button("知道了", role: .cancel) {}
         } message: { Text("你可以在校园共建的「我的投稿」里查看进度。") }
     }
@@ -427,7 +431,7 @@ struct CampusBoard: View {
             }
         }
         ForEach(rows) { item in
-            NavigationLink {
+            UniNavigationLink {
                 CampusDetail(id:item.id,canReview:canReview)
             } label: {
                 if item.kind == .poll && scope.isEmpty { CampusBallotPreview(item:item) }

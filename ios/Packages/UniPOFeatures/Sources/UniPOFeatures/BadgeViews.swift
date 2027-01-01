@@ -112,7 +112,7 @@ struct BadgeDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 UniTopItem(placement: .cancellationAction) {
-                    Button("关闭") {
+                    UniBarButton(.close) {
                         saveTask?.cancel()
                         dismiss()
                     }

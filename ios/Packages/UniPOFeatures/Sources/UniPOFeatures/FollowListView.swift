@@ -53,7 +53,7 @@ struct FollowListView: View {
             .navigationTitle(target.kind.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                UniTopItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } }
+                UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() } }
             }
             .task(id: viewer) {
                 mutation = nil

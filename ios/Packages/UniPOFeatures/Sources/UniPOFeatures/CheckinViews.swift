@@ -450,7 +450,7 @@ struct OrganizerCheckinView: View {
             .background(UniColor.paper)
             .navigationTitle("签到码")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } } }
+            .toolbar { UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() } } }
             .task(id: "\(phase == .active)-\(activity.id)") {
                 state = nil
                 if phase == .active, auth.isAuthenticated { await refreshLoop() }
@@ -555,7 +555,7 @@ struct WalletScreen: View {
             }
             .navigationTitle("金币")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } } }
+            .toolbar { UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() } } }
             .refreshable { await load() }
             .task { await load() }
         }

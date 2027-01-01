@@ -68,6 +68,16 @@ class IOSAppearanceTests(unittest.TestCase):
                     with self.subTest(mode=mode, role=role, base=base):
                         self.assertContrast(self.colors[role][mode], self.colors[base][mode])
 
+    def test_chat_ink_and_retired_interface_swatches(self):
+        for mode in (0, 1):
+            self.assertContrast(self.colors["sentInk"][mode], self.colors["sentBubble"][mode], 7.0)
+        for name in ("MessagesView", "RoomTranscript"):
+            self.assertUses(source(name), "UniColor.sentInk", "UniColor.sentBubble")
+        forbidden = {"305FA2", "365F9E", "315F9F", "5786C5", "5E7848"}
+        for path in PACKAGES.glob("UniPO*/Sources/*/*.swift"):
+            values = {v.upper() for v in re.findall(HEX + r"(?![a-fA-F0-9])", path.read_text(encoding="utf-8"))}
+            self.assertFalse(forbidden & values, path.name)
+
     def test_enabled_buttons_include_tint_over_both_actual_surfaces(self):
         interaction = source("Interaction", "UniPOUI")
         self.assertUses(interaction,

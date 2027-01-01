@@ -53,7 +53,7 @@ struct ActivityDiaryRow: View {
 
     var body: some View {
         VStack(spacing:0) {
-            NavigationLink {
+            UniNavigationLink {
                 DiaryDay(day:start,owner:owner).id(owner)
             } label: {
                 HStack(spacing:12) {

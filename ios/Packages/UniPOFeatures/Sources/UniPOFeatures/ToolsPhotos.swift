@@ -120,7 +120,7 @@ struct ToolPhotos: View {
             NavigationStack {
                 ToolText(initial: text ?? "", onEdit: { text = $0 })
                     .navigationTitle("校对识别结果").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { UniTopItem(placement: .confirmationAction) { Button("返回") { showingText = false } } }
+                    .toolbar { UniTopItem(placement: .topBarLeading) { UniBarButton(.back) { showingText = false } } }
             }
         }
         .toolFlow(work)
@@ -174,7 +174,7 @@ struct ToolPhotos: View {
                 } label: {
                     Label(text == nil ? "提取中英文文字" : "重新识别当前图片", systemImage: "text.viewfinder")
                 }
-                .confirmationDialog("识别成功后将替换上次校对的文字。", isPresented: $replacingText,
+                .uniConfirmationDialog("识别成功后将替换上次校对的文字。", isPresented: $replacingText,
                                     titleVisibility: .visible) {
                     Button("重新识别", role: .destructive) { recognize() }
                 }

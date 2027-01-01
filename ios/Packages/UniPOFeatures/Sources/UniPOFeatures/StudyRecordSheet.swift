@@ -85,10 +85,10 @@ struct StudyRecordSheet: View {
                     Button("保存") { submit(delete:false) }.disabled(!acceptable)
                 }
             }
-            .confirmationDialog("删除后这次投入和文字会一并清除",isPresented:$removing,titleVisibility:.visible) {
+            .uniConfirmationDialog("删除后这次投入和文字会一并清除",isPresented:$removing,titleVisibility:.visible) {
                 Button("删除记录",role:.destructive) { submit(delete:true) }
             }
-            .confirmationDialog("放弃这次修改？",isPresented:$discarding,titleVisibility:.visible) {
+            .uniConfirmationDialog("放弃这次修改？",isPresented:$discarding,titleVisibility:.visible) {
                 Button("放弃",role:.destructive) { dismiss() }
             }
         }

@@ -53,7 +53,7 @@ struct CampusDetail: View {
                 UniTopItem(placement: .topBarTrailing) { CardTrigger(link: .entry(id), title: item.title, detail: item.kind.label) }
             }
         }
-        .navigationDestination(item:$openChoice) { choice in
+        .uniNavigationDestination(item:$openChoice) { choice in
             CampusDetail(id:choice.id,canReview:canReview)
         }
     }
@@ -120,7 +120,7 @@ struct CampusDetail: View {
         activeDetail
             .fullScreenCover(isPresented: $composing) { contributionForm }
             .fullScreenCover(isPresented: $resubmitting) { resubmissionForm }
-            .alert("撤回这条投稿？", isPresented: $confirmWithdraw) {
+            .uniAlert("撤回这条投稿？", isPresented: $confirmWithdraw) {
                 Button("撤回", role: .destructive) { Task { await decide("WITHDRAW") } }
                 Button("保留", role: .cancel) {}
             } message: { Text(withdrawalMessage) }
@@ -142,13 +142,13 @@ struct CampusDetail: View {
 
     var body: some View {
         editableDetail
-            .alert("确认投票？", isPresented: showingVote, presenting: confirmVote) { choice in
+            .uniAlert("确认投票？", isPresented: showingVote, presenting: confirmVote) { choice in
                 Button("确认") { Task { await vote(choice.id) } }
                 Button("取消", role: .cancel) {}
             } message: { choice in
                 Text("将支持「\(choice.title)」。每场只能投一票，提交后无法更改。")
             }
-            .alert("校园共建", isPresented: showingReceipt) {
+            .uniAlert("校园共建", isPresented: showingReceipt) {
                 Button("好") {}
             } message: { Text(receipt ?? "") }
     }
@@ -215,7 +215,7 @@ struct CampusDetail: View {
                 }
             }
             if let parentID = entry.parentId, entry.live || reviewer {
-                NavigationLink("查看所属主题") { CampusDetail(id: parentID, canReview: canReview) }
+                UniNavigationLink("查看所属主题") { CampusDetail(id: parentID, canReview: canReview) }
             }
         }
     }
@@ -284,7 +284,7 @@ struct CampusDetail: View {
                             }.disabled(!canVote)
                         }
                     } else {
-                        NavigationLink {
+                        UniNavigationLink {
                             CampusDetail(id: child.id, canReview: canReview)
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {
@@ -340,7 +340,7 @@ struct CampusDetail: View {
     @ViewBuilder private func resultLine(_ standing:CampusStanding,total:Int) -> some View {
         let choice = standing.choice
         if choice.imageUrl != nil || !choice.body.isEmpty {
-            NavigationLink { CampusDetail(id:choice.id,canReview:canReview) } label: {
+            UniNavigationLink { CampusDetail(id:choice.id,canReview:canReview) } label: {
                 CampusBallotResult(standing:standing,total:total)
             }
         } else {
@@ -563,7 +563,7 @@ private struct CampusOpenChoice: View {
             }
         }
         .padding(.vertical,5)
-        .contextMenu { Button(action:inspect) { Label("查看详情",systemImage:"doc.text") } }
+        .uniContextMenu { Button(action:inspect) { Label("查看详情",systemImage:"doc.text") } }
     }
 
     private var answer: some View {

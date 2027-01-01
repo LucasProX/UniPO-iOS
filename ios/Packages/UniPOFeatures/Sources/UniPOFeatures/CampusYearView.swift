@@ -221,7 +221,7 @@ private struct CampusMemoryCard: View {
         .padding(28)
         .frame(width: 365)
         .background(
-            LinearGradient(colors: [UniColor.artInk, UniColor.artNavy, Color(hex: 0x354D69)],
+            LinearGradient(colors: [UniColor.artInk, UniColor.artNavy, Color(hex: 0x472885)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
         )
     }

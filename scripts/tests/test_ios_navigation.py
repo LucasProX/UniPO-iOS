@@ -136,24 +136,55 @@ class PagePresentationTests(unittest.TestCase):
         interaction = (ui / "Interaction.swift").read_text(encoding="utf-8-sig")
         for control in ("UniTopItem", "UniTopGroup", "UniAction", "UniChoiceBar", "UniEditor"):
             self.assertIn(f"struct {control}", interaction)
-        self.assertNotIn(".sharedBackgroundVisibility(.hidden)", interaction)
-        self.assertEqual(interaction.count(".sharedBackgroundVisibility(.automatic)"), 2)
-        self.assertGreaterEqual(interaction.count("content.buttonStyle(.automatic)"), 2)
+        self.assertNotIn(".sharedBackgroundVisibility(.automatic)", interaction)
+        self.assertEqual(interaction.count(".sharedBackgroundVisibility(.hidden)"), 1)
+        self.assertIn("content.tint(UniColor.inkSoft).buttonStyle(UniTopAction())", interaction)
+        self.assertIn("UniTopItem(placement: placement)", interaction.split("struct UniTopGroup", 1)[1])
         bar = interaction.split("struct UniChoiceBar", 1)[1].split("struct UniEditor", 1)[0]
         self.assertIn("isAccessibilitySize", bar)
         self.assertIn("ScrollView(.horizontal", bar)
-        self.assertIn("matchedGeometryEffect", bar)
+        self.assertIn(".uniTabMark(active)", bar)
+        self.assertIn(".uniTabRail(", bar)
         self.assertIn(".isSelected", bar)
         self.assertIn(".accessibilityLabel(title)", bar)
         for filename in ("MarketBrowser", "ChannelSpace", "ChannelLibrary", "ChannelComposer"):
             self.assertIn("UniChoiceBar(", (FEATURES / (filename + ".swift")).read_text(encoding="utf-8-sig"))
+
+    def test_native_navigation_and_app_drawn_actions_do_not_compete(self):
+        ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
+        chrome = (ui / "UniNavigation.swift").read_text(encoding="utf-8-sig")
+        for marker in (".navigationBarBackButtonHidden(true)", "UniBarButton(.back)", "UniBarGlyph(kind)",
+                       "interactivePopGestureRecognizer", "interactiveContentPopGestureRecognizer",
+                       "gestureRecognizerShouldBegin", "guard !protected", "restore()"):
+            self.assertIn(marker, chrome)
+        for path, code in app_sources():
+            if path.name == "UniNavigation.swift":
+                continue
+            with self.subTest(component=path.name):
+                self.assertNotRegex(code, r"(?m)^\s*(?:return\s+)?NavigationLink\s*[(\{]")
+                self.assertNotRegex(code, r"\.navigationDestination\s*\(")
+        root = (FEATURES / "RootView.swift").read_text(encoding="utf-8-sig")
+        self.assertIn(".allowsHitTesting(!showCompose)", root)
+        self.assertNotRegex(root, r"fullScreenCover\(isPresented:\s*\$showCompose")
+        panel = (FEATURES / "PublishMenu.swift").read_text(encoding="utf-8-sig")
+        for marker in ("PublishOutline", "dismissDrag", "min(limit, menuHeight)",
+                       "accessibilityAction(.escape)", ".fullScreenCover(item:$route"):
+            self.assertIn(marker, panel)
+        trial = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        for action in ("wall.item.chat", "search.compact.open", "market.layout", "inbox.actions.close",
+                       "circle.file.disclosure.832", "group.history.disclosure", "time.minute",
+                       "study.route.step.", "passport.daily", "unipo.dialog", "unipo.menu", "edgeBack(app)"):
+            self.assertIn(action, trial)
 
     def test_content_controls_keep_accessible_custom_surfaces(self):
         ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
         for path, source in app_sources():
             with self.subTest(file=path.name):
                 active = re.sub(r"(?m)^\s*//.*$", "", source)
-                self.assertNotRegex(active, r"\b(?:Picker|DatePicker|Stepper|Slider|ProgressView|ContentUnavailableView)\s*[\.\(\{]")
+                self.assertNotRegex(active, r"\b(?:Picker|DatePicker|Stepper|ProgressView|ContentUnavailableView)\s*[\.\(\{]")
+                if path != ui / "UniRangeControl.swift":
+                    self.assertNotRegex(active, r"\bSlider\s*[\.\(\{]")
+                self.assertNotRegex(active, r"\.(?:glassEffect|glassProminent|glass)\b|\.(?:popover|alert|confirmationDialog|contextMenu)\s*\(|\.contextMenu\s*\{")
                 self.assertNotRegex(active, r"\.searchable\s*\(|\.textFieldStyle\(\s*\.roundedBorder")
                 self.assertNotRegex(active, r"\.listStyle\(\s*\.insetGrouped|\.background\(\s*\.bar\s*\)")
                 if path.parent == FEATURES:
@@ -166,6 +197,8 @@ class PagePresentationTests(unittest.TestCase):
             self.assertIn(part, feedback)
         self.assertNotIn("repeatForever", feedback)
         slider = (ui / "UniRangeControl.swift").read_text(encoding="utf-8-sig")
+        self.assertEqual(slider.count("Slider(value: amount, in: bounds"), 2)
+        self.assertIn("onEditingChanged: editingChanged", slider)
         self.assertIn("accessibilityAdjustableAction", slider)
         self.assertIn(".accessibilityValue(Text(spokenValue))", slider)
         self.assertNotIn("(fraction * 100)", slider)
@@ -228,11 +261,14 @@ class PagePresentationTests(unittest.TestCase):
 
     def test_quick_menus_are_anchored_and_cancel_on_identity_changes(self):
         controls = (IOS / "Packages/UniPOUI/Sources/UniPOUI/UniMenu.swift").read_text(encoding="utf-8-sig")
-        for expected in ("attachmentAnchor: .rect(.bounds)", ".presentationCompactAdaptation(.popover)",
-                         "ScrollView", "idealHeight: desired", ".onDisappear(perform: finish)",
-                         ".onChange(of: viewer)", "openedFor == viewer", "phase == .active",
-                         ".onDisappear(perform: cancel)", "minHeight: 46"):
+        for expected in (".uniCommandLayer(", "LongPressGesture(", "allowed, enabled, phase == .active",
+                         "accessibilityAction", "minHeight: compact ? 44 : 46"):
             self.assertIn(expected, controls)
+        panel = (IOS / "Packages/UniPOUI/Sources/UniPOUI/UniCommandLayer.swift").read_text(encoding="utf-8-sig")
+        for expected in ("ScrollView", "private var owner:", "page.addChild(controller)",
+                         ".onChange(of: viewer)", "openedFor == viewer", "phase == .active",
+                         ".onChange(of: enabled)", ".onChange(of: phase)", "dispose()", ".onDisappear"):
+            self.assertIn(expected, panel)
         for path, source in app_sources():
             with self.subTest(file=path.name):
                 self.assertNotRegex(source, r"\bMenu\s*[\(\{]")
@@ -303,7 +339,7 @@ class PagePresentationTests(unittest.TestCase):
     def test_motion_palette_is_ordered_and_respects_reduced_motion(self):
         ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
         theme = (ui / "Theme.swift").read_text(encoding="utf-8-sig")
-        times = dict(re.findall(r"static let (feedback|change|transition)\s*=\s*Animation\.linear\(\s*duration:\s*([0-9.]+)", theme))
+        times = dict(re.findall(r"static let (feedback|change|transition)\s*=\s*Animation\.(?:linear\(\s*|timingCurve\([0-9., ]+)duration:\s*([0-9.]+)", theme))
         self.assertEqual(times.keys(), {"feedback", "change", "transition"})
         self.assertTrue(0 < float(times["feedback"]) < float(times["change"]) < float(times["transition"]))
         interaction = (ui / "Interaction.swift").read_text(encoding="utf-8-sig")
@@ -333,7 +369,7 @@ class PagePresentationTests(unittest.TestCase):
         self.assertLess(extra.index('choose(app,id:11,'), extra.index("checkMoments(app,school:school)"))
         self.assertLess(extra.index('"light"'), extra.index("checkMoments(app,school:school)"))
         catalogue = capture_names()
-        self.assertEqual(len(catalogue), 67)
+        self.assertEqual(len(catalogue), 79)
         self.assertEqual(catalogue[24:29], ("trial-25-moments.png", "trial-26-room-dark.png", "trial-27-publish.png",
                                          "trial-28-options.png", "trial-29-letter-wall.png"))
         wall = contents.split("tap(mailbox)", 1)[1].split('back(app, "表白墙"', 1)[0]
@@ -358,7 +394,7 @@ class PagePresentationTests(unittest.TestCase):
 
     def test_deeper_journey_shows_content_and_preserves_source_identity(self):
         test = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
-        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,68)])
+        self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,80)])
         self.assertEqual(test.count("app.screenshot()"), 1)
         for detail in ("group.info.members", "group.info.files", "chat.file.preview", "circle.file.832",
                        "market.saved.801", "course.editor.name", "activity.roster.summary", "passport.level",

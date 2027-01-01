@@ -65,13 +65,13 @@ private struct TeamPrivacy: ViewModifier {
                                         .navigationBarTitleDisplayMode(.inline)
                                         .toolbar {
                                             UniTopItem(placement:.cancellationAction) {
-                                                Button("关闭") {
+                                                UniBarButton(.close) {
                                                     if confirmDiscard { confirming = true }
                                                     else { close() }
                                                 }.accessibilityIdentifier("team.verification.close")
                                             }
                                         }
-                                        .confirmationDialog("未保存的修改可能丢失，仍要关闭吗？",
+                                        .uniConfirmationDialog("未保存的修改可能丢失，仍要关闭吗？",
                                                             isPresented:$confirming,titleVisibility:.visible) {
                                             Button("关闭页面",role:.destructive,action:close)
                                             Button("留在此页",role:.cancel) {}
@@ -125,7 +125,7 @@ struct OrganizationLink: View {
         }
     }
     var body: some View {
-        NavigationLink { StudentOrganizationView(organization: organization) } label: {
+        UniNavigationLink { StudentOrganizationView(organization: organization) } label: {
             HStack(spacing:12) {
                 ServiceGlyph(emblem,size:22).frame(width:42,height:42)
                     .background(UniColor.paper,in:RoundedRectangle(cornerRadius:12,style:.continuous))
@@ -212,7 +212,7 @@ struct StudentTeamsView: View {
             }
         }
         .navigationTitle("学生组织").navigationBarTitleDisplayMode(.inline)
-        .toolbar { UniTopItem(placement:.topBarTrailing) { NavigationLink("申请身份") { GovernanceView() } } }
+        .toolbar { UniTopItem(placement:.topBarTrailing) { UniNavigationLink("申请身份") { GovernanceView() } } }
         .refreshable { await load() }
         .modifier(TeamPrivacy(authorized:visible,failure:problem) { Task { await load() } })
         .task(id:watcher) {
@@ -397,7 +397,7 @@ struct StudentOrganizationView: View {
             await load()
         }
         .fullScreenCover(item:$sheet) { form in formPage(form) }
-        .alert("归档空缺职位？", isPresented:Binding(get:{archive != nil},set:{ if !$0 { archive = nil } }),presenting:archive) { job in
+        .uniAlert("归档空缺职位？", isPresented:Binding(get:{archive != nil},set:{ if !$0 { archive = nil } }),presenting:archive) { job in
             Button("归档",role:.destructive) { Task { await archivePosition(job) } }
             Button("取消",role:.cancel) {}
         } message: { job in Text("归档后不再显示「\(job.title)」。") }
@@ -523,7 +523,7 @@ struct StudentOrganizationView: View {
                 }.accessibilityIdentifier("activity.team.search")
             }
             ForEach(events) { event in
-                NavigationLink {
+                UniNavigationLink {
                     // Always fetch the current role for this event before exposing any management actions.
                     ActivityDetailView(activityID:event.id,showsClose:false) { updated in
                         guard visible, updated.teamId == organization.id, updated.id == event.id else { return }

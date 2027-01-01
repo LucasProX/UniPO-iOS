@@ -111,7 +111,7 @@ struct ChannelThread: View {
                 .accessibilityLabel("返回 \(circle.name)")
                 .accessibilityIdentifier("circle.thread.origin.\(group)")
         } else {
-            NavigationLink { ChannelSpace(id: group) } label: { originLabel(circle) }
+            UniNavigationLink { ChannelSpace(id: group) } label: { originLabel(circle) }
                 .buttonStyle(TactileButton())
                 .accessibilityLabel("进入 \(circle.name)")
         }

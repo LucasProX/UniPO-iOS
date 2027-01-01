@@ -16,7 +16,7 @@ private enum ToolWordEngine {
         style.lineSpacing = 4
         style.paragraphSpacing = 8
         let ink = UIColor(red: 0.043, green: 0.059, blue: 0.09, alpha: 1)
-        let blue = UIColor(red: 0.11, green: 0.29, blue: 0.71, alpha: 1)
+        let blue = UIColor(red: 0.376, green: 0.251, blue: 0.824, alpha: 1)
         func append(_ line: String, size: CGFloat, weight: UIFont.Weight, color: UIColor) {
             value.append(NSAttributedString(string: line + "\n", attributes: [
                 .font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color, .paragraphStyle: style
@@ -59,7 +59,7 @@ private enum ToolWordEngine {
                     renderer.beginPage()
                     let ctx = renderer.cgContext
                     ctx.saveGState()
-                    ctx.setFillColor(UIColor(red: 0.18, green: 0.42, blue: 1, alpha: 1).cgColor)
+                    ctx.setFillColor(UIColor(red: 0.424, green: 0.29, blue: 0.894, alpha: 1).cgColor)
                     ctx.fill(CGRect(x: 44, y: 32, width: 48, height: 3))
                     ctx.textMatrix = .identity
                     ctx.translateBy(x: 0, y: page.height)

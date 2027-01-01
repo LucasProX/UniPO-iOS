@@ -16,44 +16,57 @@ struct RoomPollTile: View {
     let title: String
     let poll: RoomPoll
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var size
+    private var tone: UniInsetAccent { poll.mode == .time ? .peach : .iris }
 
     var body: some View {
-        TimelineView(.periodic(from:.now,by:30)) { tick in
-            VStack(alignment:.leading,spacing:8) {
-                HStack {
-                    Label(poll.caption(tick.date),systemImage:poll.symbol)
-                        .font(.subheadline.weight(.semibold))
-                    Spacer(minLength:6)
-                    if !poll.selected.isEmpty { Image(systemName:"checkmark.circle.fill").accessibilityLabel("我已参与") }
-                }.foregroundStyle(poll.accent)
-                Text(verbatim:title).lineLimit(3).font(.headline).foregroundStyle(.primary)
+        TimelineView(.periodic(from: .now, by: 30)) { tick in
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 9) {
+                    if !size.isAccessibilitySize {
+                        UniInsetIcon(poll.symbol, accent: tone, size: 32)
+                    }
+                    Text(poll.caption(tick.date)).font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 0)
+                    if !poll.selected.isEmpty {
+                        Image(systemName: "checkmark.circle.fill").accessibilityLabel("我已参与")
+                    }
+                }.foregroundStyle(tone.ink)
+                Text(verbatim: title).lineLimit(size.isAccessibilitySize ? nil : 3)
+                    .font(.headline).foregroundStyle(UniColor.ink)
                 if let fixed = poll.decision {
-                    Text(fixed.title(minutes:poll.minutes)).font(.subheadline.weight(.medium)).foregroundStyle(poll.accent)
+                    Text(fixed.title(minutes: poll.minutes)).font(.subheadline.weight(.medium)).foregroundStyle(tone.ink)
                 } else {
-                    Text("\(poll.voters) 人参与  ·  " + (poll.ended(at:tick.date) ?
+                    Text("\(poll.voters) 人参与  ·  " + (poll.ended(at: tick.date) ?
                         "共 \(poll.options.count) 项" : ActivityTime.short(poll.endsAt) + " 截止"))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(UniColor.secondary)
                 }
-                HStack {
-                    let maximum = Double(max(1,poll.options.map(\.votes).max() ?? 0))
-                    HStack(alignment:.bottom,spacing:3) {
-                        ForEach(poll.options) { option in
-                            Capsule().fill(poll.accent.opacity(option.selected || option.number == poll.chosen ? 1 : 0.35))
-                                .frame(width:5,height:CGFloat(4 + 14*Double(option.votes)/maximum))
-                                .animation(reduced ? nil : UniMotion.transition,value:option.votes)
-                        }
-                    }.frame(height:18,alignment:.bottom).accessibilityHidden(true)
-                    Spacer(minLength:6)
-                    Text(poll.ended(at:tick.date) ? "查看结果" : (!poll.selected.isEmpty ? "查看投票" :
+                HStack(spacing: 6) {
+                    if !size.isAccessibilitySize { bars }
+                    Spacer(minLength: 0)
+                    Text(poll.ended(at: tick.date) ? "查看结果" : (!poll.selected.isEmpty ? "查看投票" :
                         (poll.mode == .time ? "选择时段" : "参与投票")))
-                    Image(systemName:"chevron.right").font(.caption)
-                }.font(.footnote.weight(.semibold)).foregroundStyle(poll.accent).padding(.top,4)
+                    Image(systemName: "chevron.forward").font(.caption).accessibilityHidden(true)
+                }
+                .font(.footnote.weight(.semibold)).foregroundStyle(UniColor.link).padding(.top, 4)
             }
-            .multilineTextAlignment(.leading).padding(14).frame(maxWidth:285,alignment:.leading)
-            .background(LinearGradient(colors:[poll.accent.opacity(0.09),.clear],startPoint:.topLeading,endPoint:.center))
-            .background(UniColor.surface)
-            .clipShape(RoundedRectangle(cornerRadius:17,style:.continuous))
+            .multilineTextAlignment(.leading).padding(14)
+            .frame(maxWidth: size.isAccessibilitySize ? .infinity : 285, alignment: .leading)
+            .uniInsetCard(tone, radius: 20)
         }
+    }
+
+    private var bars: some View {
+        let maximum = Double(max(1, poll.options.map(\.votes).max() ?? 0))
+        return HStack(alignment: .bottom, spacing: 3) {
+            ForEach(poll.options) { option in
+                Capsule().fill(tone.illustration)
+                    .opacity(option.selected || option.number == poll.chosen ? 1 : 0.4)
+                    .frame(width: 5, height: CGFloat(4 + 14 * Double(option.votes) / maximum))
+                    .animation(reduced ? nil : UniMotion.transition, value: option.votes)
+            }
+        }
+        .frame(height: 18, alignment: .bottom).accessibilityHidden(true)
     }
 }
 
@@ -131,7 +144,7 @@ struct RoomPollReader: View {
                 Text("只展示票数和你自己的选择。选择可以在截止前修改或撤回，退群后会移除你的票。"
                      + (poll.mode == .one ? "" : "每项占比按参与人数计算。"))
                     .font(.footnote).foregroundStyle(.secondary)
-                NavigationLink("查看消息上下文") { RoomWindowView(group:group,message:message) }.font(.footnote)
+                UniNavigationLink("查看消息上下文") { RoomWindowView(group:group,message:message) }.font(.footnote)
             }.padding(18)
         }
         .refreshable { await load() }
@@ -145,10 +158,10 @@ struct RoomPollReader: View {
                 }
             }
         }
-        .confirmationDialog("撤回我的选择？",isPresented:$withdraw,titleVisibility:.visible) {
+        .uniConfirmationDialog("撤回我的选择？",isPresented:$withdraw,titleVisibility:.visible) {
             Button("撤票",role:.destructive) { act(line,.vote([])) }
         } message: { Text("截止前还可以重新参与。") }
-        .confirmationDialog(candidates.isEmpty ? "结束投票？" : "确定一个时间并结束投票",
+        .uniConfirmationDialog(candidates.isEmpty ? "结束投票？" : "确定一个时间并结束投票",
                             isPresented:$finish,titleVisibility:.visible) {
             ForEach(candidates) { option in
                 Button(option.title(minutes:poll.minutes) + " · \(option.votes) 票") { act(line,.end(option.number)) }

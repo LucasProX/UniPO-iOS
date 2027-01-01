@@ -41,7 +41,6 @@ struct SchoolCalendarSection: View {
 struct SchoolBulletinsView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.accessibilityReduceMotion) private var still
-    @Namespace private var selectedShelf
     @State private var search: String
     @State private var shelf = BulletinShelf.all
     @Environment(\.scenePhase) private var phase
@@ -152,7 +151,7 @@ struct SchoolBulletinsView: View {
                 }
             }
         }
-        .navigationDestination(item:$applicationFor) { viewer in
+        .uniNavigationDestination(item:$applicationFor) { viewer in
             if auth.isAuthenticated && viewer == identity { GovernanceView() }
             else { UniFeedback("请重新确认当前校园身份", systemImage:"person.crop.circle.badge.questionmark") }
         }
@@ -173,7 +172,7 @@ struct SchoolBulletinsView: View {
             UniMenuOption("申请校园身份", systemImage:"person.badge.plus") {
                 if auth.isAuthenticated && viewer == identity { applicationFor = viewer }
             }
-        } label: { Image(systemName:"ellipsis.circle") }.accessibilityLabel("通知选项")
+        } label: { UniBarGlyph(.more) }.accessibilityLabel("通知选项")
     }
 
     private var filters: some View {
@@ -184,23 +183,18 @@ struct SchoolBulletinsView: View {
                         Text(tab.title).font(.subheadline.weight(shelf == tab ? .bold : .medium))
                             .foregroundStyle(shelf == tab ? UniColor.ink : UniColor.secondary)
                             .padding(.vertical,12).frame(minHeight:44)
-                            .overlay(alignment:.bottom) {
-                                if shelf == tab {
-                                    Capsule().fill(UniColor.link).frame(width:23,height:3)
-                                        .matchedGeometryEffect(id:"shelf",in:selectedShelf)
-                                }
-                            }
+                            .uniTabMark(shelf == tab)
                     }
                     .buttonStyle(TactileButton(scale:0.98))
                     .accessibilityAddTraits(shelf == tab ? .isSelected : [])
                 }
-            }.padding(.horizontal,18)
+            }.uniTabRail(width: 23, bottom: 1).padding(.horizontal,18)
             .animation(still ? nil : UniMotion.change,value:shelf)
         }
     }
 
     private func bulletinLink(_ item: SchoolBulletin,at now: Date) -> some View {
-        NavigationLink { BulletinReader(id:item.id) } label: { BulletinLine(item:item,now:now) }
+        UniNavigationLink { BulletinReader(id:item.id) } label: { BulletinLine(item:item,now:now) }
             .accessibilityIdentifier("bulletin.open.\(item.id)")
     }
 
@@ -500,13 +494,13 @@ struct BulletinReader: View {
                     Text(item.evidence).lineSpacing(4).foregroundStyle(UniColor.inkSoft).textSelection(.enabled)
                     let topics = GuideQuestion(item.title).topics
                     if let topic = topics.first {
-                        NavigationLink { GuideByID(id:topic) } label: {
+                        UniNavigationLink { GuideByID(id:topic) } label: {
                             Label("这件事对我有多重要？",systemImage:"book")
                         }
                     }
                     if active, let reminder = CampusAppointment.deadline(item,at:now)?.reminder, let owner = auth.profile?.id {
                         DiaryAlertButton(reminder:reminder)
-                        NavigationLink { DiaryDay(day:reminder.date,owner:owner) } label: {
+                        UniNavigationLink { DiaryDay(day:reminder.date,owner:owner) } label: {
                             Label("在 UniPO 日历中查看",systemImage:"calendar")
                         }
                     }
@@ -812,7 +806,7 @@ struct BulletinEditor: View {
             .navigationTitle(form.version == 0 ? "发布校内通知" : "修订校内通知").navigationBarTitleDisplayMode(.inline)
             .disabled(saving)
             .toolbar {
-                UniTopItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(saving) }
+                UniTopItem(placement: .cancellationAction) { UniBarButton(.close) { dismiss() }.disabled(saving) }
                 UniTopItem(placement: .confirmationAction) {
                     if saving { UniBusy() }
                     else {
@@ -821,7 +815,7 @@ struct BulletinEditor: View {
                     }
                 }
             }
-            .confirmationDialog("确认\(form.state == "WITHDRAWN" ? "撤回通知" : "发布通知")？",
+            .uniConfirmationDialog("确认\(form.state == "WITHDRAWN" ? "撤回通知" : "发布通知")？",
                                 isPresented:$confirmation,titleVisibility:.visible) {
                 if form.state == "WITHDRAWN" {
                     Button("确认撤回",role:.destructive) { Task { await save() } }

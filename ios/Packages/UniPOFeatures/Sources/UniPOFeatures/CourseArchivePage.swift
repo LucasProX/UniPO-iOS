@@ -53,14 +53,14 @@ struct CourseArchivePage: View {
             .navigationTitle("历史版本")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                UniTopItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                UniTopItem(placement: .cancellationAction) { UniBarButton(.close) { dismiss() } }
                 if !versions.isEmpty {
                     UniTopItem(placement: .topBarTrailing) {
                         Button("清空", role: .destructive) { clearing = true }
                     }
                 }
             }
-            .confirmationDialog("清空历史版本？当前课表和提醒不变，旧版本无法找回。", isPresented: $clearing, titleVisibility: .visible) {
+            .uniConfirmationDialog("清空历史版本？当前课表和提醒不变，旧版本无法找回。", isPresented: $clearing, titleVisibility: .visible) {
                 Button("清空所有历史版本", role: .destructive) {
                     if !library.update({ $0.courseArchive = nil }) {
                         problem = library.error ?? "未能清空，请重试"
@@ -68,7 +68,7 @@ struct CourseArchivePage: View {
                     }
                 }
             }
-            .navigationDestination(isPresented: Binding(
+            .uniNavigationDestination(isPresented: Binding(
                 get: { selected != nil }, set: { if !$0 { selected = nil } }
             )) {
                 if let plan = selected {
@@ -78,7 +78,7 @@ struct CourseArchivePage: View {
                     }
                 }
             }
-            .alert("未能打开版本", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            .uniAlert("未能打开版本", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
                 Button("知道了") {}
             } message: { Text(problem ?? "") }
         }.environment(\.timeZone, StudyClock.calendar.timeZone)
@@ -149,21 +149,21 @@ private struct CourseRestorePage: View {
                 .padding().background(UniColor.surface)
             }
         }
-        .confirmationDialog("恢复这版课表？当前课表会保留为历史版本。系统日历里的副本不受影响。",
+        .uniConfirmationDialog("恢复这版课表？当前课表会保留为历史版本。系统日历里的副本不受影响。",
                             isPresented: $restoring, titleVisibility: .visible) {
             Button("确认恢复") {
                 do { try library.restoreTimetable(preview); done(true) }
                 catch { issue = error.localizedDescription; library.error = nil }
             }
         }
-        .confirmationDialog("删除这个版本？当前课表不变，删除后无法找回。",
+        .uniConfirmationDialog("删除这个版本？当前课表不变，删除后无法找回。",
                             isPresented: $deleting, titleVisibility: .visible) {
             Button("删除这个版本", role: .destructive) {
                 if library.update({ $0.courseArchive?.remove(id: preview.id) }) { done(false) }
                 else { issue = library.error ?? "删除失败，请重试"; library.error = nil }
             }
         }
-        .alert("未能保存", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
+        .uniAlert("未能保存", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
             Button("重新核对") { done(false) }
         } message: { Text(issue ?? "") }
     }

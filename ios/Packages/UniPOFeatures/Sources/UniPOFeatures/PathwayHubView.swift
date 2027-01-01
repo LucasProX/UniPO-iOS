@@ -105,7 +105,7 @@ private struct PathwayHome: View {
                     if map.watchAvailable == true {
                         let updates=map.watched().filter { $0.hasUpdate() }.count
                         if tab == 2 || updates > 0 {
-                            NavigationLink { GuideWatchList(book:book) } label: {
+                            UniNavigationLink { GuideWatchList(book:book) } label: {
                                 HStack {
                                     Label("本校资料提醒",systemImage:updates > 0 ? "bell.badge.fill" : "bell")
                                     Spacer()
@@ -149,11 +149,11 @@ private struct PathwayHome: View {
                         if map.editor {
                             UniMenuOption { tool = .corrections } label: { Label("处理本校纠错",systemImage:"tray.full") }
                         }
-                    } label: { Image(systemName:"ellipsis.circle") }.accessibilityLabel("更多成长工具")
+                } label: { UniBarGlyph(.more) }.accessibilityLabel("更多成长工具")
                 }
             }
         }
-        .navigationDestination(item:$tool) { selected in
+        .uniNavigationDestination(item:$tool) { selected in
             switch selected {
             case .stories: AllPathwayStories(book:book)
             case .tracks: StudyHome(page:.tracks(nil))
@@ -249,7 +249,7 @@ private struct PathwayHome: View {
         case .steps: detail = ("行动步骤", "arrow.right.circle", first.stageStep(preview:stage.preview,now:now))
         case .plan: detail = ("我的计划", "calendar", first.stageStep(preview:false,now:now))
         }
-        return NavigationLink {
+        return UniNavigationLink {
             if next == .check, auth.profile?.schoolId != nil {
                 PathwayCheckView(book:book,topicID:first.id,fromGuide:false)
             } else {
@@ -289,7 +289,7 @@ private struct PathwayHome: View {
                     Text(stage.heading).font(.title3.bold()).foregroundStyle(UniColor.ink)
                         .fixedSize(horizontal:false,vertical:true).accessibilityAddTraits(.isHeader)
                 }
-                NavigationLink {
+                UniNavigationLink {
                     PathwayDetailView(book:book,topicID:first.id,previewYear:stage.preview ? stage.year : nil)
                 } label: {
                     VStack(alignment:.leading,spacing:9) {
@@ -320,7 +320,7 @@ private struct PathwayHome: View {
                 nextLink(first, stage: stage, next: next, now: now)
                 ForEach(stage.picks.dropFirst()) { other in
                     Divider()
-                    NavigationLink {
+                    UniNavigationLink {
                         PathwayDetailView(book:book,topicID:other.id,previewYear:stage.preview ? stage.year : nil)
                     } label: {
                         HStack(spacing:9) {
@@ -361,12 +361,12 @@ private struct PathwayHome: View {
         }
         let question=GuideQuestion(query)
         if category == "全部", question.compare, question.topics.count >= 2 {
-            NavigationLink {
+            UniNavigationLink {
                 StudyHome(page:.comparePair(question.topics[0],question.topics[1]))
             } label: { Label("对比这两项",systemImage:"scalemass").pathwaySurface() }
         }
         if category == "全部", let route=question.route {
-            NavigationLink {
+            UniNavigationLink {
                 StudyHome(page:.route(route))
             } label: { Label("看完整路线",systemImage:"point.topleft.down.to.point.bottomright.curvepath").pathwaySurface() }
         }
@@ -403,7 +403,7 @@ private struct PathwayHome: View {
         if !saved.isEmpty {
             DisclosureGroup {
                 ForEach(saved) { topic in
-                    NavigationLink {
+                    UniNavigationLink {
                         PathwayDetailView(book: book, topicID: topic.id)
                     } label: {
                         HStack(spacing: 10) {
@@ -453,7 +453,7 @@ private struct PathwayHome: View {
         let inspectPlan = tab == 2 && topic.plan?.state == "PLANNED" && next != .source &&
             topic.plan?.sourceChanged != true && topic.rule?.usable(at: now) != false
         let summary = topic.guideSummary(preview: previewYear != nil || tab == 1, planned: tab == 2, now: now)
-        return NavigationLink {
+        return UniNavigationLink {
             PathwayDetailView(book: book, topicID: topic.id, previewYear: previewYear, showSteps: inspectPlan)
         } label: {
             VStack(alignment: .leading, spacing: 9) {

@@ -92,7 +92,7 @@ enum CampusDestination: Hashable, Identifiable {
 extension View {
     @MainActor
     func campusPage(_ selection: Binding<CampusDestination?>, onReturn: (() -> Void)? = nil) -> some View {
-        navigationDestination(item: selection) { route in
+        uniNavigationDestination(item: selection) { route in
             route.page.toolbar(.visible, for: .navigationBar)
             .toolbar(.hidden, for: .tabBar)
         }
@@ -198,13 +198,20 @@ extension MessageSource {
         default: return "text.bubble"
         }
     }
-    var tint: Color {
+    var insetTone: UniInsetAccent {
+        guard route != nil else { return .neutral }
         switch type {
-        case "MARKET": return UniColor.warmLabel
-        case "GROUP": return UniColor.jade
-        case "RESOURCE": return ExchangeColor.green
-        case "CIRCLE": return UniColor.violet
-        default: return UniColor.link
+        case "MARKET": return .peach
+        case "GROUP": return .aqua
+        case "POST":
+            switch postKind {
+            case "LETTER", "BUDDY": return .rose
+            case "FOUND": return .peach
+            case "LOST": return .aqua
+            default: return .iris
+            }
+        default: return .iris
         }
     }
+    var tint: Color { insetTone.ink }
 }

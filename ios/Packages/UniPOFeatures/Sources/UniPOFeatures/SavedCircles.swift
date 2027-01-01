@@ -108,7 +108,7 @@ struct SavedCircles: View {
                 .swipeActions(edge:.trailing,allowsFullSwipe:false) {
                     Button("取消收藏") { Task { await remove(row) } }.tint(UniColor.gold)
                 }
-                .contextMenu {
+                .uniContextMenu {
                     Button { Task { await remove(row) } } label: { Label("取消收藏",systemImage:"bookmark.slash") }
                 }
                 .accessibilityAction(named:"取消收藏") { Task { await remove(row) } }

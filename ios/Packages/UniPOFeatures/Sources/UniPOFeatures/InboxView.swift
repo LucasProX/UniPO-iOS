@@ -17,6 +17,8 @@ struct InboxView: View {
     var onThreadChange: (Bool) -> Void = { _ in }
 
     @State private var section: Section = .messages
+    @State private var menu: InboxMenuSession?
+    @State private var inDetail = false
     // Only this viewer's filter survives a visit to a different section.
     @State private var unreadViewer: TeamViewer?
 
@@ -37,8 +39,35 @@ struct InboxView: View {
         // interchangeable stacks can miss the new root's appearance callbacks.
         MessagesView(initialConversationId: initialConversationId, embedded: true,
                      header: header, section: section, refreshNotices: showsInbox,
-                     unreadViewer: $unreadViewer, onThreadChange: onThreadChange)
+                     unreadViewer: $unreadViewer, onThreadChange: { shown in
+                         inDetail = shown
+                         if shown { menu = nil }
+                         onThreadChange(shown || menu != nil)
+                     })
         .background(UniColor.surface)
+        .allowsHitTesting(menu == nil)
+        .accessibilityHidden(menu != nil)
+        .overlay {
+            if let menu, menu.owner == TeamViewer(auth) {
+                InboxActions(origin: menu.origin, followers: newFollowers, invitations: groups.invitations) { pick in
+                    guard self.menu?.id == menu.id else { return }
+                    self.menu = nil
+                    guard menu.owner == TeamViewer(auth), paneVisible, phase == .active, !inDetail,
+                          !auth.isSessionRecoveryPending else { return }
+                    switch pick {
+                    case .friends: contacts = .friends
+                    case .followers: contacts = .followers
+                    case .create: directory = .create
+                    case .discover: directory = .discover
+                    case .invited: directory = .invited
+                    case nil: break
+                    }
+                }
+                .id(menu.id)
+            }
+        }
+        .onChange(of: menu != nil) { _, active in onThreadChange(inDetail || active) }
+        .onChange(of: paneVisible && phase == .active) { _, active in if !active { menu = nil } }
         .fullScreenCover(item:$contacts) { target in
             SchoolSheet { CampusGate { StudentDirectory(target) } }.environment(auth)
         }
@@ -47,13 +76,17 @@ struct InboxView: View {
         }
         .onChange(of: initialConversationId) { _, id in if id != nil { section = .messages } }
         .onChange(of: TeamViewer(auth)) { _, viewer in
+            menu = nil
             if unreadViewer != viewer { unreadViewer = nil }
         }
     }
 
     private var header: InboxHeader {
         InboxHeader(section:$section, contacts:$contacts, directory:$directory, reactions:reactions,
-                    alerts:alerts, groups:groups, newFollowers:newFollowers)
+                    alerts:alerts, groups:groups, newFollowers:newFollowers) { origin in
+            guard paneVisible, !inDetail, menu == nil else { return }
+            menu = InboxMenuSession(origin: origin, owner: TeamViewer(auth))
+        }
     }
 }
 
@@ -67,6 +100,8 @@ struct InboxHeader: View {
     let alerts: Int
     let groups: GroupCounter
     let newFollowers: Int
+    let showActions: (CGPoint) -> Void
+    @State private var actionOrigin = CGPoint.zero
     @Environment(\.dynamicTypeSize) private var typeSize
 
 
@@ -98,18 +133,16 @@ struct InboxHeader: View {
                     .padding(.horizontal,typeSize.isAccessibilitySize ? 3 : 10)
                     .frame(minWidth:44).contentShape(Rectangle())
                 }.foregroundStyle(.primary)
-                UniMenu {
-                    UniMenuOption("同校联系人",systemImage:"person.crop.rectangle") { contacts = .friends }
-                    UniMenuOption("新关注",systemImage:"person.badge.plus") { contacts = .followers }
-                    UniMenuOption("创建群聊",systemImage:"person.2.badge.plus") { directory = .create }
-                    UniMenuOption("发现校园群",systemImage:"magnifyingglass") { directory = .discover }
-                    UniMenuOption("收到的邀请",systemImage:"envelope") { directory = .invited }
-                } label: {
-                    Image(systemName:"plus").font(.system(size:16,weight:.bold))
-                        .foregroundStyle(UniColor.link).frame(width:30,height:30)
-                        .background(UniColor.blue.opacity(0.1),in:RoundedRectangle(cornerRadius:11,style:.continuous))
-                        .frame(width:44,height:44).contentShape(Rectangle())
-                }.accessibilityLabel("联系人与群聊操作").foregroundStyle(.primary)
+                Button { showActions(actionOrigin) } label: {
+                    InboxActionGlyph(open: false)
+                }
+                .onGeometryChange(for: CGPoint.self) { proxy in
+                    let frame = proxy.frame(in: .global)
+                    return CGPoint(x: frame.midX, y: frame.midY)
+                } action: { actionOrigin = $0 }
+                .buttonStyle(TactileButton())
+                .accessibilityLabel("联系人与群聊操作")
+                .accessibilityIdentifier("inbox.actions.open")
             }
             ViewThatFits(in:.horizontal) {
                 categories
@@ -139,9 +172,7 @@ struct InboxHeader: View {
                     }
                     .padding(.bottom,5)
                     .frame(minWidth:44,minHeight:44)
-                    .overlay(alignment:.bottom) {
-                        if selected { BoardInk().fill(UniColor.blue).frame(width:23,height:5).padding(.bottom,2) }
-                    }
+                    .uniTabMark(selected)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(TactileButton(scale:0.94))
@@ -150,7 +181,7 @@ struct InboxHeader: View {
                 .accessibilityValue(count > 0 ? "\(count) 条未读" : "")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
-        }.fixedSize(horizontal:true,vertical:false)
+        }.uniTabRail(width: 20, bottom: 3).fixedSize(horizontal:true,vertical:false)
     }
 }
 

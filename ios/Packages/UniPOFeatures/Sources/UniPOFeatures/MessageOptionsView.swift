@@ -46,13 +46,13 @@ struct MessageOptionsView: View {
         .navigationTitle("消息与订阅偏好")
         .toolbar(.hidden, for: .tabBar)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(changed || saving)
+        .uniBackProtected(changed || saving)
         .interactiveDismissDisabled(changed || saving)
         .toolbar {
             if changed || saving {
                 UniTopItem(placement: .topBarLeading) {
                     Button("取消") { discard = true }.disabled(saving)
-                        .confirmationDialog("放弃未保存的修改？", isPresented: $discard, titleVisibility: .visible) {
+                        .uniConfirmationDialog("放弃未保存的修改？", isPresented: $discard, titleVisibility: .visible) {
                             Button("放弃修改", role: .destructive) { dismiss() }
                             Button("继续编辑", role: .cancel) {}
                         }
@@ -67,7 +67,7 @@ struct MessageOptionsView: View {
                 }
             }
         }
-        .alert("偏好未保存", isPresented: Binding(
+        .uniAlert("偏好未保存", isPresented: Binding(
             get: { visible && issue != nil },
             set: { if !$0 { issue = nil } }
         )) {

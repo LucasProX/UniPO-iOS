@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Only the anchored presentation is provided by the system. Menu rows use
-/// the same typography, motion and selection colors as the rest of the page.
+/// Close the transient layer before handing a choice back to its source.
 private struct MenuChoiceKey: EnvironmentKey {
     static let defaultValue: (@escaping () -> Void) -> Void = { action in action() }
 }
@@ -10,7 +9,7 @@ private struct MenuViewerKey: EnvironmentKey {
     static let defaultValue = ""
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     var acceptMenuChoice: (@escaping () -> Void) -> Void {
         get { self[MenuChoiceKey.self] }
         set { self[MenuChoiceKey.self] = newValue }
@@ -27,14 +26,8 @@ public extension EnvironmentValues {
 
 public struct UniMenu<Choices: View, Trigger: View>: View {
     @Environment(\.scenePhase) private var phase
-    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.uniMenuViewer) private var viewer
-    @ScaledMetric(relativeTo: .body) private var width: CGFloat = 256
     @State private var showing = false
-    @State private var openedFor: String?
-    @State private var contentHeight: CGFloat = 152
-    @State private var pending: (() -> Void)?
     private let choices: Choices
     private let trigger: Trigger
 
@@ -45,78 +38,64 @@ public struct UniMenu<Choices: View, Trigger: View>: View {
 
     public var body: some View {
         Button {
-            guard enabled, phase == .active, !showing, pending == nil else { return }
-            openedFor = viewer
+            guard enabled, phase == .active, !showing else { return }
             showing = true
         } label: {
             trigger.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale: 0.975))
         .accessibilityHint("展开选项")
-        .popover(isPresented: $showing, attachmentAnchor: .rect(.bounds)) {
-            menuContent
-                .presentationCompactAdaptation(.popover)
-                .presentationBackground(UniColor.surface)
-                .onDisappear(perform: finish)
-        }
-        .onChange(of: phase) { _, now in if now != .active { cancel() } }
-        .onChange(of: viewer) { _, _ in cancel() }
-        .onChange(of: enabled) { _, now in if !now { cancel() } }
-        .onDisappear(perform: cancel)
+        .uniCommandLayer($showing, kind: .menu) { MenuRows(choices: choices) }
     }
+}
 
-    private var menuContent: some View {
-        let limit: CGFloat = heightClass == .compact ? 224 : 414
-        let desired = min(limit, max(56, contentHeight))
-        // A single scroll tree keeps an expanded second level open as the
-        // menu grows. Moving the content between two candidate trees would
-        // reset the branch state as soon as it no longer fits on screen.
-        return ScrollView {
-            rows.background {
-                GeometryReader { proxy in
-                    Color.clear.onChange(of: proxy.size.height, initial: true) { _, height in
-                        guard height.isFinite, height > 0 else { return }
-                        contentHeight = ceil(height)
-                    }
-                }
-            }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(idealWidth: min(310, width), maxWidth: min(310, width))
-        .frame(minHeight: 0, idealHeight: desired, maxHeight: desired)
-        .background(UniColor.surface)
-        .tint(UniColor.link)
-        .environment(\.acceptMenuChoice, select)
-    }
+private struct MenuRows<Choices: View>: View {
+    let choices: Choices
 
-    private var rows: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 1) { choices }
             .padding(6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .labelStyle(OptionLabelStyle())
             .textCase(nil)
+            .coordinateSpace(name: "unipo.menu.rows")
+    }
+}
+
+public extension View {
+    /// A long press claims the touch only after recognition. Normal taps,
+    /// scrolling, quick replies and row swipe actions remain available.
+    func uniContextMenu<Choices: View>(enabled: Bool = true,
+                                       @ViewBuilder _ choices: () -> Choices) -> some View {
+        modifier(LongPressMenu(allowed: enabled, choices: choices()))
+    }
+}
+
+private struct LongPressMenu<Choices: View>: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.scenePhase) private var phase
+    @State private var showing = false
+    let allowed: Bool
+    let choices: Choices
+
+    func body(content: Content) -> some View {
+        content
+            .highPriorityGesture(
+                LongPressGesture(minimumDuration: 0.44, maximumDistance: 10)
+                    .onEnded { _ in open() },
+                including: allowed && enabled ? .all : .subviews
+            )
+            .accessibilityAction(named: "更多操作", open)
+            .sensoryFeedback(.impact(weight: .light), trigger: showing) { _, now in now }
+            .uniCommandLayer($showing, kind: .menu) {
+                MenuRows(choices: choices).buttonStyle(UniCommandAction(dialog: false))
+            }
+            .onChange(of: allowed) { _, now in if !now { showing = false } }
     }
 
-    private func select(_ action: @escaping () -> Void) {
-        guard showing, pending == nil, openedFor == viewer, phase == .active, enabled else { return }
-        pending = action
-        showing = false
-    }
-
-    // Close the transient control before presenting a writer, permission
-    // prompt, navigation destination or file picker from the original page.
-    private func finish() {
-        let valid = enabled && phase == .active && openedFor == viewer
-        let action = pending
-        pending = nil
-        openedFor = nil
-        if valid { action?() }
-    }
-
-    private func cancel() {
-        pending = nil
-        openedFor = nil
-        showing = false
+    private func open() {
+        guard allowed, enabled, phase == .active, !showing else { return }
+        showing = true
     }
 }
 
@@ -137,24 +116,46 @@ private struct OptionLabelStyle: LabelStyle {
     }
 }
 
-private struct OptionPress: ButtonStyle {
+struct OptionPress: ButtonStyle {
+    @Environment(\.controlSize) private var controlSize
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .uniFont(15, weight: .medium)
+        let compact = controlSize == .small
+        return configuration.label
+            .uniFont(compact ? 19 : 15, weight: .medium)
             .foregroundStyle(configuration.role == .destructive ? UniColor.danger : UniColor.ink)
             .multilineTextAlignment(.leading)
             .lineLimit(nil)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+            .padding(.horizontal, compact ? 0 : 12).padding(.vertical, 9)
+            .frame(maxWidth: .infinity, minHeight: compact ? 44 : 46, alignment: compact ? .center : .leading)
             .background(configuration.isPressed ? UniColor.mist : .clear,
                         in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .opacity(enabled ? 1 : 0.47)
             .contentShape(Rectangle())
             .animation(reduced ? nil : UniMotion.feedback, value: configuration.isPressed)
+            .modifier(OptionArrival())
+    }
+}
+
+/// Use the laid-out row, not a model index. Optional actions, expanded
+/// branches, and the row of reactions therefore enter in reading order.
+private struct OptionArrival: ViewModifier {
+    @State private var index: Int?
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.onAppear {
+                        let y = proxy.frame(in: .named("unipo.menu.rows")).minY
+                        index = y.isFinite ? Int(min(6, max(0, y / 46))) : 0
+                    }
+                }
+            }
+            .modifier(UniEntry(index: index ?? 0, visible: index != nil))
     }
 }
 

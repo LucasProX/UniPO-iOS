@@ -40,7 +40,7 @@ struct UserProfileDestination: View {
                 NavigationStack {
                     ProfileView()
                         .toolbar {
-                            UniTopItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } }
+                            UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() } }
                         }
                 }
             } else {

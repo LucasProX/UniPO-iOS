@@ -6,7 +6,6 @@ import UniPOUI
 struct ActivityTabs: View {
     let tabs: [(String, String)]
     @Binding var selection: String
-    @Namespace private var indicator
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
@@ -39,12 +38,7 @@ struct ActivityTabs: View {
                         .foregroundStyle(selected ? UniColor.ink : UniColor.secondary)
                         .fixedSize()
                         .frame(minWidth: 44, minHeight: 46)
-                        .overlay(alignment: .bottom) {
-                            if selected {
-                                Capsule().fill(UniColor.actionFill).frame(width: 22, height: 3)
-                                    .matchedGeometryEffect(id: "activity", in: indicator)
-                            }
-                        }
+                        .uniTabMark(selected)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -52,7 +46,7 @@ struct ActivityTabs: View {
                 .accessibilityIdentifier("activity.tab." + pair.0)
                 .id(pair.0)
             }
-        }
+        }.uniTabRail(width: 22, bottom: 2)
         .padding(.horizontal, 18)
     }
 }
@@ -356,7 +350,7 @@ struct ActivityListView: View {
         .task(id:watch) { [snapshot = watch] in await observe(snapshot) }
         .navigationTitle(team != nil ? "本届组织活动" : initialTab == "organized" ? "我发布的活动" : "校园活动")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $selectedActivityID) { id in
+        .uniNavigationDestination(item: $selectedActivityID) { id in
             let initial = loaded == watch ? store.items.first(where: { $0.id == id }) : nil
             ActivityDetailView(activityID: id, initial: initial, showsClose: false) {
                 if loaded == watch, phase == .active, team == nil || $0.teamId == team { store.replace($0) }
@@ -365,7 +359,7 @@ struct ActivityListView: View {
         }
         .toolbar {
             if !pushed {
-                UniTopItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } }
+                UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() } }
             }
         }
     }
@@ -502,7 +496,7 @@ struct ActivityDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if showsClose {
-                UniTopItem(placement: .topBarTrailing) { Button("关闭") { dismiss() }.disabled(isWorking) }
+                UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() }.disabled(isWorking) }
             }
             if let activity = current {
                 UniTopItem(placement: .topBarTrailing) {
@@ -549,7 +543,7 @@ struct ActivityDetailView: View {
             cancelVersion = nil
             cancelReason = ""
         }
-        .confirmationDialog((current?.withdrawalLabel ?? "取消报名") + "？", isPresented: $confirmCancel, titleVisibility: .visible) {
+        .uniConfirmationDialog((current?.withdrawalLabel ?? "取消报名") + "？", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button(current?.withdrawalLabel ?? "取消报名", role: .destructive) { Task { await perform(cancel: true) } }
             Button("再想想", role: .cancel) {}
         } message: {
@@ -692,7 +686,7 @@ struct ActivityDetailView: View {
 
     @ViewBuilder private func organizer(_ event: ActivityView) -> some View {
         if let team = event.teamId, auth.isAuthenticated {
-            NavigationLink {
+            UniNavigationLink {
                 StudentOrganizationView(organization: StudentOrganization(id: team, name: event.organizerName))
             } label: {
                 organizerLabel(event, link: true)
@@ -793,25 +787,19 @@ struct ActivityDetailView: View {
 
     private func signupAction(_ activity: ActivityView) -> some View {
         HStack(spacing: 8) {
-            if isWorking {
-                UniBusy("提交中").frame(minHeight: 48)
-            } else if primaryEnabled(activity) {
-                Button {
-                    Task { await primaryAction(activity) }
-                } label: {
-                    Text(primaryTitle(activity)).uniFont(16, weight: .semibold)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 20).padding(.vertical, 12)
-                        .frame(minWidth: 118, minHeight: 50)
-                        .background(UniColor.actionFill, in: RoundedRectangle(cornerRadius: UniRadius.button, style: .continuous))
-                }
-                .buttonStyle(TactileButton(scale: 0.965))
-            } else {
-                Label(primaryTitle(activity), systemImage: statusSymbol(activity))
-                    .uniFont(15, weight: .semibold)
-                    .foregroundStyle(statusColor(activity))
-                    .fixedSize(horizontal: false, vertical: true)
+            let enabled = primaryEnabled(activity)
+            Button {
+                Task { await primaryAction(activity) }
+            } label: {
+                UniCommitLabel(primaryTitle(activity),
+                               systemImage: enabled ? nil : statusSymbol(activity),
+                               pending: isWorking, receipt: successes,
+                               minWidth: 118, height: 50,
+                               passiveInk: enabled ? nil : statusColor(activity))
             }
+            .buttonStyle(TactileButton(scale: 0.965, preserveBusyLabel: true))
+            .disabled(isWorking || !enabled)
+            .accessibilityIdentifier("activity.signup")
             if activity.canWithdraw {
                 UniMenu {
                     UniMenuOption(activity.withdrawalLabel, systemImage: "minus.circle", role: .destructive) {

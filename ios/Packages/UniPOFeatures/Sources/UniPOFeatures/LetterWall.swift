@@ -51,7 +51,7 @@ struct LetterWall: View {
         .navigationTitle(box.title).navigationBarTitleDisplayMode(.inline)
         .toolbar { UniTopGroup(placement: .topBarTrailing) { menu } }
         .postPage($selected, onReturn: list.returned)
-        .navigationDestination(item: $mailbox) { target in
+        .uniNavigationDestination(item: $mailbox) { target in
             CampusGate { LetterWall(box: target) }
         }
         .fullScreenCover(isPresented: $writing) {
@@ -94,7 +94,7 @@ struct LetterWall: View {
 
     @ViewBuilder private var menu: some View {
         if canReview {
-            NavigationLink("审核") { LetterDeskView() }.tint(ink)
+            UniNavigationLink("审核") { LetterDeskView() }.tint(ink)
         }
         if list.scope == scope && !rows.isEmpty {
             Button {
@@ -108,7 +108,7 @@ struct LetterWall: View {
                 UniMenuOption("我寄出的", systemImage: "paperplane") { mailbox = .mine }
                 UniMenuOption("我收藏的", systemImage: "bookmark") { mailbox = .saved }
                 UniMenuOption("写一封信", systemImage: "pencil.line") { write() }
-            } label: { Image(systemName: "ellipsis") }.accessibilityLabel("我的信箱")
+        } label: { UniBarGlyph(.more) }.accessibilityLabel("我的信箱")
         } else {
             Button(action: write) { Image(systemName: "pencil.line") }.accessibilityLabel("写一封").tint(ink)
         }

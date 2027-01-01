@@ -55,8 +55,8 @@ struct CardRecipients: View {
             .animation(reduced ? nil : UniMotion.change, value: sent)
             .sensoryFeedback(.success, trigger: sent) { _, next in next != nil }
             .navigationTitle("发给同学").navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
-            .alert("发送给\(pending?.peer.nickname ?? "")？",
+            .toolbar { UniTopItem(placement: .cancellationAction) { UniBarButton(.close) { dismiss() } } }
+            .uniAlert("发送给\(pending?.peer.nickname ?? "")？",
                    isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
                    presenting: pending) { item in
                 Button("发送") { Task { await send(item) } }
@@ -64,7 +64,7 @@ struct CardRecipients: View {
             } message: { _ in
                 Text("「" + card.title + "」\n只发送标题和校园链接，查看原文仍需权限。")
             }
-            .confirmationDialog("发送给「\(groupTarget?.title ?? "")」？",
+            .uniConfirmationDialog("发送给「\(groupTarget?.title ?? "")」？",
                                 isPresented:Binding(get:{ groupTarget != nil },set:{ if !$0 { groupTarget = nil } }),
                                 titleVisibility:.visible,presenting:groupTarget) { room in
                 Button("发到群里") { Task { await sendToGroup(room) } }
@@ -213,24 +213,32 @@ struct CardRecipients: View {
 struct CampusMessageCard: View {
     let card: CampusCard
     @Binding var route: CampusDestination?
+    @Environment(\.dynamicTypeSize) private var size
+
+    // Shared messages carry a label and title, not a live image or a price.
+    private var artwork: (symbol: String, tone: UniInsetAccent) {
+        switch card.target {
+        case .post: return ("text.bubble.fill", .iris)
+        case .market: return ("bag.fill", .peach)
+        case .group: return ("person.2.fill", .aqua)
+        case .channel: return ("circle.grid.2x2.fill", .iris)
+        case .discussion: return ("bubble.left.and.bubble.right.fill", .iris)
+        case .guide: return ("book.closed.fill", .iris)
+        case .practice: return ("target", .aqua)
+        case .activity: return ("calendar", .peach)
+        case .entry: return ("map.fill", .aqua)
+        case .bulletin: return ("megaphone.fill", .sun)
+        default: return ("link", .neutral)
+        }
+    }
 
     var body: some View {
-        Button {
-            route = .link(card.target)
-        } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                Color.clear.frame(height: 96).overlay {
-                    Image(CardMood.initial(card.target).art).resizable().scaledToFill()
-                }.clipped()
-                Text(card.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
-                    .multilineTextAlignment(.leading).lineLimit(3).padding(.horizontal, 14)
-                Divider()
-                Label("同学分享 · " + card.label, systemImage: "link")
-                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.bottom, 12)
-            }
-            .frame(maxWidth: 290, alignment: .leading)
-            .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 15))
-            .clipShape(RoundedRectangle(cornerRadius: 15))
-        }.buttonStyle(.plain)
+        Button { route = .link(card.target) } label: {
+            PostLinkCardLabel(symbol: artwork.symbol, kind: "同学分享 · " + card.label,
+                              title: card.title, tone: artwork.tone, titleLines: 3)
+                .frame(maxWidth: size.isAccessibilitySize ? .infinity : 290, alignment: .leading)
+        }
+        .buttonStyle(TactileButton(scale: 0.985))
+        .accessibilityHint("查看分享的内容")
     }
 }

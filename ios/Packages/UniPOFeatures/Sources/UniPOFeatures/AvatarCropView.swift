@@ -219,7 +219,7 @@ struct AvatarPickerButton<Label: View>: View {
                 }
             }
         }
-        .alert("无法打开这张照片", isPresented: $failed) {
+        .uniAlert("无法打开这张照片", isPresented: $failed) {
             Button("好", role: .cancel) {}
         } message: { Text("请换一张不超过 36 MB 的静态照片。") }
         .fullScreenCover(item: $cropImage, onDismiss: { selection = nil }) { crop in

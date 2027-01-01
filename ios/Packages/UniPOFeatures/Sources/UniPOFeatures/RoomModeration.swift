@@ -62,7 +62,7 @@ struct RoomModeration: View {
                 UniDirectory(.management) {
                     ForEach(list.rows) { item in
                         Section {
-                            NavigationLink {
+                            UniNavigationLink {
                                 RoomMessageView(group:timeline.id,message:item.message.id)
                             } label: {
                                 VStack(alignment:.leading,spacing:7) {
@@ -95,7 +95,7 @@ struct RoomModeration: View {
         .onReceive(NotificationCenter.default.publisher(for:.campusRoomsChanged)) { _ in
             if active && intent == nil && !list.loading { Task { await load() } }
         }
-        .confirmationDialog(remove ? "移除被举报的消息？" : "保留消息并结束本次审核？",
+        .uniConfirmationDialog(remove ? "移除被举报的消息？" : "保留消息并结束本次审核？",
                             isPresented:Binding(get:{ intent != nil },set:{ if !$0 { intent = nil } }),
                             titleVisibility:.visible,presenting:intent) { ticket in
             Button(remove ? "确认移除" : "确认保留",role:remove ? .destructive : nil) {

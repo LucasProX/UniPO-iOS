@@ -54,7 +54,6 @@ struct ChannelDirectory: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var still
-    @Namespace private var selection
     @State private var mode: String
     @State private var order = CircleOrder.standard
     @State private var query = ""
@@ -95,7 +94,7 @@ struct ChannelDirectory: View {
                     if ready && previousQuery == criteria {
                         CommunityFooter(page:groups,empty:emptyTitle,icon:"person.3") { await load(more:$0) }
                         if groups.fetched && groups.rows.isEmpty && groups.cursor == nil && groups.error == nil {
-                            NavigationLink { ChannelEditor() } label: {
+                            UniNavigationLink { ChannelEditor() } label: {
                                 Label("邀请同学一起建圈",systemImage:"plus")
                                     .font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.link)
                                     .frame(maxWidth:.infinity,minHeight:44)
@@ -118,11 +117,14 @@ struct ChannelDirectory: View {
         .overlay { if phase != .active || !ready { Color(uiColor:.systemBackground).ignoresSafeArea() } }
         .toolbar {
             UniTopGroup(placement: .topBarTrailing) {
-                Button(searching ? "关闭搜索" : "搜索", systemImage: searching ? "xmark" : "magnifyingglass") {
+                Button {
                     withAnimation(still ? nil : UniMotion.change) { searching.toggle() }
                     if !searching { query = "" }
+                } label: {
+                    if searching { UniBarGlyph(.close) } else { Image(systemName: "magnifyingglass") }
                 }
-                NavigationLink { ChannelEditor() } label: { Label("创建圈子", systemImage: "plus.circle") }
+                .accessibilityLabel(searching ? "关闭搜索" : "搜索")
+                UniNavigationLink { ChannelEditor() } label: { Label("创建圈子", systemImage: "plus.circle") }
             }
         }
         .task(id: key) {
@@ -203,18 +205,13 @@ struct ChannelDirectory: View {
                             .foregroundStyle(chosen ? UniColor.ink : UniColor.secondary)
                     }
                     .fixedSize().padding(.bottom,5).frame(minWidth:44,minHeight:48)
-                    .overlay(alignment:.bottom) {
-                        if chosen {
-                            Capsule().fill(UniColor.link).frame(width:21,height:3).padding(.bottom,3)
-                                .matchedGeometryEffect(id:"circleSelection",in:selection)
-                        }
-                    }
+                    .uniTabMark(chosen)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(TactileButton(scale:0.94)).id(types[n])
                 .accessibilityLabel(labels[n]).accessibilityAddTraits(chosen ? .isSelected : [])
             }
-        }
+        }.uniTabRail(width: 21, bottom: 3)
         .fixedSize(horizontal:true,vertical:false)
         .animation(still ? nil : UniMotion.change,value:mode)
     }
@@ -288,7 +285,7 @@ private struct CircleDirectoryRow: View {
                              : AnyLayout(HStackLayout(alignment:.center,spacing:9))
         return VStack(spacing:0) {
             layout {
-                NavigationLink {
+                UniNavigationLink {
                     ChannelSpace(id:group.id)
                 } label: {
                     content

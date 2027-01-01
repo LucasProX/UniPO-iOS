@@ -173,7 +173,7 @@ struct RoomPeople: View {
             }
         }
         .fullScreenCover(item:$dialog) { MessagesView(initialConversation:$0).environment(auth) }
-        .confirmationDialog(decisionTitle, isPresented: confirmingDecision,
+        .uniConfirmationDialog(decisionTitle, isPresented: confirmingDecision,
                             titleVisibility: .visible, presenting: decision) { item in
             Button(item.label, role: item.destructive ? .destructive : nil) { confirm(item) }
         } message: { item in Text(item.explanation) }

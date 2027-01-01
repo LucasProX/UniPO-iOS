@@ -26,7 +26,7 @@ struct StudyLibraryView: View {
             if question.hasAnswer && group == "全部" { GuideSearchSection(book:book,text:search,expanded:true) }
             else {
                 ForEach(matching) { row in
-                    NavigationLink {
+                    UniNavigationLink {
                         StudyReader(book:book, topic:row)
                     } label: {
                         VStack(alignment:.leading, spacing:7) {
@@ -75,8 +75,8 @@ struct StudyReader: View {
                 Section("取舍与替代") { Text(topic.tradeoff) }
                 Section("核对渠道") { Text(topic.reference) }
                 Section {
-                    NavigationLink("和其他选项比较") { StudyCompareView(book:book,left:topic.id) }
-                    NavigationLink("看相关练习") { StudyTracksView(book:book,guide:topic.id) }
+                    UniNavigationLink("和其他选项比较") { StudyCompareView(book:book,left:topic.id) }
+                    UniNavigationLink("看相关练习") { StudyTracksView(book:book,guide:topic.id) }
                     StudyLoginAction(book:book)
                 }
             }
@@ -151,7 +151,7 @@ struct StudyCompareView: View {
                     Divider()
                     HStack(spacing:12) {
                         reader(a,color:studyGreen)
-                        reader(b,color:.indigo)
+                        reader(b,color:UniColor.violet)
                     }.padding(15)
                 }
                 .onAppear { if right.isEmpty { right = b.id } }
@@ -171,14 +171,14 @@ struct StudyCompareView: View {
     }
 
     private func reader(_ row:PathwayTopic, color:Color) -> some View {
-        NavigationLink { StudyReader(book:book,topic:row) } label: {
+        UniNavigationLink { StudyReader(book:book,topic:row) } label: {
             Text(row.guideName + "指南").font(.subheadline.bold()).frame(maxWidth:.infinity,minHeight:46)
                 .foregroundStyle(color).background(color.opacity(0.10), in:Capsule())
         }.buttonStyle(.plain)
     }
 
     private func choice(_ row:PathwayTopic, index:Int) -> some View {
-        let color = index == 0 ? studyGreen : Color.indigo
+        let color = index == 0 ? studyGreen : UniColor.violet
         return Button { side = index } label: {
             HStack {
                 Text(row.guideName).font(.subheadline.bold())

@@ -50,7 +50,7 @@ struct CampusGroupChat: View {
 
     var body: some View {
         presentedChat
-            .confirmationDialog(removalTitle, isPresented: removalPresented,
+            .uniConfirmationDialog(removalTitle, isPresented: removalPresented,
                                 titleVisibility: .visible, presenting: destructive) { line in
                 Button(line.mine ? "撤回" : "移除", role: .destructive) {
                     perform { try await APIClient.shared.groupErase(line) }
@@ -80,7 +80,7 @@ struct CampusGroupChat: View {
         observedTimeline
             .fullScreenCover(item: $dialog) { direct in MessagesView(initialConversation: direct).environment(auth) }
             .fullScreenCover(item: $sheet) { target in modal(target).environment(auth) }
-            .alert("群聊", isPresented: errorPresented) {
+            .uniAlert("群聊", isPresented: errorPresented) {
                 Button("好", role: .cancel) {}
             } message: { Text(error ?? "") }
     }
@@ -117,13 +117,13 @@ struct CampusGroupChat: View {
 
     private var navigableChat: some View {
         titledChat
-            .navigationDestination(isPresented: $details) {
+            .uniNavigationDestination(isPresented: $details) {
                 CampusRoomInfo(timeline: timeline, reply: quoteFromHistory) { details = false; dismiss() }
             }
-            .navigationDestination(isPresented: $finding) {
+            .uniNavigationDestination(isPresented: $finding) {
                 RoomFinder(timeline: timeline, initial: .all, reply: quoteFromHistory)
             }
-            .navigationDestination(isPresented: $announcement) { RoomAnnouncement(timeline: timeline) }
+            .uniNavigationDestination(isPresented: $announcement) { RoomAnnouncement(timeline: timeline) }
     }
 
     private var chatContent: some View {
@@ -173,7 +173,8 @@ struct CampusGroupChat: View {
                     UniTopGroup(placement: .primaryAction) {
                         Button("搜索群消息", systemImage: "magnifyingglass") { finding = true }
                             .accessibilityIdentifier("group.search.open")
-                        Button("群资料", systemImage: "ellipsis") { details = true }
+                        Button { details = true } label: { UniBarGlyph(.more) }
+                            .accessibilityLabel("群资料")
                             .accessibilityIdentifier("group.info.open")
                     }
                 }

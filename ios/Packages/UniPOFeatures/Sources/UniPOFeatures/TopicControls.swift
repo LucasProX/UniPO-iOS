@@ -65,7 +65,7 @@ struct TopicControls: View {
                     }.foregroundStyle(.secondary).padding(.leading, 5)
                 }
                 Spacer()
-                NavigationLink { CampusGate { TopicManager() } } label: {
+                UniNavigationLink { CampusGate { TopicManager() } } label: {
                     Image(systemName: "slider.horizontal.3").frame(width: 38, height: 38)
                 }.accessibilityLabel("管理关注和少看")
             }
@@ -120,7 +120,7 @@ struct TopicManager: View {
             if values.isEmpty { Text("暂无话题").font(.subheadline).foregroundStyle(.secondary) }
             ForEach(values, id: \.self) { topic in
                 HStack {
-                    NavigationLink { TagPostsView(tag: topic) } label: { Text("#" + topic) }
+                    UniNavigationLink { TagPostsView(tag: topic) } label: { Text("#" + topic) }
                     Button(remove) {
                         Task { await model.change(auth, tag: topic, to: "CLEAR") }
                     }.buttonStyle(.borderless).font(.footnote).disabled(model.saving)

@@ -202,7 +202,7 @@ struct ToolPDF: View {
                     }
                     Button("继续编辑上次校对的文字") { editing = true }
                     Button("按当前页码重新提取") { replacingText = true }
-                        .confirmationDialog("重新提取成功后将替换上次校对的文字。", isPresented: $replacingText,
+                        .uniConfirmationDialog("重新提取成功后将替换上次校对的文字。", isPresented: $replacingText,
                                             titleVisibility: .visible) {
                             Button("重新提取", role: .destructive) { run() }
                         }
@@ -215,15 +215,16 @@ struct ToolPDF: View {
                 Button("继续编辑上次校对的文字") { editing = true }
             }
         }
-        .navigationBarBackButtonHidden(signing && !ink.isEmpty)
+        .uniBackProtected(signing && !ink.isEmpty)
         .interactiveDismissDisabled(signing && !ink.isEmpty)
         .toolbar {
             if signing && !ink.isEmpty {
                 UniTopItem(placement: .topBarLeading) {
                     Button { closingSignedSource = true } label: {
-                        Image(systemName: "chevron.backward").accessibilityLabel("返回")
+                        UniBarGlyph(.back).frame(width: 44, height: 44, alignment: .leading)
                     }
-                    .confirmationDialog("结束本次签名？", isPresented: $closingSignedSource, titleVisibility: .visible) {
+                    .accessibilityLabel("返回")
+                    .uniConfirmationDialog("结束本次签名？", isPresented: $closingSignedSource, titleVisibility: .visible) {
                         Button("结束签名", role: .destructive) { dismiss() }
                     } message: {
                         Text("尚未另存的笔迹不会保留。原件和已经保存的副本不受影响。")
@@ -251,7 +252,7 @@ struct ToolPDF: View {
         .fullScreenCover(isPresented: $editing) {
             NavigationStack {
                 ToolText(initial: text ?? "", onEdit: { text = $0 }).navigationTitle("校对文字并导出")
-                    .toolbar { UniTopItem(placement: .confirmationAction) { Button("返回") { editing = false } } }
+                    .toolbar { UniTopItem(placement: .topBarLeading) { UniBarButton(.back) { editing = false } } }
             }
         }
         .toolFlow(work)
@@ -286,7 +287,7 @@ struct ToolPDF: View {
                             Image(systemName: "trash").frame(width: 44, height: 44)
                         }
                         .foregroundStyle(UniColor.danger).accessibilityLabel("移除文件")
-                        .confirmationDialog("移除这份文件并清除本次笔迹？", isPresented: $removingSignedSource,
+                        .uniConfirmationDialog("移除这份文件并清除本次笔迹？", isPresented: $removingSignedSource,
                                             titleVisibility: .visible) {
                             Button("移除文件", role: .destructive) { remove(source) }
                         } message: { Text("原件和已另存的文件不受影响。") }
@@ -508,7 +509,7 @@ private struct ToolSigningEditor: View {
             .toolbar {
                 UniTopItem(placement: .cancellationAction) {
                     Button("取消") { if strokes == original { dismiss() } else { discarding = true } }
-                        .confirmationDialog("放弃本次笔迹？", isPresented: $discarding, titleVisibility: .visible) {
+                        .uniConfirmationDialog("放弃本次笔迹？", isPresented: $discarding, titleVisibility: .visible) {
                             Button("放弃", role: .destructive) { dismiss() }
                         }
                 }
@@ -555,7 +556,7 @@ private struct ToolSigningEditor: View {
                 Image(systemName: "eraser").frame(width: 44, height: 44)
             }
             .disabled(strokes.isEmpty).accessibilityLabel("清空本页")
-            .confirmationDialog("清空第 \(page) 页的全部笔迹？", isPresented: $clearing, titleVisibility: .visible) {
+            .uniConfirmationDialog("清空第 \(page) 页的全部笔迹？", isPresented: $clearing, titleVisibility: .visible) {
                 Button("清空本页", role: .destructive) { strokes = []; redo = [] }
             }
         }

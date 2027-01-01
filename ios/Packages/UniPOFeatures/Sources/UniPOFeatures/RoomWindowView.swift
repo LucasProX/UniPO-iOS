@@ -35,8 +35,8 @@ struct RoomWindowView: View {
         }
         .background(UniColor.paper)
         .navigationTitle("消息上下文").navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item:$poll) { RoomPollReader(group:group,message:$0) }
-        .navigationDestination(item:$file) { RoomFileViewer(group:group,message:$0.id) }
+        .uniNavigationDestination(item:$poll) { RoomPollReader(group:group,message:$0) }
+        .uniNavigationDestination(item:$file) { RoomFileViewer(group:group,message:$0.id) }
         .campusPage($card)
         .onAppear { active = true }
         .onDisappear { active = false }

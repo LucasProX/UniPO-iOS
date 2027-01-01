@@ -105,10 +105,10 @@ struct MessagesView: View {
             .toolbar(embedded ? .hidden : .automatic, for:.navigationBar)
             .toolbar {
                 if !embedded {
-                    UniTopItem(placement:.cancellationAction) { Button("关闭") { dismiss() } }
+                    UniTopItem(placement:.cancellationAction) { UniBarButton(.close) { dismiss() } }
                 }
             }
-            .navigationDestination(item:destination) { target in
+            .uniNavigationDestination(item:destination) { target in
                 switch target {
                 case .direct(let id):
                     if let selected, selected.id == id, store.hasVerifiedIdentity {
@@ -143,7 +143,7 @@ struct MessagesView: View {
             .fullScreenCover(isPresented: $browseDrafts, onDismiss:{ store.refreshDrafts() }) {
                 NavigationStack {
                     ProfileDrafts(messagesOnly:true)
-                        .toolbar { UniTopItem(placement:.cancellationAction) { Button("关闭") { browseDrafts = false } } }
+                        .toolbar { UniTopItem(placement:.cancellationAction) { UniBarButton(.close) { browseDrafts = false } } }
                 }.environment(auth)
             }
             .fullScreenCover(item: $history) { thread in
@@ -361,7 +361,7 @@ struct MessagesView: View {
                         UniAvatar(url:selected.peer.avatarUrl,name:selected.peer.nickname,size:29,shape:.circle)
                     }
                     .accessibilityHint("UID \(selected.peer.uid)")
-                    if !embedded { Button("关闭") { dismiss() } }
+                    if !embedded { UniBarButton(.close) { dismiss() } }
                 }
             }
             .onAppear { presentingThread = selected.id }
@@ -627,9 +627,9 @@ struct MessagesView: View {
                         } else {
                             Text(verbatim:message.content)
                                 .uniFont(16).lineSpacing(2)
-                                .foregroundStyle(mine ? Color.white : UniColor.ink)
+                                .foregroundStyle(mine ? UniColor.sentInk : UniColor.ink)
                                 .padding(.horizontal,14).padding(.vertical,10)
-                                .background(mine ? UniColor.actionFill : UniColor.surface,
+                                .background(mine ? UniColor.sentBubble : UniColor.surface,
                                             in:UnevenRoundedRectangle(topLeadingRadius:mine ? 18 : 6,
                                                                       bottomLeadingRadius:18,
                                                                       bottomTrailingRadius:18,
@@ -638,8 +638,7 @@ struct MessagesView: View {
                         }
                     }
                 }
-                .contentShape(.contextMenuPreview,RoundedRectangle(cornerRadius:UniRadius.tile,style:.continuous))
-                .contextMenu {
+                .uniContextMenu(enabled: !mine || !message.content.isEmpty || (message.acceptsReply && !store.isSending)) {
                     if message.acceptsReply && !store.isSending {
                         Button("引用回复",systemImage:"arrowshape.turn.up.left") { store.quote(message) }
                     }

@@ -98,7 +98,7 @@ struct GuideSearchSection: View {
             if !other.isEmpty {
                 Section("相关指南") {
                     ForEach(Array(other.prefix(expanded ? other.count : 2))) { item in
-                        NavigationLink { StudyReader(book:book,topic:item) } label: {
+                        UniNavigationLink { StudyReader(book:book,topic:item) } label: {
                             VStack(alignment:.leading,spacing:5) {
                                 Text(item.title).font(.headline)
                                 GuideTime(rules: mine ? [item.rule].compactMap { $0 } : []) { now in
@@ -136,7 +136,7 @@ struct GuideSearchSection: View {
                     Text(first.task).font(.subheadline).foregroundStyle(.secondary)
                 }
             }.padding(.vertical,6)
-            NavigationLink(mine || book.workspace == nil ? "看完整路线" : "按我的资料查看路线") {
+            UniNavigationLink(mine || book.workspace == nil ? "看完整路线" : "按我的资料查看路线") {
                 StudyRouteView(book:book,trackID:track.id)
             }
         }
@@ -164,7 +164,7 @@ struct GuideSearchSection: View {
             if let rule=source {
                 Text(rule.sourceName+" · "+String(rule.reviewedAt.prefix(10))+" 复核").font(.footnote).foregroundStyle(.secondary)
             }
-            NavigationLink { StudyReader(book:book,topic:topic) } label: {
+            UniNavigationLink { StudyReader(book:book,topic:topic) } label: {
                 Text(label).font(.subheadline.weight(.semibold))
             }
         }.padding(.vertical,6)
@@ -200,7 +200,7 @@ struct GuideSearchSection: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if !mine {
-                        NavigationLink { StudyReader(book:book,topic:topic) } label: {
+                        UniNavigationLink { StudyReader(book:book,topic:topic) } label: {
                             Text(local ? "查看通用指南" : "按我的资料查看")
                                 .font(.subheadline.weight(.semibold))
                         }.buttonStyle(.plain).foregroundStyle(studyGreen)
@@ -208,7 +208,7 @@ struct GuideSearchSection: View {
                 }
             }
             if mine {
-                NavigationLink {
+                UniNavigationLink {
                     StudyCompareView(book:book,left:first.id,right:second.id)
                 } label: {
                     Label("对比这两项",systemImage:"scalemass").font(.subheadline.bold()).foregroundStyle(studyGreen)

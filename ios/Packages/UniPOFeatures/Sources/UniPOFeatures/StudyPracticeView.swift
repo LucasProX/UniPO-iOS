@@ -48,7 +48,7 @@ struct StudyPracticeView: View {
                 }
                 .fullScreenCover(item:$editor) { ref in StudyRecordSheet(book:book,ref:ref) }
                 .fullScreenCover(item:$tool) { pick in ToolsHubView(initial:pick) }
-                .confirmationDialog("确认更改这项练习？",isPresented:Binding(get:{ pending != nil },set:{ if !$0 { pending = nil } }),
+                .uniConfirmationDialog("确认更改这项练习？",isPresented:Binding(get:{ pending != nil },set:{ if !$0 { pending = nil } }),
                                     titleVisibility:.visible,presenting:pending) { target in
                     Button(target == .none ? "清除安排和成果" : target == .skipped ? "暂时跳过" : "继续练习",
                            role:target == .none ? .destructive : nil) { change(item,target) }
@@ -67,7 +67,7 @@ struct StudyPracticeView: View {
     private func intro(_ item: StudyStep) -> some View {
         VStack(alignment:.leading,spacing:16) {
             if let track = book.library?.tracks.first(where:{ $0.id == item.trackID }) {
-                NavigationLink {
+                UniNavigationLink {
                     StudyRouteView(book:book,trackID:track.id)
                 } label: {
                     Label(track.name + "  ·  " + studyTerm(item.term),systemImage:track.symbol)
@@ -113,7 +113,7 @@ struct StudyPracticeView: View {
             HStack {
                 Text("练习记录").font(.headline)
                 Spacer()
-                NavigationLink("全部记录") { StudyJournalView(book:book,step:key) }.font(.subheadline)
+                UniNavigationLink("全部记录") { StudyJournalView(book:book,step:key) }.font(.subheadline)
             }
             if let total = work.totals.first(where: { $0.id == key }) {
                 Text("累计 \(total.days) 天  ·  \(total.minutes) 分钟").font(.footnote.bold()).foregroundStyle(studyGreen)
@@ -132,7 +132,7 @@ struct StudyPracticeView: View {
         VStack(alignment:.leading,spacing:4) {
             Divider()
             if let topic = book.guide(item.guide) {
-                NavigationLink {
+                UniNavigationLink {
                     StudyReader(book:book,topic:topic)
                 } label: {
                     Label(book.workspace == nil ? "阅读对应指南" : "查看指南与同专业经验",systemImage:"book")
@@ -143,7 +143,7 @@ struct StudyPracticeView: View {
                 Button { tool = .jobs } label: { Label("投递与面试记录",systemImage:"briefcase").frame(minHeight:44) }
             }
             if let text = status?.outcome, !text.isEmpty {
-                NavigationLink {
+                UniNavigationLink {
                     ToolResume(project:item.title + "\n" + text).navigationTitle("简历制作")
                 } label: { Label("将成果带入简历",systemImage:"doc.text").frame(minHeight:44) }
             }

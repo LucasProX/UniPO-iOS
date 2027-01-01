@@ -33,6 +33,7 @@ struct ChannelSpace: View {
     @State private var request: UUID?
     @State private var topics = CommunityList<ChannelTopic>()
     @State private var files = CommunityList<ChannelFile>()
+    @State private var expandedFile: Int64?
     @State private var members = CommunityList<ChannelMember>()
     @State private var attachment: ChannelFile?
     @State private var openThread: Int64?
@@ -73,6 +74,7 @@ struct ChannelSpace: View {
         .task(id: key) {
             guard valid, group?.joined == true else { return }
             if filter != lastFilter {
+                expandedFile = nil
                 switch tab {
                 case 0: topics.clear()
                 case 1: files.clear()
@@ -117,14 +119,16 @@ struct ChannelSpace: View {
                   event.revision == auth.authenticationRevision, mode == "saved", !event.value.on else { return }
             switch event.mark {
             case .topicSave(let parent, let key) where parent == id: topics.remove(key)
-            case .fileSave(let parent, let key) where parent == id: files.remove(key)
+            case .fileSave(let parent, let key) where parent == id:
+                if expandedFile == key { expandedFile = nil }
+                files.remove(key)
             default: break
             }
         }
-        .navigationDestination(item: $openThread) { topicID in
+        .uniNavigationDestination(item: $openThread) { topicID in
             ChannelThread(group: id, id: topicID, fromCircle: true)
         }
-        .navigationDestination(item: $management) { page in
+        .uniNavigationDestination(item: $management) { page in
             if valid, let group, group.id == id, group.joined,
                (page == .sections ? group.manages : group.mine) {
                 if page == .sections { SectionManager(group: group) }
@@ -172,7 +176,7 @@ struct ChannelSpace: View {
                 circleOptions(group)
             }
         }
-        .confirmationDialog(group.mine ? "解散会清除共享文件，成员也将失去访问权。可先转让给其他成员。" : "退出后将失去圈内话题和文件的访问权。",
+        .uniConfirmationDialog(group.mine ? "解散会清除共享文件，成员也将失去访问权。可先转让给其他成员。" : "退出后将失去圈内话题和文件的访问权。",
                             isPresented: $exit, titleVisibility: .visible) {
             Button(group.mine ? "确认解散" : "确认退出", role: .destructive) { Task { await leave(group) } }
             Button("取消", role: .cancel) {}
@@ -228,7 +232,8 @@ struct ChannelSpace: View {
                     if current() { exit = true }
                 }
             }
-        } label: { Label("圈子选项", systemImage: "ellipsis") }
+        } label: { UniBarGlyph(.more) }
+        .accessibilityLabel("圈子选项")
     }
 
     @ViewBuilder private func banner(_ group: CampusCircle) -> some View {
@@ -404,8 +409,12 @@ struct ChannelSpace: View {
             CommunityFooter(page: topics, empty: "没有相关讨论", icon: "text.bubble") { await load(more: $0) }
         case 1:
             ForEach(files.rows) { file in
-                ChannelFileCard(file: file, attach: { attachment = file; writing = true },
-                                deleted: { files.remove(file.id) })
+                ChannelFileCard(file: file, expandedFile: $expandedFile,
+                                attach: { attachment = file; writing = true },
+                                deleted: {
+                                    if expandedFile == file.id { expandedFile = nil }
+                                    files.remove(file.id)
+                                })
                     .padding(.horizontal, 17).padding(.top, 16)
             }
             CommunityFooter(page: files, empty: "还没有相关文件", icon: "folder") { await load(more: $0) }
@@ -436,6 +445,7 @@ struct ChannelSpace: View {
     }
 
     private func clearPrivateContent(keepingPosition: Bool = false) {
+        expandedFile = nil
         management = nil
         writing = false
         uploading = false
@@ -505,6 +515,9 @@ struct ChannelSpace: View {
             await files.reload(clear: clear, more: more, preservingWindow: !clear) { cursor in
                 let result = try await APIClient.shared.channelResources(id, search: text, mode: mode, format: format, cursor: cursor)
                 guard scope == key, !Task.isCancelled else { throw CancellationError() }
+                guard result.items.allSatisfy({ $0.id > 0 && $0.circleId == id }) else {
+                    throw ToolIssue("共享文件所属圈子已变化，请刷新。")
+                }
                 for item in result.items {
                     CommunityMarks.shared.accept(item.saveMark,value:item.saveValue,revision:revision,read:read)
                 }
@@ -518,6 +531,9 @@ struct ChannelSpace: View {
             }
         }
         guard scope == key, !Task.isCancelled else { return }
+        if tab == 1, let open = expandedFile, !files.rows.contains(where: { $0.id == open }) {
+            expandedFile = nil
+        }
         if (tab == 0 && topics.error != nil) || (tab == 1 && files.error != nil) || (tab == 2 && members.error != nil) {
             await reload()
         }
@@ -592,7 +608,7 @@ private struct ChannelMemberRow: View {
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 11)
-        .confirmationDialog(member.user.nickname, isPresented: Binding(get: { action != nil },
+        .uniConfirmationDialog(member.user.nickname, isPresented: Binding(get: { action != nil },
                             set: { if !$0 { action = nil } }), titleVisibility: .visible, presenting: action) { choice in
             Button(choice, role: choice == "设为协管" ? nil : .destructive) { Task { await apply(choice) } }
             Button("取消", role: .cancel) {}

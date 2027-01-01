@@ -67,16 +67,16 @@ struct CourseTransfer: View {
                 }
             }
             .navigationTitle("导入与分享").navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement:.cancellationAction) { Button("关闭") { dismiss() } } }
-            .navigationDestination(item:$review) { candidate in preview(candidate) }
-            .navigationDestination(isPresented:Binding(get:{ scan != nil },set:{ if !$0 { scan = nil } })) {
+            .toolbar { UniTopItem(placement:.cancellationAction) { UniBarButton(.close) { dismiss() } } }
+            .uniNavigationDestination(item:$review) { candidate in preview(candidate) }
+            .uniNavigationDestination(isPresented:Binding(get:{ scan != nil },set:{ if !$0 { scan = nil } })) {
                 if let scan {
                     CourseGridScanner(photo:scan,term:term) { rows in scannedReview = .rows(rows,scan) }
                         .id(scan.id)
-                        .navigationDestination(item:$scannedReview) { candidate in preview(candidate) }
+                        .uniNavigationDestination(item:$scannedReview) { candidate in preview(candidate) }
                 }
             }
-            .confirmationDialog("选择工作表",isPresented:$sheetMenu,titleVisibility:.visible) {
+            .uniConfirmationDialog("选择工作表",isPresented:$sheetMenu,titleVisibility:.visible) {
                 ForEach(sheets) { sheet in
                     Button("\(sheet.name)  ·  \(sheet.rows.count) 行") {
                         work.run({ try sheet.parse() }) { review = .rows($0,nil) }

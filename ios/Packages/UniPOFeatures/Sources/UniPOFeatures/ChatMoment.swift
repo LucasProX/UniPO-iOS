@@ -115,7 +115,7 @@ struct ChatMoment: View {
                 }
             }
         }
-        .navigationDestination(item:$openId) { value in
+        .uniNavigationDestination(item:$openId) { value in
             ChatMoment(thread:thread,anchorId:value,quote:quote,enter:enter)
         }
         .navigationTitle("前后消息")

@@ -125,6 +125,8 @@ final class TrialJourneyTests: XCTestCase {
         require(anchor, file: file, line: line)
         guard app.state == .runningForeground, anchor.frame.intersects(app.frame),
               !app.alerts.firstMatch.exists, !app.keyboards.firstMatch.exists,
+              (name == "trial-77-draft-confirmation" ||
+               !app.descendants(matching: .any).matching(identifier: "unipo.dialog").firstMatch.exists),
               !app.buttons["campus.guest.school"].exists else {
             XCTFail("体验校园页面未就绪 \(name)", file: file, line: line)
             return
@@ -187,14 +189,14 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertLessThan(bar.frame.minY - app.frame.minY, 80, "导航栏应紧靠状态栏", file:file, line:line)
         let explore = app.tabBars.buttons["探索"].firstMatch
         XCTAssertFalse(explore.exists && explore.isHittable, "详情页不应沿用根页面底栏", file:file, line:line)
-        XCTAssertFalse(bar.buttons["关闭"].exists, "应使用系统返回", file:file, line:line)
+        XCTAssertFalse(bar.buttons["关闭"].exists, "推入页应该只有返回入口", file:file, line:line)
     }
 
     @MainActor
     private func back(_ app: XCUIApplication, _ title: String, returningTo destination:XCUIElement) {
         let bar = app.navigationBars[title]
         requirePage(app, title)
-        let backButton = bar.buttons.firstMatch
+        let backButton = bar.buttons["BackButton"]
         requireEnabled(backButton)
         // A visible toolbar can precede its owner's content on return.
         // Send one tap, never another during or after the pop transition.
@@ -238,6 +240,118 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertTrue(child.waitForNonExistence(timeout:8))
         require(expand)
         back(app, "PO 详情", returningTo: school)
+    }
+
+    @MainActor private func edgeBack(_ app: XCUIApplication) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.83, dy: 0.5))
+        start.press(forDuration: 0.04, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.06)
+    }
+
+    @MainActor private func checkLostItemAndSearch(_ app: XCUIApplication, school: XCUIElement) {
+        let options = app.buttons["post.options.123"]
+        revealDetail(app, options)
+        tap(options)
+        tap(app.buttons["查看全文"])
+        requirePage(app, "PO 详情")
+        let text = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "谁的校园卡落在二食堂了")).firstMatch
+        require(text)
+        require(app.buttons["wall.item.related"])
+        capture(app, "trial-68-lost", anchor: app.buttons["wall.item.chat"])
+        // A swipe cannot discard a draft. A cancelled confirmation must
+        // preserve it; explicitly discarding it must then return just once.
+        let input = app.descendants(matching: .any).matching(identifier: "comment.input").firstMatch
+        tap(input)
+        input.typeText("123")
+        let backButton = app.navigationBars["PO 详情"].buttons["返回"]
+        require(backButton)
+        edgeBack(app)
+        require(input)
+        XCTAssertTrue((input.value as? String)?.contains("123") == true)
+        tap(backButton)
+        let keep = app.buttons["继续写"]
+        tap(keep)
+        XCTAssertTrue(keep.waitForNonExistence(timeout: 6))
+        XCTAssertTrue((input.value as? String)?.contains("123") == true)
+        tap(backButton)
+        tap(app.buttons["放弃本次输入"])
+        XCTAssertTrue(input.waitForNonExistence(timeout: 8))
+        require(school)
+        let search = app.buttons["campus.search.open"]
+        tap(search)
+        let editor = app.textFields["campus.search.text"]
+        require(editor)
+        tap(app.buttons["服务"].firstMatch)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        let close = app.buttons["campus.search.close"]
+        capture(app, "trial-69-search", anchor: close)
+        tap(close)
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
+        require(school)
+        XCTAssertTrue(app.tabBars.buttons["校园"].isSelected)
+    }
+
+    @MainActor private func checkAppointmentTime(_ app: XCUIApplication, confirm: XCUIElement) {
+        tap(app.buttons["换个条件"])
+        let bar = app.navigationBars["调整见面安排"]
+        require(bar)
+        let date = app.buttons["见面时间"]
+        revealDetail(app, date)
+        let original = date.value as? String
+        tap(date)
+        require(app.navigationBars["见面时间"])
+        tap(app.buttons["时间"].firstMatch)
+        let all = app.descendants(matching: .any)
+        let minute = all.matching(identifier: "time.minute").firstMatch
+        let hour = all.matching(identifier: "time.hour").firstMatch
+        require(hour)
+        require(minute)
+        let before = minute.value as? String ?? ""
+        XCTAssertNotNil(Int(before))
+        let dy: CGFloat = (Int(before) ?? 0) >= 30 ? 0.30 : 0.70
+        minute.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dy)).tap()
+        let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before), object: minute)
+        XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 8), .completed)
+        capture(app, "trial-71-time-wheel", anchor: minute)
+        // Never save or send a meeting suggestion during a screenshot run.
+        edgeBack(app)
+        XCTAssertTrue(hour.waitForNonExistence(timeout: 8))
+        require(date)
+        XCTAssertEqual(date.value as? String, original)
+        tap(bar.buttons["取消"])
+        require(confirm)
+    }
+
+    @MainActor private func checkStudyStop(_ app: XCUIApplication) {
+        let predicate = NSPredicate(format: "identifier BEGINSWITH %@ AND value == %@",
+                                    "study.route.step.", "当前阅读位置")
+        let focus = app.descendants(matching: .any).matching(predicate).firstMatch
+        require(focus)
+        let startID = focus.identifier
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.69, dy: 0.74))
+        start.press(forDuration: 0.06, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -280)),
+                    withVelocity: .slow, thenHoldForDuration: 0.12)
+        let moved = app.descendants(matching: .any).matching(NSCompoundPredicate(andPredicateWithSubpredicates: [
+            predicate, NSPredicate(format: "identifier != %@", startID)
+        ])).firstMatch
+        capture(app, "trial-75-trajectory", anchor: moved)
+    }
+
+    @MainActor private func checkDailyReceipt(_ app: XCUIApplication) {
+        tap(app.tabBars.buttons["我的"])
+        requireProfile(app, id: 11, name: "陈卓")
+        tap(app.buttons["profile.passport"])
+        let daily = app.buttons["passport.daily"]
+        requireEnabled(daily)
+        XCTAssertEqual(daily.label, "签到")
+        tap(daily)
+        let done = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "passport.daily", "已签到")).firstMatch
+        requireEnabled(done)
+        let experience = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "今天 +", "经验")).firstMatch
+        capture(app, "trial-79-receipt", anchor: experience)
     }
 
     @MainActor
@@ -301,6 +415,19 @@ final class TrialJourneyTests: XCTestCase {
         require(item)
         requirePage(app, "跳蚤市场")
         capture(app, "trial-12-market", anchor: item)
+        let second = app.buttons["market.listing.802"]
+        let toggle = app.buttons["market.layout"]
+        require(second)
+        let originalWidth = item.frame.width
+        XCTAssertGreaterThan(second.frame.midX, item.frame.midX)
+        tap(toggle)
+        require(item)
+        XCTAssertGreaterThan(item.frame.width, originalWidth * 1.5)
+        XCTAssertGreaterThan(second.frame.minY, item.frame.midY)
+        capture(app, "trial-70-market-rows", anchor: item)
+        tap(toggle)
+        XCTAssertEqual(item.frame.width, originalWidth, accuracy: 2)
+        XCTAssertGreaterThan(second.frame.midX, item.frame.midX)
         tap(item)
         let product = app.descendants(matching:.any).matching(identifier:"market.product.name").firstMatch
         require(product)
@@ -381,6 +508,7 @@ final class TrialJourneyTests: XCTestCase {
             format: "label CONTAINS %@", "北区一食堂门口")).firstMatch)
         require(app.buttons["换个条件"])
         capture(app, "trial-43-meeting", anchor: confirm)
+        checkAppointmentTime(app, confirm: confirm)
         back(app, "物品预约", returningTo: sell)
         back(app, "物品详情", returningTo: own)
 
@@ -455,6 +583,13 @@ final class TrialJourneyTests: XCTestCase {
         require(app.buttons["circle.file.save.832"])
         XCTAssertTrue(file.label.contains("拍晚霞的三个小提示"))
         capture(app, "trial-39-resources", anchor: file)
+        let toggle = app.buttons["circle.file.disclosure.832"]
+        let details = app.descendants(matching: .any).matching(identifier: "circle.file.details.832").firstMatch
+        XCTAssertFalse(details.exists)
+        tap(toggle)
+        capture(app, "trial-72-file-info", anchor: details)
+        tap(toggle)
+        XCTAssertTrue(details.waitForNonExistence(timeout: 6))
         tap(file)
         let preview = app.navigationBars["共享文件"]
         require(preview)
@@ -479,6 +614,16 @@ final class TrialJourneyTests: XCTestCase {
         require(direct)
         XCTAssertFalse(direct.label.contains("跳蚤市场"))
         capture(app, "trial-20-inbox", anchor:direct)
+        tap(app.buttons["inbox.actions.open"])
+        let closeActions = app.buttons["inbox.actions.close"]
+        require(closeActions)
+        require(app.buttons["inbox.actions.create"])
+        require(app.buttons["inbox.actions.friends"])
+        capture(app, "trial-73-inbox-actions", anchor: app.buttons["inbox.actions.invited"])
+        tap(closeActions)
+        XCTAssertTrue(closeActions.waitForNonExistence(timeout: 8))
+        require(direct)
+        XCTAssertTrue(app.tabBars.buttons["消息"].isSelected)
         // Open the other inbox root and return. Only the same viewer keeps
         // their filter. Removing it must reload both direct and group rows.
         tap(app.buttons["只看未读"])
@@ -562,6 +707,11 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertTrue(file.label.contains("周六摄影路线"))
         require(elements.matching(identifier:"group.history.context").firstMatch)
         capture(app,"trial-32-files",anchor:file)
+        let reveal = elements.matching(identifier: "group.history.disclosure").firstMatch
+        let expanded = elements.matching(identifier: "group.history.details").firstMatch
+        XCTAssertFalse(expanded.exists)
+        tap(reveal)
+        capture(app, "trial-74-attachment", anchor: expanded)
         tap(file)
         let title = "周六摄影路线.md"
         requirePage(app,title)
@@ -570,6 +720,9 @@ final class TrialJourneyTests: XCTestCase {
             format:"label CONTAINS %@ OR value CONTAINS %@", "银杏道拍人像", "银杏道拍人像")).firstMatch
         capture(app,"trial-33-file-preview",anchor:route)
         back(app,title,returningTo:file)
+        require(expanded)
+        tap(reveal)
+        XCTAssertTrue(expanded.waitForNonExistence(timeout: 6))
         back(app,"聊天记录",returningTo:notice)
 
         tap(notice)
@@ -723,7 +876,18 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertEqual(write.frame.midY, letter.frame.midY, accuracy: 3)
         XCTAssertGreaterThan(sale.frame.minY, write.frame.maxY)
         XCTAssertEqual(sale.frame.midY, story.frame.midY, accuracy: 3)
+        XCTAssertGreaterThan(cancel.frame.minY, app.frame.minY + app.frame.height * 0.23)
+        XCTAssertLessThan(cancel.frame.midY, app.frame.minY + app.frame.height * 0.67)
+        XCTAssertFalse(market.isHittable)
         capture(app,"trial-27-publish",anchor:write)
+        let handle = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: app.frame.width / 2, dy: cancel.frame.midY - app.frame.minY))
+        handle.press(forDuration: 0.08, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: 146)))
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 8))
+        require(market)
+        XCTAssertTrue(explore.isSelected)
+        tap(publish)
+        require(cancel)
         tap(app.buttons["校园互助"])
         require(app.buttons["问同学"])
         require(app.buttons["找搭子"])
@@ -789,6 +953,8 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertFalse(submit.isEnabled)
         tap(app.buttons["market.editor.cancel"])
         require(app.buttons["保存草稿并退出"])
+        require(elements.matching(identifier: "unipo.dialog").firstMatch)
+        capture(app, "trial-77-draft-confirmation", anchor: app.buttons["放弃本次修改"])
         tap(app.buttons["放弃本次修改"])
         XCTAssertTrue(nav.waitForNonExistence(timeout: 8))
         require(post)
@@ -890,6 +1056,15 @@ final class TrialJourneyTests: XCTestCase {
     @MainActor private func checkToolDetails(_ app: XCUIApplication, field: XCUIElement) {
         let grades = app.buttons["tool.open.grades"]
         revealDetail(app, grades)
+        grades.press(forDuration: 0.68)
+        let menu = app.descendants(matching: .any).matching(identifier: "unipo.menu").firstMatch
+        require(menu)
+        XCTAssertFalse(app.navigationBars["绩点计算"].exists)
+        capture(app, "trial-76-tool-menu", anchor: menu)
+        let outsideY: CGFloat = menu.frame.midY > app.frame.midY ? 0.18 : 0.82
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: outsideY)).tap()
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.navigationBars["绩点计算"].exists)
         tap(grades)
         requirePage(app, "绩点计算")
         tap(app.buttons["grades.example"])
@@ -899,13 +1074,24 @@ final class TrialJourneyTests: XCTestCase {
             XCTAssertTrue(summary.label.contains(value), "示例成绩计算错误 \(summary.label)")
         }
         capture(app, "trial-58-grades", anchor: summary)
-        back(app, "绩点计算", returningTo: field)
+        back(app, "绩点计算", returningTo: app.buttons["tools.privacy"])
         tap(app.buttons["tools.privacy"])
         requirePage(app, "关于工具")
         let local = app.descendants(matching: .any).matching(identifier: "tools.privacy.device").firstMatch
         require(app.descendants(matching: .any).matching(identifier: "tools.privacy.records").firstMatch)
         capture(app, "trial-59-tools-privacy", anchor: local)
-        back(app, "关于工具", returningTo: field)
+        back(app, "关于工具", returningTo: app.buttons["tools.privacy"])
+        let compact = app.buttons["search.compact.open"]
+        if !compact.exists {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.64, dy: 0.8))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -210)),
+                       withVelocity: .slow, thenHoldForDuration: 0.14)
+        }
+        capture(app, "trial-78-tools-folded", anchor: compact)
+        tap(compact)
+        require(field)
+        XCTAssertTrue(compact.waitForNonExistence(timeout: 7))
+        XCTAssertTrue(field.isHittable)
     }
 
     @MainActor private func checkStudyAndNotices(_ app: XCUIApplication) {
@@ -941,6 +1127,7 @@ final class TrialJourneyTests: XCTestCase {
         tap(path)
         requirePage(app, "成长路线")
         capture(app, "trial-63-study-route", anchor: app.staticTexts["四年安排"])
+        checkStudyStop(app)
         back(app, "成长路线", returningTo: path)
         back(app, "成长地图", returningTo: growth)
     }
@@ -1020,6 +1207,7 @@ final class TrialJourneyTests: XCTestCase {
         requireMarks(app, inRoom:false)
         capture(app, "trial-01-home", anchor: firstPost)
         checkPost(app, school: school)
+        checkLostItemAndSearch(app, school: school)
         tap(app.buttons["campus.timetable"])
         require(app.navigationBars["课程表"])
         require(app.buttons["course.week"])
@@ -1204,6 +1392,7 @@ final class TrialJourneyTests: XCTestCase {
         app.launch()
         checkMoments(app,school:school)
         checkPublish(app)
+        checkDailyReceipt(app)
     }
 }
 #endif

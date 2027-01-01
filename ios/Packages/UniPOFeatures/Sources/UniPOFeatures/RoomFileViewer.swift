@@ -11,51 +11,8 @@ struct ChatFileGlyph: View {
     let mime: String?
     var height: CGFloat = 48
 
-    private var format: String? {
-        switch mime {
-        case "application/pdf": return "PDF"
-        case "text/markdown": return "MD"
-        case "text/plain": return "TXT"
-        default: return nil
-        }
-    }
-
     var body: some View {
-        let w = height * 0.80, fold = height * 0.27, r = height * 0.12
-        ZStack(alignment:.topLeading) {
-            Path { p in
-                p.move(to:CGPoint(x:r,y:0))
-                p.addLine(to:CGPoint(x:w-fold,y:0))
-                p.addLine(to:CGPoint(x:w,y:fold))
-                p.addLine(to:CGPoint(x:w,y:height-r))
-                p.addQuadCurve(to:CGPoint(x:w-r,y:height),control:CGPoint(x:w,y:height))
-                p.addLine(to:CGPoint(x:r,y:height))
-                p.addQuadCurve(to:CGPoint(x:0,y:height-r),control:CGPoint(x:0,y:height))
-                p.addLine(to:CGPoint(x:0,y:r))
-                p.addQuadCurve(to:CGPoint(x:r,y:0),control:.zero)
-                p.closeSubpath()
-            }.fill(UniColor.link.opacity(0.13))
-            Path { p in
-                p.move(to:CGPoint(x:w-fold,y:0))
-                p.addLine(to:CGPoint(x:w,y:fold))
-                p.addLine(to:CGPoint(x:w-fold+r,y:fold))
-                p.addQuadCurve(to:CGPoint(x:w-fold,y:fold-r),control:CGPoint(x:w-fold,y:fold))
-                p.closeSubpath()
-            }.fill(UniColor.link.opacity(0.52))
-            VStack(spacing:height * 0.09) {
-                if let format {
-                    Text(verbatim:format).font(.system(size:height * 0.225,weight:.bold,design:.rounded))
-                } else {
-                    Capsule().frame(width:w * 0.56,height:2)
-                }
-                Capsule().frame(width:w * 0.44,height:2).opacity(0.6)
-            }
-            .foregroundStyle(UniColor.link)
-            .frame(width:w,height:height * 0.72)
-            .offset(y:height * 0.25)
-        }
-        .frame(width:w,height:height)
-        .accessibilityHidden(true)
+        CampusDocumentGlyph(format: CampusDocumentFormat(mime: mime), height: height)
     }
 }
 
@@ -68,14 +25,12 @@ struct ChatFileLabel: View {
     @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
-        let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:9))
+        let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment:.leading,spacing:9))
             : AnyLayout(HStackLayout(spacing:12))
+        let tone: UniInsetAccent = photo ? .peach : CampusDocumentFormat(mime: mime).tone
         layout {
             if photo {
-                Image(systemName:"photo").font(.title2.weight(.medium))
-                    .foregroundStyle(UniColor.link).frame(width:43,height:46)
-                    .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:10))
-                    .accessibilityHidden(true)
+                UniInsetIcon("photo", accent: tone, size: 44)
             } else {
                 ChatFileGlyph(mime:mime,height:46)
             }
@@ -86,7 +41,7 @@ struct ChatFileLabel: View {
                 Text(RoomDocumentCard.size(bytes) + " · " + source)
                     .font(.caption).foregroundStyle(UniColor.secondary)
             }.frame(maxWidth:.infinity,alignment:.leading)
-            if !type.isAccessibilitySize {
+            if type < .xxLarge {
                 Image(systemName:"chevron.forward").font(.caption.weight(.medium))
                     .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
             }
@@ -94,7 +49,7 @@ struct ChatFileLabel: View {
         .multilineTextAlignment(.leading)
         .padding(.horizontal,14).padding(.vertical,13)
         .frame(maxWidth:type.isAccessibilitySize ? .infinity : 275,alignment:.leading)
-        .background(UniColor.surface,in:RoundedRectangle(cornerRadius:15,style:.continuous))
+        .uniInsetCard(tone, radius: 20)
         .contentShape(Rectangle()).accessibilityElement(children:.combine)
     }
 }
@@ -327,7 +282,7 @@ struct RoomFileViewer: View {
             if case .failure(let error) = result, (error as? CocoaError)?.code != .userCancelled { problem = error.localizedDescription }
             document = nil
         }
-        .confirmationDialog("收回这份附件？",isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing = nil } }),
+        .uniConfirmationDialog("收回这份附件？",isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing = nil } }),
                             titleVisibility:.visible,presenting:removing) { item in
             Button("收回附件",role:.destructive) { Task { await retract(item) } }
         } message: { _ in

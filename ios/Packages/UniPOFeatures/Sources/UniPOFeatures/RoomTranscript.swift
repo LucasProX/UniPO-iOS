@@ -283,8 +283,7 @@ struct RoomBubble: View {
                 VStack(alignment:line.mine ? .trailing : .leading,spacing:4) {
                     if !line.mine && showAuthor { RoomAuthorName(author:author) }
                     RoomLineContent(line:line,handle:handle)
-                        .contentShape(.contextMenuPreview,RoundedRectangle(cornerRadius:17))
-                        .contextMenu { actions }
+                        .uniContextMenu { actions }
                     if !line.reactions.isEmpty { stamps }
                 }
                 if !line.mine { Spacer(minLength:size.isAccessibilitySize ? 0 : 19) }
@@ -325,11 +324,13 @@ struct RoomBubble: View {
 
     @ViewBuilder private var actions: some View {
         if detail.canSend {
-            ControlGroup {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 2) {
                 ForEach(RoomEmoji.choices,id:\.self) { item in
                     Button(RoomEmoji.glyph(item)) { handle(.react(line,item)) }
                 }
             }
+            .controlSize(.small)
+            .padding(.bottom, 4)
             Button("引用",systemImage:"arrowshape.turn.up.left") { handle(.reply(line)) }
             if !line.mine && author.role.active {
                 Button("提醒 " + author.name,systemImage:"at") { handle(.mention(author)) }
@@ -412,7 +413,7 @@ struct RoomLineContent: View {
         if let name = line.mentionName, !name.isEmpty {
             var at = AttributedString("@" + name + " ")
             at.font = Font.body.weight(.semibold)
-            at.foregroundColor = line.mine ? Color.white : UniColor.link
+            at.foregroundColor = UniColor.link
             if line.mentionsMe && !line.mine { at.backgroundColor = UniColor.link.opacity(0.09) }
             text.append(at)
         }
@@ -424,10 +425,10 @@ struct RoomLineContent: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius:line.mine ? 18 : 6,
             bottomLeadingRadius:18,bottomTrailingRadius:18,topTrailingRadius:line.mine ? 6 : 18,style:.continuous)
         return Text(message).font(.body).lineSpacing(2)
-            .foregroundStyle(line.mine ? Color.white : UniColor.ink)
+            .foregroundStyle(line.mine ? UniColor.sentInk : UniColor.ink)
             .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
             .padding(.horizontal,14).padding(.vertical,10)
-            .background(line.mine ? UniColor.actionFill : UniColor.surface,in:shape)
+            .background(line.mine ? UniColor.sentBubble : UniColor.surface,in:shape)
             .overlay(shape.strokeBorder(UniColor.ink.opacity(line.mine ? 0 : 0.035),lineWidth:0.6))
     }
 }

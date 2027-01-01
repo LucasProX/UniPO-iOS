@@ -224,7 +224,7 @@ struct PathwayRuleEditor: View {
         }
         .onChange(of: scope) { _, _ in populate() }
         .onChange(of: selectedYear) { _, _ in populate() }
-        .confirmationDialog("已核对原文、适用范围和时间？", isPresented: $confirming, titleVisibility: .visible) {
+        .uniConfirmationDialog("已核对原文、适用范围和时间？", isPresented: $confirming, titleVisibility: .visible) {
             Button("确认发布") { Task { await publish() } }
             Button("取消", role: .cancel) {}
         }

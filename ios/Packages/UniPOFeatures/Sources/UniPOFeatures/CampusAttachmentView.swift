@@ -25,20 +25,18 @@ struct CampusAttachmentView: View {
         default: return nil
         }
     }
-    private var accent: Color {
+    private var tone: UniInsetAccent {
+        guard destination != nil else { return .neutral }
         switch card.kind {
-        case "MARKET", "DISH", "CAT": return UniColor.gold
-        case "FILE":
-            switch card.resourceType {
-            case "PDF": return ExchangeColor.coral
-            case "TXT": return ExchangeColor.green
-            default: return ExchangeColor.purple
-            }
-        case "TOPIC", "CIRCLE": return ExchangeColor.purple
-        case "PRACTICE", "POLL", "PLACE", "GUIDE": return ExchangeColor.green
-        default: return UniColor.blue
+        case "MARKET", "DISH": return .peach
+        case "CAT": return .sun
+        case "FILE": return CampusDocumentFormat(suffix: card.resourceType).tone
+        case "PRACTICE", "PLACE": return .aqua
+        case "POLL": return .rose
+        default: return .iris
         }
     }
+    private var accent: Color { tone.ink }
     private var symbol: String {
         switch card.kind {
         case "MARKET": return "bag"
@@ -64,32 +62,9 @@ struct CampusAttachmentView: View {
 
     var body: some View {
         Group {
-            if let target = destination {
-                Button { showing = .link(target) } label: {
-                    HStack(spacing: 10) {
-                        if asCaption { captionBody }
-                        else if isPhoto { photoBody }
-                        else if isQuote { quoteBody }
-                        else if card.kind == "FILE" { fileBody }
-                        else { actionBody }
-                        if !size.isAccessibilitySize {
-                            Image(systemName: "chevron.forward").font(.caption2.weight(.medium)).foregroundStyle(.tertiary)
-                        }
-                    }
-                    .padding(.leading, isQuote ? 0 : isPhoto && !asCaption ? 7 : 12)
-                    .padding(.vertical, isPhoto && !asCaption ? 7 : 10).padding(.trailing, 10)
-                    .multilineTextAlignment(.leading).contentShape(Rectangle())
-                }
-                .buttonStyle(TactileButton(scale: 0.985))
-                .accessibilityElement(children: .combine)
-                .accessibilityHint("打开" + card.label)
-            } else {
-                Label("关联内容暂不可见", systemImage: "link").font(.footnote).padding(11)
-                    .frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(.secondary)
-            }
+            if asCaption { preview }
+            else { preview.uniInsetCard(tone, radius: compact ? 18 : 21) }
         }
-        .background(card.kind == "POLL" ? accent.opacity(0.085) : Color(uiColor: .tertiarySystemFill),
-                    in: RoundedRectangle(cornerRadius: asCaption ? 0 : isQuote ? 10 : 13, style: .continuous))
         .fullScreenCover(item: $showing, onDismiss: {
             if card.requiresPreviewRefresh || card.kind == "CIRCLE" { onCircleReturn?() }
         }) { $0.destination.environment(auth) }
@@ -97,22 +72,48 @@ struct CampusAttachmentView: View {
         .onChange(of: destination) { _, _ in showing = nil }
     }
 
+    @ViewBuilder private var preview: some View {
+        if let target = destination {
+            Button { showing = .link(target) } label: {
+                HStack(spacing: 11) {
+                    if asCaption { captionBody }
+                    else if isPhoto { photoBody }
+                    else if isQuote { quoteBody }
+                    else if card.kind == "FILE" { fileBody }
+                    else { actionBody }
+                    if !size.isAccessibilitySize {
+                        Image(systemName: "chevron.forward").font(.caption2.weight(.semibold))
+                            .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+                    }
+                }
+                .padding(.leading, isPhoto && !asCaption ? 8 : 13)
+                .padding(.vertical, isPhoto && !asCaption ? 8 : 11).padding(.trailing, 12)
+                .multilineTextAlignment(.leading).contentShape(Rectangle())
+            }
+            .buttonStyle(TactileButton(scale: 0.985))
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("打开" + card.label)
+        } else {
+            Label("关联内容暂不可见", systemImage: "link").font(.footnote).padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(UniColor.secondary)
+        }
+    }
+
     @ViewBuilder private var captionBody: some View {
         if !size.isAccessibilitySize {
-            Image(systemName:symbol).font(.body.weight(.medium)).foregroundStyle(accent)
-                .frame(width:22).accessibilityHidden(true)
+            UniInsetIcon(symbol, accent: tone, size: 35)
         }
         VStack(alignment:.leading,spacing:3) {
             headline
             Text(card.label + (detail.map { " · " + $0 } ?? ""))
-                .font(.caption).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? nil : 2)
+                .font(.caption).foregroundStyle(UniColor.secondary).lineLimit(size.isAccessibilitySize ? nil : 2)
             entrySummary
             if size.isAccessibilitySize, let price = card.action {
-                Text(price).font(.subheadline.bold()).foregroundStyle(UniColor.warmLabel)
+                Text(price).font(.subheadline.bold()).foregroundStyle(UniInsetAccent.peach.ink)
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
         if !size.isAccessibilitySize, let price = card.action {
-            Text(price).font(.subheadline.bold().monospacedDigit()).foregroundStyle(UniColor.warmLabel)
+            Text(price).font(.subheadline.bold().monospacedDigit()).foregroundStyle(UniInsetAccent.peach.ink)
                 .layoutPriority(1)
         }
     }
@@ -123,13 +124,13 @@ struct CampusAttachmentView: View {
             headline
             if card.kind == "DISH" || card.kind == "PLACE" {
                 Text(card.label + (detail.map { " · " + $0 } ?? ""))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(size.isAccessibilitySize ? nil : 2)
+                    .font(.caption).foregroundStyle(UniColor.secondary).lineLimit(size.isAccessibilitySize ? nil : 2)
                 entrySummary
             } else {
                 ViewThatFits(in: .horizontal) {
                     if let detail { Text(detail).fixedSize(horizontal: true, vertical: false) }
                     Text(card.label)
-                }.font(.caption).foregroundStyle(.secondary)
+                }.font(.caption).foregroundStyle(UniColor.secondary)
             }
             if card.kind == "MARKET" {
                 ViewThatFits(in: .horizontal) {
@@ -154,52 +155,49 @@ struct CampusAttachmentView: View {
                 Text(summary).font(.footnote).monospacedDigit()
                     .lineLimit(size.isAccessibilitySize ? nil : compact ? 2 : 3)
                     .fixedSize(horizontal: false, vertical: true)
-            }.foregroundStyle(card.kind == "POLL" && card.state == "OPEN" ? accent : Color.secondary)
+            }.foregroundStyle(card.kind == "POLL" && card.state == "OPEN" ? accent : UniColor.secondary)
         }
     }
 
     @ViewBuilder private var offer: some View {
         if let cents = card.priceCents {
             Text(cents == 0 ? "免费送" : CampusAttachment.price(cents))
-                .font(.headline.bold()).foregroundStyle(ExchangeColor.coral).monospacedDigit()
+                .font(.headline.bold()).foregroundStyle(UniInsetAccent.peach.ink).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.78)
         }
         if card.state == "RESERVED" {
-            Text("已预留").font(.caption.weight(.medium)).foregroundStyle(UniColor.gold)
+            Text("已预留").font(.caption.weight(.medium)).foregroundStyle(UniInsetAccent.sun.ink)
         }
     }
 
     @ViewBuilder private var quoteBody: some View {
-        Capsule().fill(accent.opacity(0.58)).frame(width: 3).frame(minHeight: 44)
+        if !size.isAccessibilitySize {
+            Image(systemName: "quote.opening").font(.title2.bold())
+                .foregroundStyle(tone.illustration)
+                .frame(maxHeight: .infinity, alignment: .top).accessibilityHidden(true)
+        }
         VStack(alignment: .leading, spacing: 4) {
             Text(card.kind == "TOPIC" ? detail.map { "来自 " + $0 } ?? card.label : card.label)
                 .font(.caption.weight(.medium)).foregroundStyle(accent).lineLimit(size.isAccessibilitySize ? nil : 1)
-            Text(card.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary)
+            Text(card.title).font(.subheadline.weight(.medium)).foregroundStyle(UniColor.ink)
                 .lineLimit(size.isAccessibilitySize ? nil : compact ? 2 : 3)
             if let text = card.quotedText {
-                Text(text).font(.footnote).foregroundStyle(.secondary)
+                Text(text).font(.footnote).foregroundStyle(UniColor.secondary)
                     .lineLimit(size.isAccessibilitySize ? nil : compact ? 2 : 4)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
-
     @ViewBuilder private var fileBody: some View {
         if !size.isAccessibilitySize {
-            ZStack(alignment: .bottom) {
-                Image(systemName: card.resourceType == nil ? "doc.text.fill" : "doc.fill")
-                    .resizable().scaledToFit().foregroundStyle(accent.gradient)
-                if let type = card.resourceType {
-                    Text(type).font(.system(size: 10, weight: .bold)).foregroundStyle(.white).padding(.bottom, 8)
-                }
-            }.frame(width: 36, height: 45).accessibilityHidden(true)
+            CampusDocumentGlyph(format: CampusDocumentFormat(suffix: card.resourceType), height: 46)
         }
         VStack(alignment: .leading, spacing: 5) {
             headline
             if let name = card.resourceName, name != card.title {
-                Text(name).font(.footnote).foregroundStyle(.primary)
+                Text(name).font(.footnote).foregroundStyle(UniColor.ink)
                     .lineLimit(size.isAccessibilitySize ? nil : 1).truncationMode(.middle)
             }
-            Text(detail ?? "圈内共享文件").font(.caption).foregroundStyle(.secondary)
+            Text(detail ?? "圈内共享文件").font(.caption).foregroundStyle(UniColor.secondary)
                 .lineLimit(size.isAccessibilitySize ? nil : 1).truncationMode(.middle)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -220,14 +218,13 @@ struct CampusAttachmentView: View {
     }
 
     private var headline: some View {
-        Text(card.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+        Text(card.title).font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
             .lineLimit(size.isAccessibilitySize ? nil : 2)
     }
 
     private func thumbnail(side: CGFloat) -> some View {
         ZStack {
-            accent.opacity(0.085)
-            Image(systemName: symbol).font(.body.weight(.medium)).foregroundStyle(accent)
+            UniInsetIcon(symbol, accent: tone, size: side)
             if ["MARKET","TOPIC","FILE"].contains(card.kind) {
                 // Keep restricted images out of the persistent public URL cache.
                 CampusPrivateThumbnail(path:card.coverUrl) { Color.clear }
@@ -238,10 +235,9 @@ struct CampusAttachmentView: View {
                 }.frame(width: side, height: side)
             }
         }.frame(width: side, height: side)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)).accessibilityHidden(true)
+            .clipShape(RoundedRectangle(cornerRadius: isPhoto ? 14 : side * 0.32, style: .continuous)).accessibilityHidden(true)
     }
 }
-
 /// Always resolve membership before presenting a file, including a deep link opened from outside.
 struct SharedFileDestination: View {
     let circle: Int64
@@ -289,6 +285,8 @@ struct SharedFileDestination: View {
         VStack(alignment:.leading,spacing:16) {
             if available, verified == scope, let data {
                 ChannelFileLink(file: data)
+                    .padding(14)
+                    .uniInsetCard(CampusDocumentFormat(suffix: data.fileExtension).tone)
                 if let intro = data.description { Text(intro).font(.subheadline) }
                 Divider()
                 UserProfileLink(uid: data.author.uid, name: data.author.nickname) {

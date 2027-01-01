@@ -41,10 +41,10 @@ struct StudentDirectory: View {
         .navigationTitle("同校联系人").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             UniTopGroup(placement:.topBarTrailing) {
-                NavigationLink { CampusScanner() } label: {
+                UniNavigationLink { CampusScanner() } label: {
                     Image(systemName:"viewfinder").accessibilityLabel("扫一扫")
                 }
-                NavigationLink { IntroductionPassView() } label: {
+                UniNavigationLink { IntroductionPassView() } label: {
                     Image(systemName:"qrcode").accessibilityLabel("出示名片码")
                 }
             }
@@ -77,15 +77,15 @@ struct StudentDirectory: View {
         }
         .fullScreenCover(item:$profile,onDismiss:{ refresh+=1 }) { PublicProfileView(uid:$0.uid).environment(auth) }
         .fullScreenCover(item:$chat) { MessagesView(initialConversation:$0).environment(auth) }
-        .navigationDestination(isPresented: $find) {
+        .uniNavigationDestination(isPresented: $find) {
             SearchView(initialScope: .users, pushed: true).environment(auth)
         }
         .onChange(of: find) { wasOpen, open in if wasOpen && !open { refresh += 1 } }
-        .confirmationDialog("移除这位粉丝？",isPresented:Binding(get:{remove != nil},set:{if !$0 {remove=nil}}),
+        .uniConfirmationDialog("移除这位粉丝？",isPresented:Binding(get:{remove != nil},set:{if !$0 {remove=nil}}),
                             presenting:remove) { student in
             Button("移除 "+student.nickname,role:.destructive) { run(student,.remove) }
         } message: { _ in Text("对方可以重新关注你。你的关注状态会保留。") }
-        .confirmationDialog("取消关注？",isPresented:Binding(get:{unsubscribe != nil},set:{if !$0 {unsubscribe=nil}}),
+        .uniConfirmationDialog("取消关注？",isPresented:Binding(get:{unsubscribe != nil},set:{if !$0 {unsubscribe=nil}}),
                             presenting:unsubscribe) { student in
             Button("取消关注 "+student.nickname,role:.destructive) { run(student,.unsubscribe) }
         } message: { _ in Text("你将不再从关注页收到这位同学的新动态。") }

@@ -39,9 +39,9 @@ public struct UniAvatar: View {
 
     // White initials stay readable at both ends of the gradient in either appearance.
     private static let monograms: [(UInt32, UInt32)] = [
-        (0x526983, 0x394D69), (0x495D74, 0x38495E),
-        (0x627085, 0x485669), (0x516B7C, 0x344D61),
-        (0x476489, 0x304766), (0x616B7E, 0x505C72)
+        (0x8056DE, 0x5C34C4), (0xB54B87, 0x9F3268),
+        (0x7853CB, 0x6D4094), (0x007B97, 0x006279),
+        (0xB65435, 0xA93928), (0x7E4D9D, 0x663E8A)
     ]
 
     private var fallback: some View {

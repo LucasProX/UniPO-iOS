@@ -38,7 +38,7 @@ struct CourseInfo: View {
             }
             .background(UniColor.surface.ignoresSafeArea())
             .navigationTitle("课程详情").navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement:.cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar { UniTopItem(placement:.cancellationAction) { UniBarButton(.close) { dismiss() } } }
         }.tint(UniColor.link)
     }
 
@@ -346,14 +346,14 @@ struct CourseEditor: View {
                      .accessibilityIdentifier("course.editor.save")
                 }
             }
-            .alert("未能保存课程",isPresented:Binding(get:{ message != nil },set:{ if !$0 { message = nil } })) {
+            .uniAlert("未能保存课程",isPresented:Binding(get:{ message != nil },set:{ if !$0 { message = nil } })) {
                 Button("继续编辑",role:.cancel) {}
             } message: { Text(message ?? "") }
-            .confirmationDialog("系统未允许通知，要关闭提醒并保存课程吗？",isPresented:$reminderWarning,titleVisibility:.visible) {
+            .uniConfirmationDialog("系统未允许通知，要关闭提醒并保存课程吗？",isPresented:$reminderWarning,titleVisibility:.visible) {
                 Button("不提醒并保存") { value.lead = -1; save() }
                 Button("返回编辑",role:.cancel) {}
             }
-            .confirmationDialog("放弃课程修改？",isPresented:$discard,titleVisibility:.visible) {
+            .uniConfirmationDialog("放弃课程修改？",isPresented:$discard,titleVisibility:.visible) {
                 Button("放弃",role:.destructive) { dismiss() }
                 Button("继续编辑",role:.cancel) {}
             }
@@ -523,7 +523,7 @@ struct CourseList: View {
             .navigationTitle("全部课程").navigationBarTitleDisplayMode(.inline)
             .uniSearchBar(text: $query, prompt: "课程名、老师或教室")
             .toolbar {
-                UniTopItem(placement:.cancellationAction) { Button("关闭") { dismiss() } }
+                UniTopItem(placement:.cancellationAction) { UniBarButton(.close) { dismiss() } }
                 UniTopItem(placement:.primaryAction) {
                     Button("添加") {
                         let value = CampusCourse(last:min(2,current.hours.count),color:current.courses.count%8,
@@ -535,10 +535,10 @@ struct CourseList: View {
             .fullScreenCover(item:$editing) { request in
                 CourseEditor(term:current,request:request,look:look) { next in try commit(next);current = next }
             }
-            .alert("未能删除课程",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
+            .uniAlert("未能删除课程",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
                 Button("知道了",role:.cancel) {}
             } message: { Text(issue ?? "") }
-            .confirmationDialog("删除整门课的所有周次？",isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing = nil } }),
+            .uniConfirmationDialog("删除整门课的所有周次？",isPresented:Binding(get:{ removing != nil },set:{ if !$0 { removing = nil } }),
                                 titleVisibility:.visible,presenting:removing) { item in
                 Button("全部删除",role:.destructive) {
                     do {

@@ -54,7 +54,7 @@ public struct UniSelectionField<Value: Hashable>: View {
                 }
             }
         } else {
-            NavigationLink {
+            UniNavigationLink {
                 UniOptionsPage(title: title, selection: $selection, choices: choices, isEnabled: isEnabled)
             } label: { summaryRow }
             .buttonStyle(TactileButton(scale: 0.985)).disabled(choices.isEmpty)
@@ -218,10 +218,22 @@ public struct UniCounter: View {
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 .contentTransition(reduced ? .identity : .numericText(value: Double(value)))
                 .animation(reduced ? nil : UniMotion.feedback, value: value)
-            HStack(spacing: 4) {
-                adjuster(-1)
+            HStack(spacing: 0) {
+                if expanded {
+                    adjuster(-1)
+                        .transition(reduced ? .identity : .scale(scale: 0.65, anchor: .trailing).combined(with: .opacity))
+                    Text("\(value)").uniFont(15, weight: .semibold).monospacedDigit()
+                        .foregroundStyle(UniColor.ink).frame(minWidth: 28)
+                        .contentTransition(reduced ? .identity : .numericText(value: Double(value)))
+                        .transition(reduced ? .identity : .opacity)
+                }
                 adjuster(1)
-            }.fixedSize()
+            }
+            .fixedSize()
+            .background(UniColor.link.opacity(0.075), in: Capsule())
+            .animation(reduced ? nil : UniMotion.settle, value: expanded)
+            .animation(reduced ? nil : UniMotion.feedback, value: value)
+            .sensoryFeedback(.selection, trigger: value)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
@@ -234,6 +246,8 @@ public struct UniCounter: View {
         }
     }
 
+    private var expanded: Bool { value != 0 || limits.lowerBound < 0 }
+
     private func change(_ direction: Int) {
         guard enabled else { return }
         let target = value.addingReportingOverflow(direction * step)
@@ -245,11 +259,13 @@ public struct UniCounter: View {
     private func adjuster(_ direction: Int) -> some View {
         Button { change(direction) } label: {
             ZStack {
-                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(UniColor.paper).frame(width: 37, height: 34)
-                Capsule().fill(UniColor.inkSoft).frame(width: 14, height: 1.7)
-                if direction > 0 { Capsule().fill(UniColor.inkSoft).frame(width: 1.7, height: 14) }
+                Circle().fill(direction > 0 && !expanded ? UniColor.actionFill : Color.clear)
+                    .frame(width: 38, height: 38)
+                Capsule().frame(width: 14, height: 1.8)
+                if direction > 0 { Capsule().frame(width: 1.8, height: 14) }
             }
             .frame(width: 44, height: 44).contentShape(Rectangle())
+            .foregroundStyle(direction > 0 && !expanded ? Color.white : UniColor.link)
         }
         .buttonStyle(TactileButton(scale: 0.94)).buttonRepeatBehavior(.enabled)
         .disabled(direction > 0 ? value >= limits.upperBound : value <= limits.lowerBound)

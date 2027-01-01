@@ -121,7 +121,7 @@ struct LoginView: View {
                 do { try await Task.sleep(for:.seconds(1)) } catch { return }
             }
         }
-        .navigationDestination(item: $agreement) { kind in
+        .uniNavigationDestination(item: $agreement) { kind in
             LegalDocumentView(kind: kind.rawValue, fallbackTitle: kind.title)
                 .toolbar(.visible, for: .navigationBar)
         }

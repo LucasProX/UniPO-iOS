@@ -264,7 +264,7 @@ struct CampusComposer: View {
                     Button("提交审核") { Task { await submit() } }.disabled(!ready)
                 }
             }
-            .navigationDestination(isPresented: $previewing) { pollPreview }
+            .uniNavigationDestination(isPresented: $previewing) { pollPreview }
             .navigationTitle(kind == .poll && !draft.quickPoll ? "征集作品" : kind.createLabel)
             .navigationBarTitleDisplayMode(.inline)
             .disabled(saving)
@@ -283,12 +283,12 @@ struct CampusComposer: View {
             }
             .onAppear { restore() }
             .onChange(of:copy) { _,value in persist(value) }
-            .alert("请检查投稿", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
+            .uniAlert("请检查投稿", isPresented: Binding(get: { issue != nil }, set: { if !$0 { issue = nil } })) {
                 Button("好") {}
             } message: { Text(issue ?? "") }
         }
         .interactiveDismissDisabled(saving || processing || needsExitConfirmation)
-        .confirmationDialog("退出编辑？", isPresented: $confirmExit, titleVisibility: .visible) {
+        .uniConfirmationDialog("退出编辑？", isPresented: $confirmExit, titleVisibility: .visible) {
             if kind == .poll, local != nil {
                 Button("保留已存草稿并退出") { page = nil; dismiss() }
             } else {
@@ -336,8 +336,8 @@ struct CampusComposer: View {
                 ForEach(options.indices,id:\.self) { index in
                     HStack(spacing:12) {
                         Text(String("ABCDEFGH".dropFirst(index).prefix(1))).font(.subheadline.bold())
-                            .foregroundStyle(Color.indigo).frame(width:30,height:30)
-                            .background(Color.indigo.opacity(0.1),in:Circle()).accessibilityHidden(true)
+                            .foregroundStyle(UniColor.violet).frame(width:30,height:30)
+                            .background(UniColor.violet.opacity(0.1),in:Circle()).accessibilityHidden(true)
                         Text(options[index]).fixedSize(horizontal:false,vertical:true)
                     }.frame(minHeight:44)
                 }
@@ -358,7 +358,7 @@ struct CampusComposer: View {
         }
         .navigationTitle("投票预览")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(saving)
+        .uniBackProtected(saving)
     }
 
     @ViewBuilder private var extraFields: some View {
@@ -369,8 +369,8 @@ struct CampusComposer: View {
                     ForEach(fixedChoices.indices,id:\.self) { index in
                         HStack(spacing:12) {
                             Text(String("ABCDEFGH".dropFirst(index).prefix(1))).font(.subheadline.bold())
-                                .foregroundStyle(Color.indigo).frame(width:30,height:30)
-                                .background(Color.indigo.opacity(0.1),in:Circle()).accessibilityHidden(true)
+                                .foregroundStyle(UniColor.violet).frame(width:30,height:30)
+                                .background(UniColor.violet.opacity(0.1),in:Circle()).accessibilityHidden(true)
                             TextField("选项 \(index+1)",text:Binding(get:{
                                 fixedChoices.indices.contains(index) ? fixedChoices[index] : ""
                             },set:{ value in

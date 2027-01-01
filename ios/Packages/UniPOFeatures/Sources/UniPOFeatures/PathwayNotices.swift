@@ -92,7 +92,7 @@ struct PathwayNotice: View {
             .background(compact ? UniColor.surface : UniColor.link.opacity(0.065),
                         in:RoundedRectangle(cornerRadius:18,style:.continuous))
         }
-        .confirmationDialog("本校资料提醒",isPresented:$confirm,titleVisibility:.visible) {
+        .uniConfirmationDialog("本校资料提醒",isPresented:$confirm,titleVisibility:.visible) {
             Button("取消此项提醒",role:.destructive) { Task { await book.setWatch(topic,enabled:false) } }
             Button("保留订阅",role:.cancel) {}
         } message: {
@@ -123,7 +123,7 @@ struct PathwayNotice: View {
                 }.font(.subheadline.weight(.semibold)).frame(minHeight:44)
             }.disabled(book.working).tint(on ? studyGreen : UniColor.blue)
         }
-        NavigationLink { PathwayCheckView(book:book,topicID:topic.id) } label: {
+        UniNavigationLink { PathwayCheckView(book:book,topicID:topic.id) } label: {
             Label("核对清单",systemImage:"checklist").font(.subheadline.weight(.semibold))
                 .frame(minHeight:44).foregroundStyle(studyGreen)
         }
@@ -149,7 +149,7 @@ struct GuideWatchList: View {
                 Section {
                     let watched = map.watched()
                     ForEach(watched) { row in
-                        NavigationLink { PathwayDetailView(book:book,topicID:row.id) } label: {
+                        UniNavigationLink { PathwayDetailView(book:book,topicID:row.id) } label: {
                             VStack(alignment:.leading,spacing:6) {
                                 HStack {
                                     Text(row.guideName).font(.headline)
@@ -180,7 +180,7 @@ struct GuideWatchList: View {
         }
         .navigationTitle("本校资料提醒").navigationBarTitleDisplayMode(.inline)
         .refreshable { await book.load() }
-        .confirmationDialog("取消这项提醒？", isPresented:Binding(
+        .uniConfirmationDialog("取消这项提醒？", isPresented:Binding(
             get:{ removing != nil },set:{ if !$0 { removing=nil } }),presenting:removing) { topic in
             Button("取消提醒",role:.destructive) { Task { await book.setWatch(topic,enabled:false) } }
         }
@@ -199,7 +199,7 @@ struct GuideDemandView: View {
                 Section {
                     ForEach(data) { item in
                         if let topic = map.topics.first(where:{ $0.id == item.topic }) {
-                            NavigationLink {
+                            UniNavigationLink {
                                 PathwayRuleEditor(book:book,map:map,topic:topic)
                             } label: {
                                 VStack(alignment:.leading,spacing:4) {

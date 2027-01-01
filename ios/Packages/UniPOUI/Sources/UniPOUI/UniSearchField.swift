@@ -10,9 +10,15 @@ public struct UniSearchField: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .subheadline) private var lensSize: CGFloat = 17
 
-    public init(text: Binding<String>, prompt: String) {
+    private let fold: CGFloat
+    private let caption: String?
+    @Environment(\.dynamicTypeSize) private var type
+
+    public init(text: Binding<String>, prompt: String, fold: CGFloat = 0, caption: String? = nil) {
         self._text = text
         self.prompt = prompt
+        self.fold = fold
+        self.caption = caption
     }
 
     private var outline: Color {
@@ -21,8 +27,21 @@ public struct UniSearchField: View {
     }
 
     public var body: some View {
+        if let caption {
+            field.uniScrollSearch(fold, active: focused || !text.isEmpty || type.isAccessibilitySize,
+                                  caption: caption) {
+                withAnimation(reduced ? nil : UniMotion.expand) { focused = true }
+            }
+            .animation(reduced ? nil : UniMotion.expand, value: focused)
+        } else {
+            field
+        }
+    }
+
+    private var field: some View {
         HStack(spacing: 0) {
-            lens
+            if caption == nil { lens }
+            else { Color.clear.frame(width: 44, height: 44).contentShape(Rectangle()).onTapGesture { focused = true } }
             editor
             if !text.isEmpty { clearButton }
         }

@@ -142,7 +142,7 @@ private struct ToolFlow: ViewModifier {
                 }
             }
             .fullScreenCover(item: $work.output) { ToolResult(output: $0).id($0.id) }
-            .alert("操作未完成", isPresented: Binding(get: { work.error != nil },
+            .uniAlert("操作未完成", isPresented: Binding(get: { work.error != nil },
                                                  set: { if !$0 { work.error = nil } })) {
                 Button("知道了") { work.error = nil }
             } message: { Text(work.error ?? "") }

@@ -29,18 +29,18 @@ struct MarketWatchCenter: View {
                     }.listRowSeparator(.hidden)
                     if board.items.isEmpty {
                         Section("试着从这些条件开始") {
-                            NavigationLink { MarketBrowser(initial:.init(category:"教材书籍",maxCents:3000)) } label: {
+                            UniNavigationLink { MarketBrowser(initial:.init(category:"教材书籍",maxCents:3000)) } label: {
                                 Label("找一本教材 · 30 元以内",systemImage:"book")
                             }
-                            NavigationLink { MarketBrowser(initial:.init(maxCents:0)) } label: {
+                            UniNavigationLink { MarketBrowser(initial:.init(maxCents:0)) } label: {
                                 Label("免费送",systemImage:"tag")
                             }
-                            NavigationLink { MarketBrowser() } label: { Label("自己设条件",systemImage:"slider.horizontal.3") }
+                            UniNavigationLink { MarketBrowser() } label: { Label("自己设条件",systemImage:"slider.horizontal.3") }
                         }
                     } else {
                         Section {
                             ForEach(board.sorted) { watch in
-                                NavigationLink { WatchResults(id:watch.id) } label: { line(watch) }
+                                UniNavigationLink { WatchResults(id:watch.id) } label: { line(watch) }
                                     .swipeActions(edge:.trailing,allowsFullSwipe:false) {
                                         Button("移除",systemImage:"trash",role:.destructive) { pending = watch }
                                     }
@@ -61,7 +61,7 @@ struct MarketWatchCenter: View {
             if state == .active { Task { await store.refresh(auth) } }
         }
         .onReceive(NotificationCenter.default.publisher(for:.watchListChanged)) { _ in Task { await store.refresh(auth) } }
-        .confirmationDialog("移除这条提醒？",isPresented:Binding(get:{ pending != nil },set:{ if !$0 { pending = nil } }),
+        .uniConfirmationDialog("移除这条提醒？",isPresented:Binding(get:{ pending != nil },set:{ if !$0 { pending = nil } }),
                             titleVisibility:.visible,presenting:pending) { watch in
             Button("移除",role:.destructive) { remove(watch) }.disabled(busy)
             Button("取消",role:.cancel) {}
@@ -150,7 +150,7 @@ struct WatchResults: View {
                                                 count:wide || size.isAccessibilitySize ? 1 : 2),spacing:22) {
                             ForEach(page.rows) { row in
                                 ZStack(alignment:.topTrailing) {
-                                    NavigationLink {
+                                    UniNavigationLink {
                                         MarketProduct(id:row.id,initial:row.item)
                                             .listingZoom(id:row.id,space:flight,reduce:reduced)
                                     } label: {
@@ -171,7 +171,7 @@ struct WatchResults: View {
                         watchOptions(watch)
                     }
                 }
-                .confirmationDialog("移除这条提醒？",isPresented:$pending,titleVisibility:.visible) {
+                .uniConfirmationDialog("移除这条提醒？",isPresented:$pending,titleVisibility:.visible) {
                     Button("移除",role:.destructive) { update(watch,remove:true) }
                     Button("取消",role:.cancel) {}
                 } message: { Text("不会影响已收藏的闲置和私信。") }
@@ -182,7 +182,7 @@ struct WatchResults: View {
             } else { UniBusy() }
         }
         .navigationTitle("找物提醒").navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item:$browsePage) { page in browseDestination(page) }
+        .uniNavigationDestination(item:$browsePage) { page in browseDestination(page) }
         .onChange(of:auth.authenticationRevision) { _, _ in
             browsePage = nil
             pending = false

@@ -118,7 +118,7 @@ struct EditProfileView: View {
         photoEditor
             .navigationTitle("编辑资料")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationBarBackButtonHidden(hasChanges || isSaving)
+            .uniBackProtected(hasChanges || isSaving)
             .toolbar {
                 if hasChanges || modal {
                     UniTopItem(placement: .topBarLeading) {
@@ -149,11 +149,11 @@ struct EditProfileView: View {
                         .background(UniColor.surface)
                 }
             }
-            .confirmationDialog("放弃这次修改？", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            .uniConfirmationDialog("放弃这次修改？", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("放弃修改", role: .destructive) { dismiss() }
                 Button("继续编辑", role: .cancel) {}
             }
-            .alert("未能完成操作", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            .uniAlert("未能完成操作", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("知道了", role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
@@ -269,7 +269,7 @@ struct EditProfileView: View {
                 } else if profile.backgroundUrl?.isEmpty == false {
                     Button("恢复默认背景") { confirmDefault = true }
                         .frame(minHeight: 44).accessibilityIdentifier("profile.background-default")
-                        .confirmationDialog("恢复默认背景？", isPresented: $confirmDefault, titleVisibility: .visible) {
+                        .uniConfirmationDialog("恢复默认背景？", isPresented: $confirmDefault, titleVisibility: .visible) {
                             Button("恢复默认背景") { backgroundEdit = .useDefault; cover = nil }
                             Button("取消", role: .cancel) {}
                         } message: { Text("保存前可以撤销。") }

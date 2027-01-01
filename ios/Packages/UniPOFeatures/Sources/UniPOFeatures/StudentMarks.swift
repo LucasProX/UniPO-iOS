@@ -133,9 +133,9 @@ private struct StudentLevel: View {
 
     private var ink: Color {
         switch value {
-        case 60...: return Color(hex:scheme == .dark ? 0xD6B68F : 0x856039)
-        case 30...: return Color(hex:scheme == .dark ? 0xBEB5DB : 0x655786)
-        case 10...: return Color(hex:scheme == .dark ? 0xA4CEBF : 0x3C6D64)
+        case 60...: return Color(hex:scheme == .dark ? 0xFFCE92 : 0x995019)
+        case 30...: return Color(hex:scheme == .dark ? 0xC6B5FF : 0x6340C4)
+        case 10...: return Color(hex:scheme == .dark ? 0x8BE4F6 : 0x006C8A)
         default: return UniColor.link
         }
     }
@@ -265,9 +265,15 @@ struct PassportEntry: View {
         defer { working=false }
         do {
             let result=try await APIClient.shared.dailyCheck()
-            guard auth.profile?.id == id, revision==auth.authenticationRevision, result.profile.id == id else { return }
+            guard auth.profile?.id == id, revision == auth.authenticationRevision, phase == .active else { return }
+            guard result.checkedInToday, result.profile.id == id, result.profile.publicUid == auth.profile?.publicUid else {
+                throw URLError(.cannotParseResponse)
+            }
             auth.applyProfile(result.profile)
             open(result.xpGained)
-        } catch { self.error=error.localizedDescription }
+        } catch {
+            guard auth.profile?.id == id, revision == auth.authenticationRevision else { return }
+            self.error=error.localizedDescription
+        }
     }
 }

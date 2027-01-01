@@ -116,9 +116,17 @@ struct AppointmentCard: View {
             }
         }
         .padding(.vertical,7)
-        .alert(decision.map(actionTitle) ?? "确认操作",
+        .uniAlert(decision.map(actionTitle) ?? "确认操作",
                isPresented:Binding(get:{ decision != nil },set:{ if !$0 { decision = nil } }),presenting:decision) { command in
-            if command == .revoke { TextField("原因（对方可见）", text:$reason) }
+            if command == .revoke {
+                TextField("原因（对方可见）", text:$reason, axis:.vertical)
+                    .textFieldStyle(.plain)
+                    .uniFont(15)
+                    .foregroundStyle(UniColor.ink)
+                    .lineLimit(1...4)
+                    .padding(12)
+                    .background(UniColor.paper, in:RoundedRectangle(cornerRadius:12, style:.continuous))
+            }
             Button(actionTitle(command),role:command == .accept ? nil : .destructive) {
                 Task { await send(command) }
             }

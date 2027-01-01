@@ -43,7 +43,7 @@ struct TaskDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 UniTopItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    UniBarButton(.close) { dismiss() }
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -57,7 +57,7 @@ struct TaskDetailView: View {
         .fullScreenCover(isPresented: Binding(get: { auth.loginRequested }, set: { auth.loginRequested = $0 })) {
             LoginView().environment(auth)
         }
-        .confirmationDialog("撤回这项完成记录？", isPresented: $confirmingUndo, titleVisibility: .visible) {
+        .uniConfirmationDialog("撤回这项完成记录？", isPresented: $confirmingUndo, titleVisibility: .visible) {
             Button("撤回完成", role: .destructive) { Task { await setCompleted(false) } }
             Button("取消", role: .cancel) {}
         } message: {

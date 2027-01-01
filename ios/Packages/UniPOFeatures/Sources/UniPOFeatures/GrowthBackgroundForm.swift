@@ -56,7 +56,7 @@ struct GrowthBackgroundForm: View {
                     }.preferredColorScheme(.dark)
                 }
             } else {
-                fields.navigationDestination(item: $route) { request in options(request) }
+                fields.uniNavigationDestination(item: $route) { request in options(request) }
             }
         }
         .disabled(store.isSaving)
@@ -310,7 +310,7 @@ struct GrowthBackgroundSheet: View {
                             } else { saveProfile() }
                         }
                         .disabled(!store.canSave)
-                        .alert("确认切换学校？", isPresented:$confirmSchool) {
+                        .uniAlert("确认切换学校？", isPresented:$confirmSchool) {
                             Button("取消",role:.cancel) {}
                             Button("确认切换",role:.destructive) { saveProfile() }
                         } message: {

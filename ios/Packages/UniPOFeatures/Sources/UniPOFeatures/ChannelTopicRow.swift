@@ -48,7 +48,7 @@ struct ChannelTopicRow: View {
             if !pictures.isEmpty { grid }
             if let file = topic.file {
                 ChannelFileLink(file: file, small: true).padding(12)
-                    .background(UniColor.paper,in:RoundedRectangle(cornerRadius:13,style:.continuous))
+                    .uniInsetCard(CampusDocumentFormat(suffix: file.fileExtension).tone, radius: 19)
             }
             if streamName != nil && isRoot { streamReactions }
             else { reactions }
@@ -61,7 +61,7 @@ struct ChannelTopicRow: View {
         .fullScreenCover(isPresented: $report) { FlagForm(kind: .topic, id: topic.id).environment(auth) }
         .fullScreenCover(item: $conversation) { MessagesView(initialConversation: $0).environment(auth) }
         .fullScreenCover(isPresented: $gallery) { CampusGallery(pictures: pictures, index: index).environment(auth) }
-        .confirmationDialog(isRoot ? "删除话题后，相关回复也将无法访问。" : "删除回复后无法恢复。",
+        .uniConfirmationDialog(isRoot ? "删除话题后，相关回复也将无法访问。" : "删除回复后无法恢复。",
                             isPresented: $remove, titleVisibility: .visible) {
             Button("确认删除", role: .destructive) { Task { await erase() } }
             Button("取消", role: .cancel) {}

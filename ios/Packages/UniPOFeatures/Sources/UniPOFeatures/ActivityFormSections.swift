@@ -262,7 +262,7 @@ struct ActivityReasonSheet: View {
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement: .cancellationAction) { Button("返回") { dismiss() } } }
+            .toolbar { UniTopItem(placement: .cancellationAction) { UniBarButton(.back) { dismiss() } } }
         }
 
         .privacySensitive()

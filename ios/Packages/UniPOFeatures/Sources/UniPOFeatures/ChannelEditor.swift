@@ -79,7 +79,7 @@ struct ChannelEditor: View {
         }
         .managesSchoolClose(confirmExit)
         .interactiveDismissDisabled(confirmExit)
-        .navigationBarBackButtonHidden(confirmExit)
+        .uniBackProtected(confirmExit)
         .toolbar {
             if confirmExit {
                 UniTopItem(placement:.cancellationAction) {
@@ -88,7 +88,7 @@ struct ChannelEditor: View {
                 }
             }
         }
-        .confirmationDialog("放弃本次修改？",isPresented:$discard,titleVisibility:.visible) {
+        .uniConfirmationDialog("放弃本次修改？",isPresented:$discard,titleVisibility:.visible) {
             Button("放弃修改",role:.destructive) { dismiss() }
             Button("继续编辑",role:.cancel) {}
         }
@@ -112,7 +112,7 @@ struct ChannelEditor: View {
                 approved = false; nextVersion = nil; replace = false; discard = false; accessIssue = nil
             }
         }
-        .alert("封面尚未确认",isPresented:Binding(get:{ receipt != nil },set:{ if !$0 { receipt = nil } })) {
+        .uniAlert("封面尚未确认",isPresented:Binding(get:{ receipt != nil },set:{ if !$0 { receipt = nil } })) {
             Button("知道了") { finish() }
         } message: { Text(receipt ?? "") }
     }
@@ -158,7 +158,7 @@ struct ChannelEditor: View {
             }
         }
         .disabled(saving || finished != nil)
-        .confirmationDialog("载入最新资料会替换尚未保存的修改。",isPresented:$replace,titleVisibility:.visible) {
+        .uniConfirmationDialog("载入最新资料会替换尚未保存的修改。",isPresented:$replace,titleVisibility:.visible) {
             Button("载入最新资料",role:.destructive) { loadLatest() }
             Button("保留输入",role:.cancel) {}
         }
@@ -171,7 +171,7 @@ struct ChannelEditor: View {
             }
         }
         .navigationTitle(original == nil ? "创建兴趣圈" : "编辑圈子").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(removeCover ? "移除兴趣圈封面？" : "使用这张封面？",isPresented:$confirm,titleVisibility:.visible) {
+        .uniConfirmationDialog(removeCover ? "移除兴趣圈封面？" : "使用这张封面？",isPresented:$confirm,titleVisibility:.visible) {
             Button(removeCover ? "移除并保存" : original == nil ? "上传并创建" : "上传并保存",
                    role:removeCover ? .destructive : nil) { Task { await save() } }
             Button("继续编辑",role:.cancel) {}
@@ -361,7 +361,7 @@ struct SectionManager: View {
                         }.padding(.vertical, 5).contentShape(Rectangle())
                     }.buttonStyle(.plain).swipeActions {
                         Button("移除", role: .destructive) { remove = room }
-                    }.contextMenu {
+                    }.uniContextMenu {
                         Button("编辑", systemImage: "pencil") { edit = room }
                         Button("移除", systemImage: "trash", role: .destructive) { remove = room }
                     }
@@ -378,7 +378,7 @@ struct SectionManager: View {
         .fullScreenCover(isPresented: $new, onDismiss: { version += 1 }) {
             SchoolSheet { ChannelSectionEditor(group: group, room: nil) }.environment(auth)
         }
-        .confirmationDialog("原话题将移至综合，仍能继续讨论。", isPresented: Binding(
+        .uniConfirmationDialog("原话题将移至综合，仍能继续讨论。", isPresented: Binding(
             get: { remove != nil }, set: { if !$0 { remove = nil } }), titleVisibility: .visible, presenting: remove) { item in
             Button("移除「\(item.name)」", role: .destructive) { Task { await erase(item) } }
             Button("取消", role: .cancel) {}

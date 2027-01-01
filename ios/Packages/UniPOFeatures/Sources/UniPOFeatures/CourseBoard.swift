@@ -192,7 +192,7 @@ struct CourseBoard: View {
                 }
             }
         }
-        .confirmationDialog(allWeeks ? "删除整门课的全部周次？" : "仅停上第 \(remove?.week ?? week) 周这一次课？",
+        .uniConfirmationDialog(allWeeks ? "删除整门课的全部周次？" : "仅停上第 \(remove?.week ?? week) 周这一次课？",
                             isPresented:Binding(get:{ remove != nil },set:{ if !$0 { remove = nil } }),
                             titleVisibility:.visible,presenting:remove) { value in
             Button(allWeeks ? "全部删除" : "停课一次",role:.destructive) {
@@ -203,7 +203,7 @@ struct CourseBoard: View {
                 catch { message = error.localizedDescription }
             }
         }
-        .alert("未能保存课表",isPresented:Binding(get:{ message != nil },set:{ if !$0 { message = nil } })) {
+        .uniAlert("未能保存课表",isPresented:Binding(get:{ message != nil },set:{ if !$0 { message = nil } })) {
             Button("知道了") {}
         } message: { Text(message ?? "") }
         .onAppear {
@@ -406,7 +406,8 @@ struct CourseBoard: View {
             if library.shelf.records.contains(where:{ $0.kind == .schedule }) {
                 UniMenuOption("旧版日期课程",systemImage:"calendar.badge.clock") { panel = .legacy }
             }
-        } label: { Image(systemName:"ellipsis.circle").accessibilityLabel("课表设置") }
+        } label: { UniBarGlyph(.more) }
+        .accessibilityLabel("课表设置")
     }
 
     private var list: some View {

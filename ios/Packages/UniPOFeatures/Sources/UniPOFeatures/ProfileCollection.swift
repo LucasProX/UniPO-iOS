@@ -61,7 +61,7 @@ struct ProfileCollection: View {
         }
         .background(UniColor.paper)
         .navigationTitle(current.rawValue).navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item:$selectedFolder) { $0.destination.environment(auth) }
+        .uniNavigationDestination(item:$selectedFolder) { $0.destination.environment(auth) }
         .onChange(of:identity) { _,_ in
             post=nil
             tools=false
@@ -70,7 +70,7 @@ struct ProfileCollection: View {
         .task(id:key) { await load() }
         .refreshable { await load() }
         .postPage($post, onReturn: { Task { await load() } })
-        .navigationDestination(isPresented: $tools) {
+        .uniNavigationDestination(isPresented: $tools) {
             ToolsHubView(showFavorites: true, pushed: true).environment(auth)
         }
         .onReceive(NotificationCenter.default.publisher(for:.unipoRelationshipsChanged)) { _ in

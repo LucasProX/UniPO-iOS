@@ -26,13 +26,13 @@ struct ExchangeHub: View {
                     ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
                     : AnyLayout(HStackLayout(spacing: 8))
                 links {
-                    NavigationLink { MarketBrowser(mode: "favorites") } label: {
+                    UniNavigationLink { MarketBrowser(mode: "favorites") } label: {
                         shortcut(total.map { "收藏 \($0.favorites)" } ?? "我的收藏", icon: "bookmark")
                     }.accessibilityIdentifier("market.favorites")
                     if !stacked { Spacer(minLength: 0) }
-                    NavigationLink { MeetingList() } label: { shortcut("面交记录", icon: "clock") }
+                    UniNavigationLink { MeetingList() } label: { shortcut("面交记录", icon: "clock") }
                     if !stacked { Spacer(minLength: 0) }
-                    NavigationLink { SourceInbox(type: "MARKET") } label: { shortcut("咨询", icon: "bubble.left") }
+                    UniNavigationLink { SourceInbox(type: "MARKET") } label: { shortcut("咨询", icon: "bubble.left") }
                 }
                 .padding(.horizontal, 18).padding(.vertical, 6)
                 .buttonStyle(TactileButton(scale: 0.98))
@@ -98,7 +98,7 @@ struct ExchangeHub: View {
     }
 
     private func task(_ label: String, _ type: String, _ value: Int?) -> some View {
-        NavigationLink { MeetingList(mode: type) } label: {
+        UniNavigationLink { MeetingList(mode: type) } label: {
             VStack(spacing: 4) {
                 Text(value.map(String.init) ?? "–").font(.title2.weight(.semibold)).monospacedDigit()
                     .foregroundStyle((value ?? 0) > 0 ? UniColor.link : UniColor.ink)
@@ -151,7 +151,7 @@ private struct InventoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            NavigationLink { MarketProduct(id: item.id, initial: item) } label: {
+            UniNavigationLink { MarketProduct(id: item.id, initial: item) } label: {
                 HStack(spacing: 13) {
                     if let photo = item.photos.first {
                         CampusPhotoView(id: photo.id, pixels: 360).frame(width: 82, height: 82)
@@ -171,8 +171,8 @@ private struct InventoryRow: View {
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
             let actions = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:8)) : AnyLayout(HStackLayout(spacing:10))
             actions {
-                NavigationLink("查看咨询") { SourceInbox(type: "MARKET",id:item.id) }.frame(maxWidth:.infinity,minHeight:40)
-                NavigationLink("面交记录") { MeetingList(itemID:item.id) }.frame(maxWidth:.infinity,minHeight:40)
+                UniNavigationLink("查看咨询") { SourceInbox(type: "MARKET",id:item.id) }.frame(maxWidth:.infinity,minHeight:40)
+                UniNavigationLink("面交记录") { MeetingList(itemID:item.id) }.frame(maxWidth:.infinity,minHeight:40)
                 if item.editable { Button("编辑物品") { edit=true }.frame(maxWidth:.infinity,minHeight:40) }
             }.font(.subheadline.weight(.medium)).buttonStyle(TactileButton()).disabled(busy)
             if item.active || item.status == "OFFLINE" {
@@ -194,7 +194,7 @@ private struct InventoryRow: View {
         }
         .padding(.horizontal, 16).padding(.top, 13)
         .onChange(of:item.version) { _, _ in confirm=nil; error=nil }
-        .confirmationDialog(item.saleNotice(confirm ?? ""),
+        .uniConfirmationDialog(item.saleNotice(confirm ?? ""),
                             isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             titleVisibility: .visible, presenting: confirm) { status in
             Button(status == "SOLD" ? "确认售出" : (status == "LISTED" ? "取消预留" : "确认下架"), role: .destructive) { change(status) }

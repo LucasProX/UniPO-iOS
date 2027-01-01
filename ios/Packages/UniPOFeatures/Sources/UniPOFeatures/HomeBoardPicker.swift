@@ -9,7 +9,6 @@ struct HomeBoardPicker: View {
     let board: String
     let choose: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @Namespace private var selection
     static let options = [
         (FeedStore.followingBoard, "关注"),
         ("recommend", "推荐"),
@@ -49,13 +48,7 @@ struct HomeBoardPicker: View {
                     .padding(.bottom,4)
                     .padding(.horizontal,4)
                     .frame(minWidth:46,maxWidth:expand ? CGFloat.infinity : nil,minHeight:45)
-                    .overlay(alignment:.bottom) {
-                        if selected {
-                            BoardInk().fill(UniColor.blue)
-                                .frame(width:26,height:5).padding(.bottom,3)
-                                .matchedGeometryEffect(id:"board",in:selection)
-                        }
-                    }
+                    .uniTabMark(selected)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(TactileButton(scale:0.975))
@@ -63,20 +56,9 @@ struct HomeBoardPicker: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .id(item.0)
             }
-        }
+        }.uniTabRail(width: 22, bottom: 4)
         .padding(.horizontal,9)
         .animation(reduced ? nil : UniMotion.transition,value:board)
-    }
-}
-
-/// All channel indicators share the same optical weight, including the wider
-/// text-size layouts. Its center moves independently of each title's width.
-struct BoardInk: Shape {
-    func path(in rect: CGRect) -> Path {
-        let height = min(2.6, rect.height)
-        let ink = CGRect(x:rect.minX + rect.width * 0.10, y:rect.midY - height / 2,
-                         width:rect.width * 0.8, height:height)
-        return Path(roundedRect:ink,cornerRadius:height / 2)
     }
 }
 

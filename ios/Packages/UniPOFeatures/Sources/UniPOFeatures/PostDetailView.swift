@@ -118,7 +118,7 @@ struct PostDetailView: View {
                 LoginView()
                     .environment(auth)
             }
-            .alert("提示", isPresented: Binding(
+            .uniAlert("提示", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
             )) {
@@ -140,14 +140,14 @@ struct PostDetailView: View {
         }
         .navigationTitle(post.isLetter ? "校园来信" : "PO 详情")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(pushed && (editor.unsavedInput || isSending))
+        .uniBackProtected(pushed && (editor.unsavedInput || isSending))
         .toolbar {
             if !pushed || editor.unsavedInput || isSending {
                 UniTopItem(placement: .topBarLeading) {
-                    Button(pushed ? "返回" : "关闭", systemImage: pushed ? "chevron.backward" : "xmark") {
+                    UniBarButton(pushed ? .back : .close) {
                         if editor.unsavedInput { confirmClose = true } else { dismiss() }
                     }
-                    .labelStyle(.iconOnly).disabled(isSending)
+                    .disabled(isSending)
                 }
             }
             UniTopItem(placement: .topBarTrailing) {
@@ -171,7 +171,7 @@ struct PostDetailView: View {
                         }
                     }
                 } label: {
-                    Image(systemName: "ellipsis")
+                    UniBarGlyph(.more)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -198,11 +198,11 @@ struct PostDetailView: View {
                     .environment(auth)
             }
             .interactiveDismissDisabled(editor.unsavedInput || isSending)
-            .confirmationDialog("本次输入尚未保存，仍然关闭？",isPresented:$confirmClose,titleVisibility:.visible) {
+            .uniConfirmationDialog("本次输入尚未保存，仍然关闭？",isPresented:$confirmClose,titleVisibility:.visible) {
                 Button("放弃本次输入",role:.destructive) { dismiss() }
                 Button("继续写",role:.cancel) {}
             }
-            .confirmationDialog("保留文字并更换回复对象？",isPresented:Binding(
+            .uniConfirmationDialog("保留文字并更换回复对象？",isPresented:Binding(
                 get:{ changingRecipient != nil },set:{ if !$0 { changingRecipient = nil } }),
                 titleVisibility:.visible,presenting:changingRecipient) { change in
                 Button(change.target == nil ? "改为直接评论" : "更换回复对象") {
@@ -217,18 +217,18 @@ struct PostDetailView: View {
                     Text("将把已写内容改为回复 @\(next.author.nickname)，确认后仍需手动发送。")
                 } else { Text("文字将保留在输入框中，确认后仍需手动发送。") }
             }
-            .confirmationDialog("删除这条评论？", isPresented: Binding(
+            .uniConfirmationDialog("删除这条评论？", isPresented: Binding(
                 get: { deletingComment != nil }, set: { if !$0 { deletingComment = nil } }),
                                 titleVisibility: .visible, presenting: deletingComment) { comment in
                 Button("删除", role: .destructive) { Task { await deleteComment(comment) } }
                 Button("取消", role: .cancel) {}
             }
-            .confirmationDialog("删除后无法恢复，评论与点赞也会一起隐藏。", isPresented: $confirmingDelete,
+            .uniConfirmationDialog("删除后无法恢复，评论与点赞也会一起隐藏。", isPresented: $confirmingDelete,
                                 titleVisibility: .visible) {
                 Button("删除", role: .destructive) { Task { await deletePost() } }
                 Button("取消", role: .cancel) {}
             }
-            .confirmationDialog(wallAction?.label ?? "", isPresented: Binding(
+            .uniConfirmationDialog(wallAction?.label ?? "", isPresented: Binding(
                 get: { wallAction != nil }, set: { if !$0 { wallAction = nil } }),
                                 titleVisibility: .visible, presenting: wallAction) { choice in
                 Button("确定") { Task { await decide(choice) } }
@@ -555,7 +555,9 @@ struct PostDetailView: View {
             VStack(spacing: 0) {
                 detailImages(images, paired: true)
                 CampusAttachmentView(card: caption, compact: false, asCaption: true)
-            }.clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .uniInsetCard(.peach, radius: 18)
         } else if !images.isEmpty { detailImages(images) }
     }
 
@@ -623,7 +625,7 @@ struct PostDetailView: View {
             } else {
                 ForEach(discussion.roots) { root in
                     commentRow(root, isReply: false)
-                        .id(root.id).contextMenu { commentMenu(root.comment) }
+                        .id(root.id).uniContextMenu { commentMenu(root.comment) }
                     if root.childCount > 0 { branch(root) }
                 }
                 pageControl(root: 0, remaining: 0)
@@ -641,7 +643,7 @@ struct PostDetailView: View {
             ForEach(replies) { reply in
                 commentRow(reply, isReply: true)
                     .replyOpening(first: reply.id == replies.first?.id, root: root.id, request: reading.pending)
-                    .id(reply.id).contextMenu { commentMenu(reply.comment) }
+                    .id(reply.id).uniContextMenu { commentMenu(reply.comment) }
                     .padding(.leading, indent)
                     .overlay(alignment: .leading) {
                         if !typeSize.isAccessibilitySize {
@@ -1325,7 +1327,7 @@ extension View {
     @MainActor
     func postPage(_ selection: Binding<PostView?>, highlight: Int64? = nil,
                   comments: Bool = false, onReturn: (() -> Void)? = nil) -> some View {
-        navigationDestination(item: selection) { post in
+        uniNavigationDestination(item: selection) { post in
             PostDetailView(post: post, highlight: highlight, startAtComments: comments, pushed: true)
         }
         .onChange(of: selection.wrappedValue?.id) { before, after in

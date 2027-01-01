@@ -159,7 +159,7 @@ struct PinMedallion: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             UniTopItem(placement:.cancellationAction) {
-                Button("关闭") { select(nil) }
+                UniBarButton(.close) { select(nil) }
                     .accessibilityIdentifier("passport.badge.close")
             }
         }

@@ -4,7 +4,12 @@ import UniPOUI
 
 struct PublishMenu: View {
     @Environment(AuthStore.self) private var auth
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
+    @State private var closing = false
+    @State private var drag: CGFloat = 0
+    @State private var menuHeight: CGFloat = 367
+    @State private var headerHeight: CGFloat = 62
+    @Environment(\.verticalSizeClass) private var heightClass
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var phase
@@ -24,44 +29,122 @@ struct PublishMenu: View {
         var id: String { rawValue }
     }
 
-    var body: some View {
-        VStack(spacing:0) {
-            header
-            ScrollView {
-                VStack(alignment:.leading,spacing:0) {
-                    primaryActions
-                    quickActions
-                    UniInsetRule().padding(.vertical, 10)
-                    if phase == .active, verified == watch, organizer?.canPublish == true {
-                        action("创建活动","calendar.badge.plus",.event)
-                    }
-                    action("校园互助","person.2",.help,detail:"求助、搭子、失物",expandable:true)
-                    if more == .help {
-                        choices {
-                            option("问同学","questionmark.bubble",.help)
-                            option("找搭子","person.2",.buddy)
-                            option("失物招领","magnifyingglass",.lost)
-                        }
-                    }
-                    action("留下校园足迹","map",.place,detail:"校猫、食堂、地图",expandable:true)
-                    if more == .place {
-                        choices {
-                            option("记录校猫","pawprint",.cat)
-                            option("推荐菜品","fork.knife",.dish)
-                            option("补充地点","mappin.and.ellipse",.place)
-                        }
-                    }
+    private var choicesBody: some View {
+        VStack(alignment:.leading,spacing:0) {
+            primaryActions
+            quickActions
+            UniInsetRule().padding(.vertical, 6)
+            if phase == .active, verified == watch, organizer?.canPublish == true {
+                action("创建活动","calendar.badge.plus",.event)
+            }
+            action("校园互助","person.2",.help,detail:"求助、搭子、失物",expandable:true)
+            if more == .help {
+                choices {
+                    option("问同学","questionmark.bubble",.help)
+                    option("找搭子","person.2",.buddy)
+                    option("失物招领","magnifyingglass",.lost)
                 }
-                .padding(.horizontal,20).padding(.bottom,22)
+            }
+            action("留下校园足迹","map",.place,detail:"校猫、食堂、地图",expandable:true)
+            if more == .place {
+                choices {
+                    option("记录校猫","pawprint",.cat)
+                    option("推荐菜品","fork.knife",.dish)
+                    option("补充地点","mappin.and.ellipse",.place)
+                }
             }
         }
-        .frame(maxWidth:650).frame(maxWidth:.infinity)
+        .padding(.horizontal,18).padding(.bottom,12)
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+            guard height > 0, height.isFinite, menuHeight != height else { return }
+            withAnimation(reduce || !ready ? nil : UniMotion.settle) { menuHeight = height }
+        }
+    }
+
+    private var dismissDrag: some Gesture {
+        DragGesture(minimumDistance: 7)
+            .onChanged { event in
+                guard route == nil, !closing else { return }
+                let dy = event.translation.height
+                drag = dy < 0 ? -sqrt(-dy) : dy
+            }
+            .onEnded { event in
+                if drag > 104 || (drag > 22 && event.predictedEndTranslation.height > 190) {
+                    dismiss()
+                } else {
+                    withAnimation(reduce ? nil : UniMotion.settle) { drag = 0 }
+                }
+            }
+    }
+
+    private func dismiss() {
+        guard !closing else { return }
+        closing = true
+        if reduce { close(); return }
+        withAnimation(UniMotion.fold, completionCriteria: .logicallyComplete) {
+            ready = false
+        } completion: { close() }
+    }
+
+    private var grip: some View {
+        VStack(spacing: 0) {
+            Capsule().fill(UniColor.tertiary.opacity(0.27)).frame(width: 35, height: 4)
+                .padding(.top, 10).accessibilityHidden(true)
+            header
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(dismissDrag)
+        .onGeometryChange(for: CGFloat.self) { ceil($0.size.height) } action: { height in
+            if height > 0 && height.isFinite { headerHeight = height }
+        }
+    }
+
+    private func launcher(in size: CGSize) -> some View {
+        let bottom: CGFloat = heightClass == .compact ? 12 : 28
+        let limit = max(92, size.height - headerHeight - bottom - 18)
+        return VStack(spacing: 0) {
+            grip
+            ScrollView {
+                choicesBody
+                    .opacity(ready || reduce ? 1 : 0)
+                    .offset(y: ready || reduce ? 0 : 18)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(limit, menuHeight))
+        }
+        .padding(.bottom, bottom)
+        .frame(maxWidth: 590)
+        .background(UniColor.surface)
+        .clipShape(PublishOutline(progress: ready || reduce ? 1 : 0))
+        .shadow(color: UniColor.artInk.opacity(0.12), radius: 26, y: -4)
+        .offset(y: drag)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { dismiss() }
+    }
+
+    var body: some View {
+        GeometryReader { area in
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(ready ? 0.28 * (1 - min(1, max(0, drag / 480))) : 0)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismiss() }
+                    .accessibilityHidden(true)
+                launcher(in: area.size)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+        .allowsHitTesting(!closing)
         .accessibilityHidden(route != nil)
-        .background(UniColor.surface.ignoresSafeArea())
         .tint(UniColor.link)
         .buttonStyle(TactileButton())
         .sensoryFeedback(.selection,trigger:more)
-        .onAppear { ready = true }
+        .onAppear {
+            guard !closing else { return }
+            withAnimation(reduce ? nil : UniMotion.expand) { ready = true }
+        }
         .task(id: watch) { await refreshPublishing() }
         .onReceive(NotificationCenter.default.publisher(for:.marketChanged)) { _ in
             if route == .sale { submitted = true }
@@ -71,7 +154,7 @@ struct PublishMenu: View {
             verified = nil
             organizer = nil
             route = nil
-            dismiss()
+            close()
         }
         .fullScreenCover(item:$route,onDismiss:{
             if pendingReview { pendingReview = false; receipt = true }
@@ -79,7 +162,7 @@ struct PublishMenu: View {
         }) { destination in
             editor(destination).environment(auth)
         }
-        .alert("已提交审核",isPresented:$receipt) {
+        .uniAlert("已提交审核",isPresented:$receipt) {
             Button("知道了") { dismiss() }
         } message: { Text("可以在校园共建的「我的投稿」里查看进度。") }
     }
@@ -136,7 +219,7 @@ struct PublishMenu: View {
 
     private var header: some View {
         HStack(spacing:12) {
-            Text("发布").uniFont(24, weight: .bold).foregroundStyle(UniColor.ink)
+            Text("发布").uniFont(21, weight: .bold).foregroundStyle(UniColor.ink)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength:0)
             Button { route = .drafts } label: {
@@ -150,14 +233,14 @@ struct PublishMenu: View {
             }
             .accessibilityLabel("草稿箱")
             Button { dismiss() } label: {
-                Image(systemName:"xmark").uniFont(15, weight:.semibold)
+                UniMorphMark(open: ready, source: .plus).frame(width: 18, height: 18)
                     .foregroundStyle(UniColor.inkSoft)
                     .frame(width: 32, height: 32).background(UniColor.paper, in: Circle())
                     .frame(width:44,height:44).contentShape(Rectangle())
             }
             .accessibilityLabel("取消发布")
         }
-        .padding(.leading,20).padding(.trailing,10).padding(.top,8).padding(.bottom,13)
+        .padding(.leading,20).padding(.trailing,10).padding(.top,2).padding(.bottom,7)
     }
 
     private var primaryActions: some View {
@@ -180,7 +263,7 @@ struct PublishMenu: View {
             quick("发起投票", "service_poll", .poll, order: 2)
             quick("分享经验", "service_growth", .story, order: 3)
         }
-        .padding(.top, 22).padding(.bottom, 12)
+        .padding(.top, 15).padding(.bottom, 8)
     }
 
     private func quick(_ name: String, _ asset: String, _ target: Route, order: Int) -> some View {
@@ -189,10 +272,10 @@ struct PublishMenu: View {
         return Button { route = target } label: {
             layout {
                 Image(asset).renderingMode(.original).resizable().scaledToFit()
-                    .frame(width: 50, height: 50)
+                    .frame(width: 45, height: 45)
                     .offset(y: ready || reduce ? 0 : 9)
-                    .opacity(ready || reduce ? 1 : 0.1)
-                    .animation(reduce ? nil : UniMotion.change.delay(0.03 * Double(order)), value: ready)
+                    .opacity(ready || reduce ? 1 : 0)
+                    .animation(reduce ? nil : (ready ? UniMotion.entry(order + 1) : UniMotion.feedback), value: ready)
                     .accessibilityHidden(true)
                 Text(name).uniFont(14, weight: .medium)
                     .foregroundStyle(UniColor.ink).fixedSize(horizontal: false, vertical: true)
@@ -231,7 +314,7 @@ struct PublishMenu: View {
                     .animation(reduce ? nil : UniMotion.change,value:expanded)
             }
             .multilineTextAlignment(.leading)
-            .padding(.vertical,8).frame(minHeight:55).contentShape(Rectangle())
+            .padding(.vertical,8).frame(minHeight:48).contentShape(Rectangle())
         }
         .accessibilityLabel(title)
         .accessibilityValue(expandable ? (expanded ? "已展开" : "已收起") : "")
@@ -244,7 +327,7 @@ struct PublishMenu: View {
         return layout { entries() }
             .padding(.vertical,5).padding(.horizontal,8)
             .background(UniColor.paper,in:RoundedRectangle(cornerRadius:14,style:.continuous))
-            .transition(reduce ? .identity : .opacity)
+            .transition(reduce ? .identity : .scale(scale: 0.96, anchor: .top).combined(with: .opacity))
     }
 
     private func option(_ title:String,_ symbol:String,_ target:Route) -> some View {
@@ -273,14 +356,14 @@ private struct PublishTile: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var accent: Color { Color(hex: letter ? 0xF98CA4 : 0x68AAFF) }
+    private var accent: Color { Color(hex: letter ? 0xF98CA4 : 0xA48DFF) }
     private var text: Color {
-        if scheme == .dark { return Color(hex: letter ? 0xFFC6D1 : 0xBCDFFF) }
-        return Color(hex: letter ? 0x902747 : 0x104B92)
+        if scheme == .dark { return Color(hex: letter ? 0xFFC6D1 : 0xDAD0FF) }
+        return Color(hex: letter ? 0x902747 : 0x5537BD)
     }
     private var base: Color {
-        if scheme == .dark { return Color(hex: letter ? 0x3B202F : 0x182F4D) }
-        return Color(hex: letter ? 0xFFF0F3 : 0xEAF4FF)
+        if scheme == .dark { return Color(hex: letter ? 0x3B202F : 0x2C214F) }
+        return Color(hex: letter ? 0xFFF0F3 : 0xF2EDFF)
     }
 
     var body: some View {
@@ -293,10 +376,10 @@ private struct PublishTile: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "arrow.up.right").font(.footnote.bold())
                     .frame(width: 27, height: 27).background(text.opacity(0.10), in: Circle())
-                    .padding(.top, 18).accessibilityHidden(true)
+                    .padding(.top, 10).accessibilityHidden(true)
             }
             .foregroundStyle(text).multilineTextAlignment(.leading)
-            .padding(16).frame(maxWidth: .infinity, minHeight: 128, alignment: .leading)
+            .padding(14).frame(maxWidth: .infinity, minHeight: 113, alignment: .leading)
             .background(alignment: .bottomTrailing) {
                 GeometryReader { bounds in
                     let side = min(size, max(46, bounds.size.width - 82))
@@ -319,5 +402,27 @@ private struct PublishTile: View {
         .accessibilityLabel(letter ? "表白墙" : "发 PO")
         .accessibilityHint(letter ? "写封来信" : "发布图文动态")
         .accessibilityIdentifier(letter ? "publish.letter" : "publish.post")
+    }
+}
+
+/// Grow one outline from the middle tab. Clipping the frame keeps the text,
+/// photographs and symbols at their actual aspect ratio during expansion.
+private struct PublishOutline: Shape {
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let p = min(1, max(0, progress))
+        let w = 40 + (rect.width - 40) * p
+        let h = 40 + (rect.height - 40) * p
+        let area = CGRect(x: rect.midX - w / 2, y: rect.maxY - h - 44 * (1 - p),
+                          width: w, height: h)
+        let radius = 20 + p * 11
+        return UnevenRoundedRectangle(topLeadingRadius: radius, bottomLeadingRadius: 20 * (1 - p),
+                                      bottomTrailingRadius: 20 * (1 - p), topTrailingRadius: radius,
+                                      style: .continuous).path(in: area)
     }
 }

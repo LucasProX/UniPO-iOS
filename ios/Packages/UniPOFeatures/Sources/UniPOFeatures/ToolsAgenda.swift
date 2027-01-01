@@ -118,9 +118,9 @@ struct ToolAgenda: View {
                     editor = nil
                 } else { editingError = true }
             }
-            .alert("记录未保存，请稍后重试", isPresented: $editingError) { Button("知道了") { library.error = nil } }
+            .uniAlert("记录未保存，请稍后重试", isPresented: $editingError) { Button("知道了") { library.error = nil } }
         }
-        .confirmationDialog("删除这条记录？删除后无法恢复。", isPresented: Binding(
+        .uniConfirmationDialog("删除这条记录？删除后无法恢复。", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }
         ), titleVisibility: .visible, presenting: removing) { record in
             Button("删除", role: .destructive) { library.update { $0.records.removeAll { $0.id == record.id } } }
@@ -256,7 +256,7 @@ private struct ToolRecordEditor: View {
                 }
                 if originalRecords.contains(where: { $0.id == item.id }) {
                     Button("删除", role: .destructive) { confirmDelete = true }
-                        .confirmationDialog("删除这条记录？删除后无法恢复。", isPresented: $confirmDelete,
+                        .uniConfirmationDialog("删除这条记录？删除后无法恢复。", isPresented: $confirmDelete,
                                             titleVisibility: .visible) {
                             Button("删除", role: .destructive, action: delete)
                         }

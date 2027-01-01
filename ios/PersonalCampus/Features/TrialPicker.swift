@@ -7,7 +7,7 @@ struct TrialEntryButton: View {
     var showDetail = false
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        NavigationLink { TrialPicker().toolbar(.hidden, for: .tabBar) } label: {
+        UniNavigationLink { TrialPicker().toolbar(.hidden, for: .tabBar) } label: {
             if showDetail {
                 HStack(spacing: 12) {
                     ServiceGlyph(.switchUser, size: 22, ink: UniColor.link)
@@ -108,7 +108,7 @@ struct TrialPicker: View {
                 }.accessibilityIdentifier("trial.service")
             }
         }
-        .navigationDestination(isPresented:$connecting) { TrialConnectionView { dismiss() } }
+        .uniNavigationDestination(isPresented:$connecting) { TrialConnectionView { dismiss() } }
         .onAppear { roster = TrialEnvironment.shared.identities }
     }
 

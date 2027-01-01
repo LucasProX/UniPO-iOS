@@ -123,7 +123,7 @@ struct DiaryAlertButton: View {
 
             }
             .onChange(of:reminder) { _,_ in editing = false }
-            .alert("无法读取提醒",isPresented:Binding(get:{ failure != nil },set:{ if !$0 { failure = nil } })) {
+            .uniAlert("无法读取提醒",isPresented:Binding(get:{ failure != nil },set:{ if !$0 { failure = nil } })) {
                 Button("好",role:.cancel) {}
             } message: { Text(failure ?? "") }
         }

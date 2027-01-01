@@ -44,7 +44,7 @@ struct CourseArtworkSheet: View {
             }
             .navigationTitle("第 \(week) 周课表图").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                UniTopItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                UniTopItem(placement: .cancellationAction) { UniBarButton(.close) { dismiss() } }
                 UniTopItem(placement: .confirmationAction) {
                     Button("导出") { prepareOutput() }
                         .disabled(proof?.withPlaces != includePlaces)

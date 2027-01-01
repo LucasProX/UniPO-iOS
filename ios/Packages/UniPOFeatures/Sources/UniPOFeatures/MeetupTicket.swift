@@ -20,6 +20,8 @@ struct MeetupTicket: View {
     let contact: (String) -> Void
     @Environment(AuthStore.self) private var auth
     @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.accessibilityReduceMotion) private var still
     @State private var team: WallTeam?
     @State private var diary = CampusDiary()
     @State private var local = [StudyBlock]()
@@ -31,7 +33,7 @@ struct MeetupTicket: View {
     @State private var managing = false
     @State private var command: MeetupCommand?
     private var stamp: String { "\(post.id):\(auth.authenticationRevision):\(phase == .active):\(reload)" }
-    private var ink: Color { UniColor.link }
+    private var ink: Color { card.insetTone.ink }
     private var full: Bool { card.state(at: Date()) == "FULL" }
     private var owner: Bool { team?.membership == "HOST" }
     private var waiting: Bool { team?.membership == "WAITING" }
@@ -59,11 +61,10 @@ struct MeetupTicket: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             summary
-            TicketSeam().stroke(ink.opacity(0.3), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                .frame(height: 10)
-                .overlay(alignment: .leading) { Circle().fill(Color(uiColor: .systemBackground)).frame(width: 13).offset(x: -22) }
-                .overlay(alignment: .trailing) { Circle().fill(Color(uiColor: .systemBackground)).frame(width: 13).offset(x: 22) }
-            Text(notice).font(.footnote).foregroundStyle(ink)
+            TicketSeam().stroke(card.insetTone.bright.opacity(0.38),
+                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [2, 5]))
+                .frame(height: 6).accessibilityHidden(true)
+            Text(notice).font(.footnote).foregroundStyle(UniColor.secondary)
             if card.active && auth.isAuthenticated {
                 if let issue = localIssue ?? diary.warning { retry(issue) }
                 if !overlap.isEmpty {
@@ -76,8 +77,7 @@ struct MeetupTicket: View {
             if managing, owner, let team, card.active { roster(team) }
         }
         .padding(16)
-        .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 18))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .uniInsetCard(card.insetTone, radius: 24)
         .task(id: stamp) { await fetch() }
         .onChange(of: auth.authenticationRevision) { _,_ in
             team = nil; managing = false; local = []; diary.clear()
@@ -86,7 +86,7 @@ struct MeetupTicket: View {
         .onChange(of: phase) { _, value in
             if value != .active { team = nil; managing = false; command = nil; busy = false; reload += 1 }
         }
-        .confirmationDialog(question, isPresented: Binding(get: { command != nil }, set: { if !$0 { command = nil } }),
+        .uniConfirmationDialog(question, isPresented: Binding(get: { command != nil }, set: { if !$0 { command = nil } }),
                             titleVisibility: .visible, presenting: command) { action in
             Button(action == .join ? "确定加入" : (action == .leave ? "退出" : "取消邀约"),
                    role: action == .join ? nil : .destructive) { Task { await submit(action) } }
@@ -95,26 +95,64 @@ struct MeetupTicket: View {
     }
 
     private var summary: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 5) {
-                if let start = card.start {
-                    HStack(spacing: 5) {
-                        Image(systemName: "ticket")
-                        Text((card.category ?? "") + "搭子 · ")
-                        Text(start, format: .dateTime.month().day().weekday())
-                    }.font(.caption.weight(.semibold)).foregroundStyle(ink)
-                    Text(start, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
-                        .font(.title.bold()).monospacedDigit()
+        let stacked = size >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                             : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        return layout {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 7) {
+                    if !size.isAccessibilitySize {
+                        UniInsetIcon("ticket.fill", accent: card.insetTone, size: 31)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text((card.category ?? "") + "搭子")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
+                        if let start = card.start {
+                            Text(start, format: .dateTime.month().day().weekday())
+                                .font(.caption.weight(.medium)).foregroundStyle(ink)
+                        }
+                    }
                 }
-                Text(card.place ?? "").font(.subheadline.weight(.medium))
+                if let start = card.start {
+                    Text(start, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+                        .font(.system(.title, design: .rounded, weight: .bold))
+                        .monospacedDigit().foregroundStyle(UniColor.ink)
+                }
+                if let place = card.place, !place.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Image(systemName: "mappin").foregroundStyle(ink).accessibilityHidden(true)
+                        Text(place).foregroundStyle(UniColor.inkSoft)
+                    }.font(.subheadline.weight(.medium))
+                }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .trailing, spacing: 6) {
-                Text(card.label(member: team?.membership)).font(.headline).foregroundStyle(ink)
-                Text("已约 \(card.joined) / \(card.capacity) 人").font(.footnote).foregroundStyle(.secondary)
-                if card.waiting > 0 { Text("候补 \(card.waiting) 人").font(.caption).foregroundStyle(.secondary) }
+            VStack(alignment: stacked ? .leading : .trailing, spacing: 7) {
+                WallStateBadge(wall: card, member: team?.membership)
+                if (1...20).contains(card.capacity) {
+                    let count = min(card.capacity, 8)
+                    let ratio = CGFloat(min(card.capacity, max(0, card.joined))) / CGFloat(card.capacity)
+                    HStack(spacing: 3) {
+                        ForEach(0..<count, id: \.self) { index in
+                            let amount = max(0, min(1, ratio * CGFloat(count) - CGFloat(index)))
+                            Capsule().fill(card.insetTone.bright.opacity(0.15))
+                                .overlay(alignment: .leading) {
+                                    Capsule().fill(card.insetTone.illustration)
+                                        .frame(width: amount * 11)
+                                }
+                                .frame(width: 11, height: 6)
+                        }
+                    }
+                    .animation(still ? nil : UniMotion.change, value: card.joined)
+                    .accessibilityHidden(true)
+                }
+                Text("已约 \(card.joined) / \(card.capacity) 人")
+                    .font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(UniColor.inkSoft)
+                if card.waiting > 0 {
+                    Text("候补 \(card.waiting) 人").font(.caption).foregroundStyle(UniColor.secondary)
+                }
             }
         }.environment(\.timeZone, ActivityTime.zone)
     }
+
     private func retry(_ message: String) -> some View {
         Button { reload += 1 } label: {
             Label(message + " 点此重试", systemImage: "arrow.clockwise")
@@ -128,14 +166,16 @@ struct MeetupTicket: View {
         } else if team == nil {
             if problem == nil { UniBusy().controlSize(.small) }
         } else {
-            HStack {
+            let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                        : AnyLayout(HStackLayout(spacing: 9))
+            layout {
                 if (owner || going), let date = card.start, let id = auth.profile?.id {
-                    NavigationLink { DiaryDay(day: date, owner: id).id(id) } label: {
+                    UniNavigationLink { DiaryDay(day: date, owner: id).id(id) } label: {
                         Label("看日程", systemImage: "calendar").frame(maxWidth: .infinity, minHeight: 26)
                     }.buttonStyle(UniAction()).tint(ink)
                 }
                 Button {
-                    if owner { managing.toggle() }
+                    if owner { withAnimation(still ? nil : UniMotion.transition) { managing.toggle() } }
                     else { command = (going || waiting) ? .leave : .join }
                 } label: {
                     Group {

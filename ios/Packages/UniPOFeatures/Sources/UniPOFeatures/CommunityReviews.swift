@@ -26,7 +26,7 @@ struct FlagForm: View {
                     } description: {
                         Text("记录编号 \(receipt.id)。可在「闲置与圈子」查看进度。")
                     } actions: {
-                        NavigationLink("查看处理记录") { CommunityReceiptView(id: receipt.id) }.buttonStyle(UniAction())
+                        UniNavigationLink("查看处理记录") { CommunityReceiptView(id: receipt.id) }.buttonStyle(UniAction())
                     }
                     .uniFeedbackPage()
                 } else {
@@ -56,7 +56,7 @@ struct FlagForm: View {
                 }
             }
             .navigationTitle("举报" + kind.title).navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar { UniTopItem(placement: .cancellationAction) { UniBarButton(.close) { dismiss() } } }
         }
         .interactiveDismissDisabled(busy)
         .onChange(of: auth.authenticationRevision) { _, _ in dismiss() }
@@ -95,7 +95,7 @@ struct CommunityReviews: View {
                         Text("下架后 7 天内可申请一次复核。首次审核员和相关当事人须回避。")
                             .font(.subheadline).foregroundStyle(.secondary).padding(.vertical)
                         ForEach(actions.rows) { item in
-                            NavigationLink {
+                            UniNavigationLink {
                                 CommunityReceiptView(id: item.id)
                             } label: {
                                 row(item.kind, item.progress, item.title, item.id, item.decidedAt)
@@ -110,7 +110,7 @@ struct CommunityReviews: View {
                                 .font(.subheadline).foregroundStyle(.secondary).padding(.vertical)
                         }
                         ForEach(list.rows) { flag in
-                            NavigationLink {
+                            UniNavigationLink {
                                 if group == .mine { CommunityReceiptView(id: flag.id) }
                                 else { FlagReview(id: flag.id) { list.remove(flag.id) } }
                             } label: {
@@ -209,7 +209,7 @@ private struct FlagReview: View {
                     if record.active {
                         Text(record.text)
                         ForEach(record.attachments ?? []) { file in
-                            NavigationLink {
+                            UniNavigationLink {
                                 ReviewProofView(id: id, attachment: file)
                             } label: {
                                 Label(file.displayName, systemImage: file.type.hasPrefix("image/") ? "photo" : "doc.text")
@@ -246,7 +246,7 @@ private struct FlagReview: View {
             if phase == .active { await load() }
         }
         .onChange(of: auth.authenticationRevision) { _, _ in reason = ""; dismiss() }
-        .confirmationDialog("确认提交处理结果？", isPresented: Binding(get: { decision != nil },
+        .uniConfirmationDialog("确认提交处理结果？", isPresented: Binding(get: { decision != nil },
                             set: { if !$0 { decision = nil } }), titleVisibility: .visible, presenting: decision) { positive in
             Button(positive ? change : keep, role: positive && !appeal ? .destructive : nil) { Task { await submit(positive) } }
             Button("取消", role: .cancel) {}

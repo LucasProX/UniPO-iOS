@@ -261,7 +261,7 @@ struct ComposeSheet: View {
                 let expected = WallInput.make(tag: current, found: wall?.kind == "FOUND")
                 if expected?.kind != wall?.kind { wall = expected }
             }
-            .alert("以「\(auth.profile?.nickname ?? "")」署名投递？", isPresented: $confirmingLetter) {
+            .uniAlert("以「\(auth.profile?.nickname ?? "")」署名投递？", isPresented: $confirmingLetter) {
                 Button("取消", role: .cancel) { }
                 Button("确认投递") { Task { await submit() } }
             } message: {
@@ -316,7 +316,7 @@ struct ComposeSheet: View {
                 #endif
             }
             .interactiveDismissDisabled(isSubmitting || needsExitConfirmation)
-            .confirmationDialog(isUploading ? "停止添加照片并退出？" : "放弃未保存的修改？",
+            .uniConfirmationDialog(isUploading ? "停止添加照片并退出？" : "放弃未保存的修改？",
                                 isPresented:$confirmExit,titleVisibility:.visible) {
                 Button("退出",role:.destructive) {
                     uploadRequestID = nil
@@ -326,14 +326,14 @@ struct ComposeSheet: View {
             } message: {
                 Text(usesDraft ? "已保存的草稿仍会保留，尚未保存的改动会丢失。" : "原 PO 不会改变。")
             }
-            .confirmationDialog("清空这份草稿？",isPresented:$confirmClear,titleVisibility:.visible) {
+            .uniConfirmationDialog("清空这份草稿？",isPresented:$confirmClear,titleVisibility:.visible) {
                 Button("清空",role:.destructive) { clearDraft() }
                 Button("继续编辑",role:.cancel) {}
             } message: {
                 Text(leaveAfterClear ? "清空后将退出编辑，其他草稿会保留。" : "仅清空当前草稿，可以继续在这里写。")
             }
             .navigationBarTitleDisplayMode(.inline)
-            .alert("已提交审核", isPresented: $heldForReview) {
+            .uniAlert("已提交审核", isPresented: $heldForReview) {
                 Button("好的") { dismiss() }
             } message: {
                 Text(editing == nil
@@ -697,7 +697,7 @@ struct ComposeSheet: View {
         let requestID = UUID()
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400))
         let image = renderer.image { context in
-            UIColor(red: 0.18, green: 0.42, blue: 1, alpha: 1).setFill()
+            UIColor(red: 0.424, green: 0.29, blue: 0.894, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
             let text = "UniPO" as NSString
             text.draw(at: CGPoint(x: 40, y: 170), withAttributes: [

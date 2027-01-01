@@ -71,7 +71,7 @@ struct SchoolHome: View {
             .layoutPriority(1)
             Button(action: search) {
                 CampusSearchGlyph().frame(width: 22, height: 22).frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("搜索")
+            }.accessibilityLabel("搜索").accessibilityIdentifier("campus.search.open")
             Button { if auth.isAuthenticated { page = .editProfile } else { auth.requireLogin() } } label: {
                 Group {
                     if let user = auth.profile {
@@ -85,7 +85,7 @@ struct SchoolHome: View {
         .padding(.leading, 17).padding(.trailing, 5).padding(.top, 1)
         .buttonStyle(TactileButton()).font(.system(size: 20, weight: .medium))
         .onChange(of: page != nil || changingSchool, initial: true) { _, active in panelPresented = active }
-        .navigationDestination(item: $page) { target in
+        .uniNavigationDestination(item: $page) { target in
             destination(target)
                 .environment(auth)
                 .toolbar(.visible, for: .navigationBar)
@@ -161,7 +161,7 @@ struct SchoolSheet<Content: View>: View {
                 .onPreferenceChange(SchoolEditorCloseKey.self) { editorClose = $0 }
                 .toolbar {
                     if showsClose && !editorClose {
-                        UniTopItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                        UniTopItem(placement: .cancellationAction) { UniBarButton(.close) { dismiss() } }
                     }
                 }
         }

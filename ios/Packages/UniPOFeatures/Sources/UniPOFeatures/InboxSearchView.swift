@@ -17,7 +17,6 @@ struct InboxSearchView: View {
     @State private var blocked = false
     @FocusState private var focus: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @Namespace private var selectionLine
 
     private var filter: InboxFilter {
         InboxFilter(text:text,kind:kind,sourceType:kind == .poll ? nil : scope?.rawValue)
@@ -152,7 +151,7 @@ struct InboxSearchView: View {
             category(.photo,"photo","photos")
             category(.file,"folder","files")
             category(.poll,"chart.bar","polls")
-        }
+        }.uniTabRail(width: 20, bottom: 1)
     }
 
     private func category(_ value: InboxContent, _ icon: String, _ id: String) -> some View {
@@ -167,12 +166,7 @@ struct InboxSearchView: View {
             .foregroundStyle(selected ? UniColor.link : UniColor.secondary)
             .padding(.horizontal,6).padding(.vertical,10)
             .frame(minWidth:44,maxWidth:.infinity,minHeight:44)
-            .overlay(alignment:.bottom) {
-                if selected {
-                    Capsule().fill(UniColor.link).frame(width:20,height:2.5)
-                        .matchedGeometryEffect(id:"kind",in:selectionLine)
-                }
-            }.contentShape(Rectangle())
+            .uniTabMark(selected).contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale:0.98))
         .accessibilityLabel(value.label).accessibilityAddTraits(selected ? .isSelected : [])
@@ -229,7 +223,7 @@ struct InboxSearchView: View {
             UniBusy().frame(minHeight:44)
         } else {
             ForEach(page.items) { hit in
-                NavigationLink {
+                UniNavigationLink {
                     InboxHitDestination(hit:hit)
                 } label: { SearchChatCell(hit:hit,term:current.text) }
                 .buttonStyle(TactileButton(scale:0.99)).accessibilityHint(hit.messageId == nil ? "核对会话" : "查看前后消息")
@@ -393,7 +387,7 @@ private struct InboxHitDestination: View {
             if let thread { MessagesView(initialConversation:thread).environment(auth) }
             else { CampusPageUnavailable("当前无法进入会话") }
         }
-        .navigationDestination(isPresented:$room) { CampusGroupChat(id:hit.id) }
+        .uniNavigationDestination(isPresented:$room) { CampusGroupChat(id:hit.id) }
         .task { await load() }
         .onReceive(NotificationCenter.default.publisher(for:.campusRoomsChanged)) { _ in
             if hit.theme != nil, hit.messageId == nil, !room { Task { await load() } }

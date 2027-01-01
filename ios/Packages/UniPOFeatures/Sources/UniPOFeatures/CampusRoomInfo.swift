@@ -38,7 +38,7 @@ extension View {
         self.disabled(action.busy)
             .overlay { if action.busy { UniBusy().padding(18).background(UniColor.surface,in:Circle()) } }
             .sensoryFeedback(.success,trigger:action.completed)
-            .alert("群聊",isPresented:Binding(get:{ action.issue != nil },set:{ if !$0 { action.issue = nil } })) {
+            .uniAlert("群聊",isPresented:Binding(get:{ action.issue != nil },set:{ if !$0 { action.issue = nil } })) {
                 Button("好",role:.cancel) {}
             } message: { Text(action.issue ?? "") }
     }
@@ -87,7 +87,7 @@ struct CampusRoomInfo: View {
         }
         .navigationTitle("群资料").navigationBarTitleDisplayMode(.inline)
         .refreshable { await timeline.load() }
-        .navigationDestination(item:$search) { mode in RoomFinder(timeline:timeline,initial:mode,reply:reply) }
+        .uniNavigationDestination(item:$search) { mode in RoomFinder(timeline:timeline,initial:mode,reply:reply) }
         .fullScreenCover(isPresented:$editing) {
             if let info = timeline.detail, info.canOpenProfileEditor(viewer: auth.profile?.id) {
                 NavigationStack { CampusRoomEditor(detail:info) { _ in editing = false } }.environment(auth)
@@ -110,7 +110,7 @@ struct CampusRoomInfo: View {
                 heading(room)
                     .listRowSeparator(.hidden,edges:.bottom)
                 shortcuts
-                NavigationLink { RoomPeople(timeline:timeline) } label: {
+                UniNavigationLink { RoomPeople(timeline:timeline) } label: {
                     HStack(spacing:12) {
                         groupSymbol("person.2")
                         Text("群成员")
@@ -119,7 +119,7 @@ struct CampusRoomInfo: View {
                             .foregroundStyle(UniColor.secondary)
                     }
                 }.accessibilityIdentifier("group.info.members")
-                NavigationLink { RoomAnnouncement(timeline:timeline) } label: {
+                UniNavigationLink { RoomAnnouncement(timeline:timeline) } label: {
                     announcement(info.notice)
                 }.accessibilityIdentifier("group.info.notice")
             }
@@ -155,7 +155,7 @@ struct CampusRoomInfo: View {
                 UniTopItem(placement:.primaryAction) { CardTrigger(link:link,title:room.title,detail:room.about ?? "") }
             }
         }
-        .confirmationDialog(decision?.title ?? "群管理",
+        .uniConfirmationDialog(decision?.title ?? "群管理",
                             isPresented:Binding(get:{ decision != nil },set:{ if !$0 { decision = nil } }),
                             titleVisibility:.visible,presenting:decision) { op in
             Button(op.title,role:op == .accept ? nil : .destructive) {
@@ -257,17 +257,17 @@ struct CampusRoomInfo: View {
                     Button { decision = .cancel } label: { LabeledContent("取消交接",value:"等待 " + next + " 确认") }
                 }
             }
-            NavigationLink { RoomInvite(timeline:timeline) } label: { Label("邀请同学",systemImage:"person.badge.plus") }
-            NavigationLink { RoomPeople(timeline:timeline,initial:.invited) } label: { Label("发出的邀请",systemImage:"paperplane") }
+            UniNavigationLink { RoomInvite(timeline:timeline) } label: { Label("邀请同学",systemImage:"person.badge.plus") }
+            UniNavigationLink { RoomPeople(timeline:timeline,initial:.invited) } label: { Label("发出的邀请",systemImage:"paperplane") }
             if info.room.discoverable {
-                NavigationLink { RoomPeople(timeline:timeline,initial:.requests) } label: {
+                UniNavigationLink { RoomPeople(timeline:timeline,initial:.requests) } label: {
                     Label("入群申请",systemImage:"tray.and.arrow.down").badge(info.room.pendingRequests)
                 }
             }
-            NavigationLink { RoomModeration(timeline:timeline) } label: {
+            UniNavigationLink { RoomModeration(timeline:timeline) } label: {
                 Label("群消息举报",systemImage:"checkmark.shield").badge(info.pendingReports)
             }
-            NavigationLink { RoomPeople(timeline:timeline,initial:.removed) } label: { Label("移出记录",systemImage:"person.badge.minus") }
+            UniNavigationLink { RoomPeople(timeline:timeline,initial:.removed) } label: { Label("移出记录",systemImage:"person.badge.minus") }
         }
     }
 

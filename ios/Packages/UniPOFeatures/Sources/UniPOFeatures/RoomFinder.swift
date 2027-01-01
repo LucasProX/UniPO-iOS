@@ -29,6 +29,7 @@ struct RoomFinder: View {
     @State private var recheck = false
     @State private var selected: Int64?
     @State private var file: Int64?
+    @State private var expandedFile: Int64?
     @State private var ballot: Int64?
     private var allowed: Bool { timeline.detail?.joined == true }
     private var requestKey: String {
@@ -64,11 +65,11 @@ struct RoomFinder: View {
                 .uniSearchBar(text: $query, prompt: "搜索消息或文件名")
             } else { UniFeedback("已无法查看群历史",systemImage:"lock") }
         }
-        .navigationDestination(item:$selected) { id in
+        .uniNavigationDestination(item:$selected) { id in
             RoomWindowView(group:timeline.id,message:id,reply:timeline.detail?.canSend == true ? reply : nil)
         }
-        .navigationDestination(item:$file) { RoomFileViewer(group:timeline.id,message:$0) }
-        .navigationDestination(item:$ballot) { RoomPollReader(group:timeline.id,message:$0) }
+        .uniNavigationDestination(item:$file) { RoomFileViewer(group:timeline.id,message:$0) }
+        .uniNavigationDestination(item:$ballot) { RoomPollReader(group:timeline.id,message:$0) }
         .navigationTitle("聊天记录").navigationBarTitleDisplayMode(.inline)
         .onAppear { active = true; revalidateIfNeeded() }
         .onDisappear { active = false }
@@ -79,11 +80,12 @@ struct RoomFinder: View {
             if !query.isEmpty { do { try await Task.sleep(for:.milliseconds(320)) } catch { return } }
             await load()
         }
+        .onChange(of: requestKey) { _, _ in expandedFile = nil }
         .onChange(of:allowed) { _,ok in if !ok { reset() } }
         .onChange(of:timeline.seatEpoch) { _,_ in reset() }
         .onChange(of:phase) { _,next in
             if next == .background { reset() }
-            if next == .inactive { list.clear() }
+            if next == .inactive { expandedFile = nil; list.clear() }
         }
         .onChange(of:list.loading) { _,busy in if !busy { revalidateIfNeeded() } }
         .onReceive(NotificationCenter.default.publisher(for:.campusRoomsChanged)) { _ in
@@ -106,6 +108,7 @@ struct RoomFinder: View {
         selected = nil
         ballot = nil
         file = nil
+        expandedFile = nil
         list.clear()
         query = ""
     }
@@ -127,9 +130,11 @@ struct RoomFinder: View {
     private func attachmentRow(_ item: RoomLine) -> some View {
         let photo = item.kind == "IMAGE"
         let title = photo ? "照片" : (item.fileName ?? "群文件")
+        let format = CampusDocumentFormat(mime: item.contentType)
+        let tone: UniInsetAccent = photo ? .peach : format.tone
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:10))
             : AnyLayout(HStackLayout(spacing:14))
-        return VStack(alignment:.leading,spacing:4) {
+        return VStack(alignment:.leading,spacing:0) {
             Button { file = item.id } label: {
                 layout {
                     if photo { RoomPhoto(line:item,compact:true) }
@@ -137,10 +142,10 @@ struct RoomFinder: View {
                     VStack(alignment:.leading,spacing:6) {
                         ChatHitText(text:title,term:query,compact:true)
                             .font(.body.weight(.semibold)).foregroundStyle(UniColor.ink)
-                            .lineLimit(size.isAccessibilitySize ? nil : 2)
+                            .lineLimit(size.isAccessibilitySize || expandedFile == item.id ? nil : 2)
                         Text(RoomDocumentCard.size(item.sizeBytes) + " · " + MessageTimeline.label(item.sentAt))
                             .font(.footnote).foregroundStyle(UniColor.secondary)
-                        if !item.content.isEmpty {
+                        if !item.content.isEmpty && expandedFile != item.id {
                             ChatHitText(text:item.content,term:query).lineLimit(size.isAccessibilitySize ? nil : 2)
                                 .font(.subheadline).foregroundStyle(UniColor.inkSoft)
                         }
@@ -158,24 +163,44 @@ struct RoomFinder: View {
             .accessibilityLabel((photo ? "查看群聊图片" : "打开群文件，" + title) + "，" + item.author.name)
             .accessibilityValue(RoomDocumentCard.size(item.sizeBytes) + "，" + MessageTimeline.label(item.sentAt))
             .accessibilityIdentifier("group.history.attachment")
-            Button { selected = item.id } label: {
-                layout {
-                    HStack(spacing:7) {
-                        UniAvatar(url:item.author.avatarUrl,name:item.author.nickname,size:24,shape:.circle)
-                            .accessibilityHidden(true)
-                        Text(verbatim:item.author.name).lineLimit(size.isAccessibilitySize ? nil : 1)
-                            .foregroundStyle(UniColor.secondary)
-                    }.frame(maxWidth:.infinity,alignment:.leading)
-                    Label("定位消息",systemImage:"scope").foregroundStyle(UniColor.link)
-                        .fixedSize(horizontal:!size.isAccessibilitySize,vertical:true)
-                }
-                .font(.footnote.weight(.medium))
-                .padding(.leading,size.isAccessibilitySize ? 0 : (photo ? 68 : 56))
-                .frame(maxWidth:.infinity,minHeight:44,alignment:.leading).contentShape(Rectangle())
+            FileFacts(expanded: expandedFile == item.id, tone: tone,
+                      title: "来自 " + (timeline.detail?.room.title ?? "群聊"),
+                      subtitle: item.content, time: ActivityTime.short(item.sentAt),
+                      type: photo ? "JPEG 照片" : format.title, identifier: "group.history.details")
+                .padding(.vertical, expandedFile == item.id ? 5 : 0)
+            attachmentActions(item)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+        .uniInsetCard(tone)
+        .listRowSeparator(.hidden)
+    }
+
+    private func attachmentActions(_ item: RoomLine) -> some View {
+        let row = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                                  : AnyLayout(HStackLayout(spacing: 8))
+        let controls = size >= .accessibility2 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                                                : AnyLayout(HStackLayout(spacing: 15))
+        return row {
+            HStack(spacing: 7) {
+                UniAvatar(url: item.author.avatarUrl, name: item.author.nickname, size: 24, shape: .circle)
+                    .accessibilityHidden(true)
+                Text(verbatim: item.author.name).lineLimit(size.isAccessibilitySize ? nil : 1)
+                    .font(.footnote).foregroundStyle(UniColor.secondary)
             }
-            .buttonStyle(TactileButton(scale:0.985))
-            .accessibilityHint("查看前后消息")
-            .accessibilityIdentifier("group.history.context")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            controls {
+                FileInfoToggle(id: item.id, selection: $expandedFile, identifier: "group.history.disclosure",
+                               kind: item.kind == "IMAGE" ? "照片" : "文件")
+                Button { selected = item.id } label: {
+                    Label("定位消息", systemImage: "scope")
+                        .font(.footnote.weight(.medium)).foregroundStyle(UniColor.link)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(TactileButton(scale: 0.985))
+                .accessibilityHint("查看前后消息")
+                .accessibilityIdentifier("group.history.context")
+            }
+            .fixedSize(horizontal: size < .xxLarge, vertical: true)
         }
     }
 
@@ -252,11 +277,16 @@ struct RoomFinder: View {
                 return response
             } catch {
                 if owner == requestKey, allowed, !Task.isCancelled, GroupTimeline.denied(error) {
+                    expandedFile = nil
                     list.clear()
                     await timeline.load()
                 }
                 throw error
             }
+        }
+        if owner == requestKey, let open = expandedFile,
+           !list.rows.contains(where: { $0.id == open && $0.attachment }) {
+            expandedFile = nil
         }
     }
 }
@@ -287,7 +317,7 @@ struct RoomMessageView: View {
                                 Text(MessageTimeline.label(item.sentAt)).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                        NavigationLink("查看上下文") { RoomWindowView(group:group,message:message) }
+                        UniNavigationLink("查看上下文") { RoomWindowView(group:group,message:message) }
                         if let reply = item.visibleReply {
                             Text(reply.author + " · " + reply.summary).font(.subheadline).foregroundStyle(.secondary)
                         } else if item.replyMissing { Text("原消息不可见").font(.footnote).foregroundStyle(.secondary) }
@@ -298,7 +328,7 @@ struct RoomMessageView: View {
                             }.buttonStyle(.plain)
                         }
                         if item.kind == "POLL", let poll = item.poll {
-                            NavigationLink { RoomPollReader(group:group,message:message) } label: {
+                            UniNavigationLink { RoomPollReader(group:group,message:message) } label: {
                                 RoomPollTile(title:item.content,poll:poll)
                             }.buttonStyle(.plain)
                         } else if let card = CampusCard(message:item.content,space:CardEnvironment.space) {
@@ -312,7 +342,7 @@ struct RoomMessageView: View {
             else { UniBusy() }
         }
         .navigationTitle("消息详情").navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented:$file) { RoomFileViewer(group:group,message:message) }
+        .uniNavigationDestination(isPresented:$file) { RoomFileViewer(group:group,message:message) }
         .campusPage($route)
         .task(id:auth.authenticationRevision) { item = nil; await load() }
         .onChange(of:phase) { _,new in if new == .active { Task { await load() } } }

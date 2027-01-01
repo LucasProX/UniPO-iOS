@@ -53,7 +53,7 @@ struct CoursePreview: View {
             }
         }
         .fullScreenCover(item:$original) { source in OriginalSchedule(photo:source) }
-        .alert("未能导入",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
+        .uniAlert("未能导入",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
             Button("知道了") {}
         } message: { Text(issue ?? "") }
     }
@@ -201,7 +201,7 @@ private struct CorrectionForm: View {
                     Button("保存") { commit(row); dismiss() }.disabled(row.include && issue != nil)
                 }
             }
-            .confirmationDialog("放弃这行的校对修改？",isPresented:$discard,titleVisibility:.visible) {
+            .uniConfirmationDialog("放弃这行的校对修改？",isPresented:$discard,titleVisibility:.visible) {
                 Button("放弃修改",role:.destructive) { dismiss() }
                 Button("继续校对",role:.cancel) {}
             }
@@ -270,7 +270,7 @@ private struct OriginalSchedule: View {
             }
             .navigationTitle("原课表").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                UniTopItem(placement:.cancellationAction) { Button("关闭") { dismiss() } }
+                UniTopItem(placement:.cancellationAction) { UniBarButton(.close) { dismiss() } }
                 UniTopItem(placement:.primaryAction) { Button("整图") { scale = 1 }.disabled(scale <= 1) }
             }
         }

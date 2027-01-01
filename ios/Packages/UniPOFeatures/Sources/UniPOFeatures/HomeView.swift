@@ -130,7 +130,7 @@ struct HomeView: View {
         }
         .background(UniColor.surface)
         .studentPlates(board == "school" || boundScope != scope ? [] : feed.items.map(\.authorUID))
-        .navigationDestination(item: $channelPage) { target in
+        .uniNavigationDestination(item: $channelPage) { target in
             Group {
                 if let id = target.discussion {
                     ChannelThread(group: target.circle, id: id)
@@ -231,10 +231,8 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: .unipoPostUpdated)) { note in
             if let post = note.object as? PostView { feeds.forEach { $0.replace(post) } }
         }
-        .navigationDestination(isPresented: $searching) {
-            SearchView(pushed: true).environment(auth).toolbar(.hidden, for: .tabBar)
-        }
-        .navigationDestination(isPresented: $lookingForStudent) {
+        .campusSearchLayer(isPresented: $searching, trailingCenter: 73)
+        .uniNavigationDestination(isPresented: $lookingForStudent) {
             SearchView(initialScope: .users, pushed: true).environment(auth).toolbar(.hidden, for: .tabBar)
         }
         .onChange(of: searching || lookingForStudent) { before, after in

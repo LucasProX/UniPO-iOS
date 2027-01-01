@@ -247,7 +247,7 @@ private struct MeetingEntry: View {
                 Text(meeting.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 Text("原物品已不可见，仍可按这份面交记录确认收货或致谢。").font(.footnote).foregroundStyle(UniColor.secondary)
             } else {
-                NavigationLink { MarketProduct(id: meeting.itemId) } label: {
+                UniNavigationLink { MarketProduct(id: meeting.itemId) } label: {
                     HStack {
                         Text(meeting.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         Spacer()
@@ -329,7 +329,7 @@ private struct MeetingEntry: View {
         .overlay(alignment: .bottom) { Divider() }
         .fullScreenCover(isPresented: $offer) { AppointmentEditor(meeting: meeting) { _ in } }
         .fullScreenCover(item: $dialog,onDismiss:returned) { MessagesView(initialConversation: $0).environment(auth) }
-        .confirmationDialog(prompt, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+        .uniConfirmationDialog(prompt, isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             titleVisibility: .visible, presenting: confirm) { action in
             Button("确认") { perform(action) }
             Button("返回", role: .cancel) {}
@@ -364,7 +364,7 @@ private struct MeetingEntry: View {
                     Button("取消预约") { confirm = "CANCEL" }
                 }
                 if meeting.selling && meeting.status == "ACCEPTED" {
-                    NavigationLink("交接商品") { MarketProduct(id: meeting.itemId) }
+                    UniNavigationLink("交接商品") { MarketProduct(id: meeting.itemId) }
                 }
                 if meeting.status == "COMPLETED" {
                     if meeting.canReceive {

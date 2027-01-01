@@ -46,7 +46,7 @@ struct ChannelPostPicker: View {
 
     var body: some View {
         SchoolSheet {
-            picker.navigationDestination(item:$picked) { group in
+            picker.uniNavigationDestination(item:$picked) { group in
                 ChannelComposer(group:group) { _ in
                     published = true
                     sent()
@@ -88,7 +88,7 @@ struct ChannelPostPicker: View {
                 }
                 CommunityFooter(page:groups,empty:query.isEmpty ? "加入兴趣圈后，就能在这里写话题" : "没有相符的兴趣圈",
                                 icon:"person.3") { await load(more:$0) }
-                NavigationLink { ChannelDirectory() } label: {
+                UniNavigationLink { ChannelDirectory() } label: {
                     Label("发现兴趣圈",systemImage:"safari").frame(minHeight:48)
                 }
             }.padding(.horizontal,18)

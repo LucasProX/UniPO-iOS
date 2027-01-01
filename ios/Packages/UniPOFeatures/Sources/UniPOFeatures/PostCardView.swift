@@ -236,7 +236,8 @@ struct PostCardView: View {
                 photoStrip(paired:true)
                 CampusAttachmentView(card:caption,asCaption:true)
             }
-            .clipShape(RoundedRectangle(cornerRadius:13,style:.continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .uniInsetCard(.peach, radius: 18)
         } else {
             photoStrip(paired:false)
         }
@@ -340,21 +341,11 @@ struct PostGuideDoor: View {
     var body: some View {
         if let id = post.activeGuide {
             Button { open = true } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "book.closed.fill").font(.title3).foregroundStyle(UniColor.jade)
-                        .frame(width: 36, height: 42)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("专业指南").font(.caption).foregroundStyle(UniColor.jade)
-                        Text(post.guideTitle ?? "查看专业指南").font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary).lineLimit(2)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.forward").font(.caption2).foregroundStyle(.tertiary)
-                }
-                .padding(9).multilineTextAlignment(.leading)
-                .background(UniColor.jade.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(Rectangle())
+                PostLinkCardLabel(symbol: "book.closed.fill", kind: "专业指南",
+                                  title: post.guideTitle ?? "查看专业指南", tone: .iris)
             }
             .buttonStyle(TactileButton(scale: 0.985))
+            .accessibilityHint("打开专业指南")
             .fullScreenCover(isPresented: $open) { SchoolSheet { GuideByID(id: id) }.environment(auth) }
         }
     }

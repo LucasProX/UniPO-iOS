@@ -75,7 +75,7 @@ struct TermPlanSection: View {
             }
 
         }
-        .confirmationDialog("删除这条计划？", isPresented: Binding(
+        .uniConfirmationDialog("删除这条计划？", isPresented: Binding(
             get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }
         ), titleVisibility: .visible, presenting: deleteCandidate) { task in
             Button("删除", role: .destructive) {
@@ -85,7 +85,7 @@ struct TermPlanSection: View {
         } message: { task in
             Text("「\(task.title)」删除后不能恢复。")
         }
-        .confirmationDialog("撤回这项完成记录？", isPresented: Binding(
+        .uniConfirmationDialog("撤回这项完成记录？", isPresented: Binding(
             get: { undoCandidate != nil }, set: { if !$0 { undoCandidate = nil } }
         ), titleVisibility: .visible, presenting: undoCandidate) { task in
             Button("撤回完成", role: .destructive) { Task { await setOfficial(task, completed: false) } }
@@ -311,7 +311,7 @@ struct TermPlanSection: View {
                         .accessibilityHint("编辑这条计划")
                     }
                     .padding(.vertical, 4)
-                    .contextMenu {
+                    .uniContextMenu {
                         Button("编辑", systemImage: "pencil") {
                             editor = PersonalTaskEditorTarget(task: task, termStart: plan.termStart)
                         }

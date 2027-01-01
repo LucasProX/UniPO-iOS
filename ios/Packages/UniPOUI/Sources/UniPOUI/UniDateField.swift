@@ -79,7 +79,7 @@ public struct UniDateField: View {
                     NavigationStack { editor(window) }
                 }
             } else {
-                NavigationLink {
+                UniNavigationLink {
                     editor(window)
                 } label: {
                     ViewThatFits(in: .horizontal) {
@@ -126,6 +126,7 @@ private struct UniDatePage: View {
     @State private var original: Date
     @State private var draft: Date
     @State private var panel: DatePanel
+    @State private var gridTime = false
     @State private var invalidLocalTime = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
@@ -149,8 +150,8 @@ private struct UniDatePage: View {
         var options = [(DatePanel, String)]()
         if parts.contains(.date) { options.append((.day, "日期")) }
         if parts.contains(.hourAndMinute) {
-            options.append((.hour, "小时"))
-            options.append((.minute, "分钟"))
+            options.append((.hour, gridTime ? "小时" : "时间"))
+            if gridTime { options.append((.minute, "分钟")) }
         }
         return options
     }
@@ -171,7 +172,22 @@ private struct UniDatePage: View {
                                          preserveTime: parts.contains(.hourAndMinute),
                                          invalidTime: $invalidLocalTime)
                         } else {
-                            digits
+                            if gridTime {
+                                digits
+                            } else {
+                                UniTimeWheel(draft: $draft, window: window, invalidTime: $invalidLocalTime)
+                            }
+                            Button {
+                                withAnimation(reduced ? nil : UniMotion.change) {
+                                    panel = .hour
+                                    gridTime.toggle()
+                                }
+                            } label: {
+                                Label(gridTime ? "滚动选择" : "点选时分", systemImage: gridTime ? "clock" : "square.grid.3x3")
+                                    .uniFont(14, weight: .medium).foregroundStyle(UniColor.link)
+                                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(TactileButton())
                         }
                     }
                     .padding(.top, 20).padding(.bottom, 24)
@@ -223,9 +239,12 @@ private struct UniDatePage: View {
 
     private func timeUnit(_ part: DatePanel, _ component: Calendar.Component, _ suffix: String) -> some View {
         let n = window.calendar.component(component, from: draft)
-        return Button { panel = part } label: {
+        return Button { panel = gridTime ? part : .hour } label: {
             Text(String(format: "%02d", n)).uniFont(36, weight: .semibold)
-                .monospacedDigit().foregroundStyle(panel == part ? UniColor.link : UniColor.ink)
+                .monospacedDigit()
+                .contentTransition(reduced ? .identity : .numericText(value: Double(n)))
+                .animation(reduced ? nil : UniMotion.feedback, value: n)
+                .foregroundStyle((panel == part || (!gridTime && panel != .day)) ? UniColor.link : UniColor.ink)
                 .frame(minWidth: 48, minHeight: 50).contentShape(Rectangle())
         }
         .buttonStyle(TactileButton()).accessibilityLabel("\(n)\(suffix)")

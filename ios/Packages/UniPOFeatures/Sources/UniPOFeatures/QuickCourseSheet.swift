@@ -32,7 +32,7 @@ private struct CourseForIdentity: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { library.opened(.schedule) }
             .environmentObject(library)
-            .alert("课表记录",isPresented:Binding(get:{ library.error != nil },set:{ if !$0 { library.error = nil } })) {
+            .uniAlert("课表记录",isPresented:Binding(get:{ library.error != nil },set:{ if !$0 { library.error = nil } })) {
                 Button("知道了") { library.error = nil }
             } message: { Text(library.error ?? "") }
     }
@@ -59,44 +59,44 @@ struct CourseTone {
     func edge(_ appearance: ColorScheme) -> Color { appearance == .dark ? lightEdge : ink }
 
     static let skyPalette: [CourseTone] = {
-        let values = [0x2A5595, 0x16626D, 0x65538E, 0x31426D, 0x326359, 0x4E5C6C, 0x185F84, 0x6B506F] as [UInt32]
+        let values = [0x6C4AE4, 0x04748C, 0xB63069, 0xAA4818, 0x8141C4, 0x985018, 0x5549CC, 0xBD3849] as [UInt32]
         return [
-            CourseTone("靛蓝", values[0], 0xE5EFFF, 0x20365A, 0x9BC1FF),
-            CourseTone("湖青", values[1], 0xDFF4F7, 0x163D46, 0x77D4E1),
-            CourseTone("雾紫", values[2], 0xF0ECFF, 0x38304E, 0xC6B6F3),
-            CourseTone("藏青", values[3], 0xDFE6F7, 0x252E48, 0xA0B2E2),
-            CourseTone("松石", values[4], 0xE2F3EF, 0x203E39, 0x87CDBB),
-            CourseTone("岩灰", values[5], 0xEEF1F5, 0x323944, 0xB7C5D5),
-            CourseTone("晴蓝", values[6], 0xDFF2FF, 0x18394F, 0x83CBF2),
-            CourseTone("藤灰", values[7], 0xF5EDF7, 0x403045, 0xDAB6DF)
+            CourseTone("鸢尾", values[0], 0xEEEAFF, 0x342952, 0xCEBEFF),
+            CourseTone("冰湖", values[1], 0xDFF7FD, 0x143341, 0x94E9FF),
+            CourseTone("桃花", values[2], 0xFFEBF4, 0x432536, 0xFFB9D5),
+            CourseTone("晚霞", values[3], 0xFFECDD, 0x452B21, 0xFFCA9E),
+            CourseTone("风铃", values[4], 0xF5E9FF, 0x352640, 0xE0BAFF),
+            CourseTone("杏子", values[5], 0xFFF2D9, 0x422F22, 0xFFDB96),
+            CourseTone("蓝莓", values[6], 0xECEBFF, 0x282743, 0xC0C0FF),
+            CourseTone("玫瑰", values[7], 0xFFE8E7, 0x40232C, 0xFFBCBF)
         ]
     }()
 
     static let lakePalette: [CourseTone] = {
-        let values = [0x24557D, 0x186354, 0x3F5B6C, 0x24465F, 0x465E4E, 0x4A5671, 0x0F606F, 0x31544F] as [UInt32]
+        let values = [0x007183, 0x6949D1, 0xAC4919, 0x5342BD, 0xA43883, 0x99501B, 0x5860CF, 0xBD3745] as [UInt32]
         return [
-            CourseTone("水蓝", values[0], 0xE0EFFA, 0x18364A, 0x88C5F5),
-            CourseTone("碧青", values[1], 0xDCF3EC, 0x153E33, 0x77D7BA),
-            CourseTone("青灰", values[2], 0xEAF2F6, 0x293B44, 0xADCCDA),
-            CourseTone("深海", values[3], 0xDCE9F2, 0x1A3041, 0x8EB6D4),
-            CourseTone("竹青", values[4], 0xECF3EB, 0x303C32, 0xA9CCAE),
-            CourseTone("雾蓝", values[5], 0xE7EBF6, 0x30384A, 0xB4C0DB),
-            CourseTone("湖蓝", values[6], 0xDBF2F6, 0x123F47, 0x77CEDD),
-            CourseTone("松青", values[7], 0xE4EEEC, 0x233632, 0x92BAAE)
+            CourseTone("清泉", values[0], 0xE1F7FC, 0x123944, 0x78E6FE),
+            CourseTone("紫藤", values[1], 0xF1EBFF, 0x31264B, 0xD7C6FF),
+            CourseTone("柚子", values[2], 0xFFEEE3, 0x412A24, 0xFFD4BA),
+            CourseTone("桔梗", values[3], 0xECEBFF, 0x292745, 0xBCBAFF),
+            CourseTone("木槿", values[4], 0xFDEAF7, 0x3F233B, 0xFFBFE8),
+            CourseTone("星芒", values[5], 0xFFF2DE, 0x412E26, 0xFFDC9B),
+            CourseTone("水晶", values[6], 0xE8E8FF, 0x2B2848, 0xCAC9FF),
+            CourseTone("珊瑚", values[7], 0xFFE7EA, 0x482636, 0xFFBDC8)
         ]
     }()
 
     static let inkPalette: [CourseTone] = {
-        let values = [0x374C69, 0x35565B, 0x54536C, 0x303C54, 0x444D56, 0x565E6A, 0x35586D, 0x544957] as [UInt32]
+        let values = [0x574572, 0x685994, 0x855371, 0x41394F, 0x865735, 0x615652, 0x604787, 0x8C4855] as [UInt32]
         return [
-            CourseTone("墨蓝", values[0], 0xE4ECF7, 0x263349, 0xA5B9DA),
-            CourseTone("墨青", values[1], 0xE4F1F1, 0x273C3E, 0x9BC3C9),
-            CourseTone("紫灰", values[2], 0xEFEDF6, 0x343445, 0xBCB8D8),
-            CourseTone("玄青", values[3], 0xE1E6F0, 0x242B3D, 0x9CACCA),
-            CourseTone("铅灰", values[4], 0xE8ECEF, 0x2B3339, 0xB7C2CB),
-            CourseTone("银灰", values[5], 0xF0F2F5, 0x373E47, 0xC7CFDD),
-            CourseTone("蓝灰", values[6], 0xE3F0F8, 0x253B48, 0x9DC2D7),
-            CourseTone("墨紫", values[7], 0xF3EEF2, 0x392F3A, 0xCDB8CE)
+            CourseTone("紫墨", values[0], 0xF0ECF9, 0x322941, 0xD6CBE3),
+            CourseTone("浅藤", values[1], 0xEFEAF8, 0x342E43, 0xCCC0EF),
+            CourseTone("藕荷", values[2], 0xF7EAF1, 0x382933, 0xF2BEDB),
+            CourseTone("浓墨", values[3], 0xEBE9F0, 0x2A2735, 0xC7BDD5),
+            CourseTone("琥珀", values[4], 0xF8EEE4, 0x392F25, 0xEDD0AC),
+            CourseTone("暖灰", values[5], 0xF4EFEC, 0x382F2F, 0xDAD1CB),
+            CourseTone("暮紫", values[6], 0xF1EDF9, 0x32263F, 0xD6BDEB),
+            CourseTone("烟霞", values[7], 0xF9ECF0, 0x3F2C32, 0xFBC9D6)
         ]
     }()
 }

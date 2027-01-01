@@ -98,7 +98,7 @@ struct MarketProduct: View {
                     }
                 }
                 .onChange(of: item.version) { _, _ in decision = nil }
-                .confirmationDialog(dialogTitle(item), isPresented: Binding(get: { decision != nil }, set: { if !$0 { decision = nil } }),
+                .uniConfirmationDialog(dialogTitle(item), isPresented: Binding(get: { decision != nil }, set: { if !$0 { decision = nil } }),
                                     titleVisibility: .visible, presenting: decision) { choice in
                     Button(dialogButton(choice.status), role: .destructive) { change(choice.item, choice.status) }
                     Button("取消", role: .cancel) { decision = nil }
@@ -107,7 +107,7 @@ struct MarketProduct: View {
             else { UniBusy() }
         }
         .navigationTitle("物品详情").navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $menuPage) { page in menuDestination(page) }
+        .uniNavigationDestination(item: $menuPage) { page in menuDestination(page) }
         .campusVisit(.market(id), loaded: readFor == identity && item?.id == id && item?.active == true)
         .onReceive(NotificationCenter.default.publisher(for: .marketChanged)) { note in
             if let affected = note.object as? Int64, affected != id { return }
@@ -141,7 +141,7 @@ struct MarketProduct: View {
             if let readFor, readFor != identity { clearProduct() }
             await load()
         }
-        .alert("未完成操作", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+        .uniAlert("未完成操作", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("重新获取商品") { Task { await load() } }
             Button("关闭", role: .cancel) {}
         } message: { Text(problem ?? "") }
@@ -304,7 +304,7 @@ struct MarketProduct: View {
             } icon: { Image(systemName: "mappin.and.ellipse").foregroundStyle(UniColor.link) }
             .font(.subheadline.weight(.medium)).foregroundStyle(UniColor.inkSoft)
             if let agreement, item.matchesMeeting(agreement) || item.completedDeal(agreement,viewer:auth.profile?.id) {
-                NavigationLink { MeetingList(itemID:item.id) } label: {
+                UniNavigationLink { MeetingList(itemID:item.id) } label: {
                     HStack(spacing:10) {
                         VStack(alignment:.leading,spacing:4) {
                             Text(agreement.stateName).font(.subheadline.bold()).foregroundStyle(ExchangeColor.green)
@@ -343,7 +343,7 @@ struct MarketProduct: View {
                     }
                 }
                 if !stacked { Spacer(minLength: 0) }
-                NavigationLink {
+                UniNavigationLink {
                     if item.mine { ExchangeHub() } else { MarketBrowser(seller: item.seller) }
                 } label: {
                     HStack(spacing: 4) {
@@ -364,10 +364,10 @@ struct MarketProduct: View {
     private func fulfillment(_ item: MarketItem) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             if item.mine {
-                NavigationLink { MeetingList(itemID: item.id) } label: {
+                UniNavigationLink { MeetingList(itemID: item.id) } label: {
                     service(item.status == "SOLD" ? "查看面交记录" : "处理面交预约", icon: "calendar.badge.clock")
                 }.accessibilityIdentifier("market.product.meetings.\(item.id)")
-                NavigationLink { SourceInbox(type: "MARKET", id: item.id) } label: {
+                UniNavigationLink { SourceInbox(type: "MARKET", id: item.id) } label: {
                     service("这件物品的咨询", icon: "bubble.left.and.bubble.right")
                 }.accessibilityIdentifier("market.product.inquiries.\(item.id)")
                 Divider()
@@ -430,7 +430,7 @@ struct MarketProduct: View {
                     if canUseMenu(item) { report = true }
                 }
             }
-        } label: { Image(systemName: "ellipsis") }.disabled(busy).accessibilityLabel("物品选项")
+        } label: { UniBarGlyph(.more) }.disabled(busy).accessibilityLabel("物品选项")
     }
 
     private func mayDelete(_ item: MarketItem) -> Bool {
@@ -506,7 +506,7 @@ struct MarketProduct: View {
                         contact(item,deal:item.status == "RESERVED" ? agreement : nil)
                     }
                 } else if agreement == nil && !meetingLookupFailed {
-                    NavigationLink { MarketBrowser(seller:item.seller) } label: {
+                    UniNavigationLink { MarketBrowser(seller:item.seller) } label: {
                         barLabel("看看卖家在售物品", primary:false)
                     }.buttonStyle(TactileButton())
                 }
@@ -526,7 +526,7 @@ struct MarketProduct: View {
     }
 
     private func meetingLink(_ title: String) -> some View {
-        NavigationLink { MeetingList(itemID:id) } label: {
+        UniNavigationLink { MeetingList(itemID:id) } label: {
             barLabel(title, primary:false)
         }.buttonStyle(TactileButton())
     }

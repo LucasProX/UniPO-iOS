@@ -13,6 +13,9 @@ struct MarketBrowser: View {
     @State private var selectedFavorite: Int64?
     @State private var page = CommunityList<MarketItem>()
     @State private var text = ""
+    @State private var searchFold: CGFloat = 0
+    @State private var listMode = false
+    @State private var firstPair: Int64?
     @State private var category = "全部"
     @State private var condition = ""
     @State private var cap = ""
@@ -58,61 +61,31 @@ struct MarketBrowser: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                CommunitySearchField(query: $text, placeholder: "搜索教材、耳机、自行车")
-                Button { showFilters = true } label: {
-                    Image(systemName: filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
-                        .font(.title3).foregroundStyle(filtered ? UniColor.link : UniColor.ink)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(TactileButton()).accessibilityLabel("筛选与排序")
-            }.padding(.horizontal, 14)
+            searchAndLayout
             StripPicker(labels: ["全部"] + MarketItem.categories, selected: category, tint: UniColor.link, textOnly: true) { category = $0 }
             if filtered || maySave && !page.rows.isEmpty { summary }
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                              count: wide ? 1 : 2),
-                              alignment: .leading, spacing: 21) {
-                        ForEach(page.rows) { item in
-                            ZStack(alignment: .topTrailing) {
-                                if mode == "favorites" {
-                                    // Removing the row must not pop a buyer who can still see the sold item.
-                                    Button { selectedFavorite = item.id } label: {
-                                        ProductTile(item:item,wide:wide)
-                                            .listingSource(id:item.id, space:flight, reduce:reduced)
-                                    }.buttonStyle(TactileButton(scale: 0.987))
-                                    .accessibilityIdentifier("market.saved.\(item.id)")
-                                } else {
-                                    NavigationLink {
-                                        MarketProduct(id: item.id, initial: item)
-                                            .listingZoom(id:item.id, space:flight, reduce:reduced)
-                                    } label: {
-                                        ProductTile(item:item,wide:wide)
-                                            .listingSource(id:item.id, space:flight, reduce:reduced)
-                                    }.buttonStyle(TactileButton(scale: 0.987))
-                                    .accessibilityIdentifier("market.listing.\(item.id)")
-                                }
-                                if !item.mine && (item.active || item.favorite) {
-                                    SaveListing(item:item, onImage:true) { saveError = $0 }
-                                        .accessibilityIdentifier("market.tile.save.\(item.id)")
-                                        .padding(2)
-                                }
-                            }
-                        }
-                    }.padding(.horizontal, 15).padding(.top, 10)
+                    ForEach(pairs) { pair in
+                        marketRow(pair).id(pair.id)
+                    }
                     if maySave && page.fetched && !page.loading && page.rows.isEmpty {
                         noMatches
                     } else {
                         CommunityFooter(page: page, empty: blank, icon: "bag") { await load($0) }
                             .padding(.vertical, 14)
                     }
-                }.padding(.bottom, 22)
+                }
+                .padding(.bottom, 22)
+                .scrollTargetLayout()
+                .uniTrackSearch($searchFold)
             }
+            .scrollPosition(id: $firstPair, anchor: .top)
             .scrollDismissesKeyboard(.immediately)
             .refreshable { await load(false); if available { await watches.refresh(auth) } }
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item:$selectedFavorite) { id in
+        .uniNavigationDestination(item:$selectedFavorite) { id in
             MarketProduct(id:id, lostAccess:{
                 guard selectedFavorite == id else { return }
                 selectedFavorite = nil
@@ -123,13 +96,13 @@ struct MarketBrowser: View {
         .toolbar {
             if mode == "all" && seller == nil {
                 UniTopGroup(placement: .topBarTrailing) {
-                    NavigationLink { MarketWatchCenter() } label: {
+                    UniNavigationLink { MarketWatchCenter() } label: {
                         Image(systemName:"bell").foregroundStyle(UniColor.ink)
                             .overlay(alignment:.topTrailing) {
                                 if (board?.changes ?? 0) > 0 { Circle().fill(UniColor.danger).frame(width:8,height:8).offset(x:2,y:-1) }
                             }
                     }.accessibilityLabel("找物提醒").accessibilityValue((board?.changes ?? 0) > 0 ? "有更新" : "")
-                    NavigationLink { ExchangeHub() } label: {
+                    UniNavigationLink { ExchangeHub() } label: {
                         Image(systemName: "shippingbox").foregroundStyle(UniColor.ink)
                     }.accessibilityLabel("我的闲置").accessibilityIdentifier("market.mine")
                     Button { compose = true } label: {
@@ -168,6 +141,95 @@ struct MarketBrowser: View {
         .fullScreenCover(isPresented: $compose) { NavigationStack { MarketEditor(ownSheet: true) } }
     }
 
+    private var rows: Bool { listMode && !wide }
+    private var orderTitle: String {
+        switch sort {
+        case "low": return "低价优先"
+        case "high": return "高价优先"
+        default: return "最近上新"
+        }
+    }
+
+    private var searchAndLayout: some View {
+        HStack(spacing: 3) {
+            UniSearchField(text: $text, prompt: "搜索教材、耳机、自行车",
+                           fold: searchFold, caption: orderTitle)
+            if !wide && page.rows.count > 1 {
+                Button {
+                    withAnimation(reduced ? nil : UniMotion.expand) { listMode.toggle() }
+                } label: {
+                    ListingLayoutMark(list: listMode)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel(listMode ? "切换到双列" : "切换到列表")
+                .accessibilityValue(listMode ? "列表" : "双列")
+                .accessibilityIdentifier("market.layout")
+            }
+            Button { showFilters = true } label: {
+                Image(systemName: filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+                    .font(.title3).foregroundStyle(filtered ? UniColor.link : UniColor.ink)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("筛选与排序")
+        }
+        .buttonStyle(TactileButton()).padding(.leading, 14).padding(.trailing, 8)
+    }
+
+    /// Only the arrangement changes. Each listing keeps the same mounted
+    /// image, navigation source, save button and accessibility identity.
+    private struct Pair: Identifiable {
+        let id: Int64
+        let items: [MarketItem]
+    }
+    private var pairs: [Pair] {
+        let items = page.rows
+        return stride(from: 0, to: items.count, by: 2).map { index in
+            Pair(id: items[index].id, items: Array(items[index..<min(index + 2, items.count)]))
+        }
+    }
+
+    private func marketRow(_ pair: Pair) -> some View {
+        let stacked = rows || wide
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: rows ? 16 : 21))
+                             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
+            ForEach(pair.items) { item in
+                listing(item).frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            if !stacked && pair.items.count == 1 {
+                Color.clear.frame(maxWidth: .infinity).frame(height: 1).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 15)
+        .padding(.top, 10).padding(.bottom, rows ? 6 : 11)
+    }
+
+    private func listing(_ item: MarketItem) -> some View {
+        ZStack(alignment: .topTrailing) {
+            if mode == "favorites" {
+                // Removing the row must not pop a buyer who can still see the sold item.
+                Button { selectedFavorite = item.id } label: {
+                    ProductTile(item: item, wide: wide, compactRow: rows)
+                        .listingSource(id:item.id, space:flight, reduce:reduced)
+                }.buttonStyle(TactileButton(scale: 0.987))
+                .accessibilityIdentifier("market.saved.\(item.id)")
+            } else {
+                UniNavigationLink {
+                    MarketProduct(id: item.id, initial: item)
+                        .listingZoom(id:item.id, space:flight, reduce:reduced)
+                } label: {
+                    ProductTile(item: item, wide: wide, compactRow: rows)
+                        .listingSource(id:item.id, space:flight, reduce:reduced)
+                }.buttonStyle(TactileButton(scale: 0.987))
+                .accessibilityIdentifier("market.listing.\(item.id)")
+            }
+            if !item.mine && (item.active || item.favorite) {
+                SaveListing(item: item, onImage: !rows) { saveError = $0 }
+                    .accessibilityIdentifier("market.tile.save.\(item.id)")
+                    .padding(2)
+            }
+        }
+    }
+
     private var noMatches: some View {
         VStack(spacing:14) {
             Image(systemName:"bag").font(.system(size:34,weight:.light)).foregroundStyle(UniColor.link).frame(width:54,height:54).accessibilityHidden(true)
@@ -183,7 +245,7 @@ struct MarketBrowser: View {
 
     @ViewBuilder private var saveSearch: some View {
         if let existing {
-            NavigationLink { WatchResults(id:existing.id) } label: {
+            UniNavigationLink { WatchResults(id:existing.id) } label: {
                 Label(page.rows.isEmpty ? "查看找物提醒" : "已在留意",systemImage:"bell.fill")
             }
         } else {
@@ -266,32 +328,51 @@ struct ListingPrice: View {
     }
 }
 
+private struct ListingLayoutMark: View {
+    let list: Bool
+    var body: some View {
+        VStack(spacing: 3) {
+            ForEach(0..<2, id: \.self) { _ in
+                HStack(spacing: 3) {
+                    RoundedRectangle(cornerRadius: 2.2).frame(width: list ? 8 : 5, height: list ? 8 : 5)
+                    RoundedRectangle(cornerRadius: 2.2).frame(width: list ? 8 : 11, height: list ? 8 : 2.3)
+                }
+            }
+        }
+        .foregroundStyle(UniColor.inkSoft).accessibilityHidden(true)
+    }
+}
+
 struct ProductTile: View {
     let item: MarketItem
     var wide = false
+    var compactRow = false
     var reason: String? = nil
     var unread = false
     @Environment(\.dynamicTypeSize) private var type
     @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            cover
+        let layout = compactRow ? AnyLayout(HStackLayout(alignment: .top, spacing: 13))
+                                : AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        return layout {
+            cover.frame(width: compactRow ? 112 : nil)
             VStack(alignment: .leading, spacing: 5) {
                 ListingPrice(item: item)
+                    .padding(.trailing, compactRow && !item.mine && (item.active || item.favorite) ? 37 : 0)
                 Text(item.title).uniFont(wide ? 18 : 15, weight: .medium)
                     .foregroundStyle(UniColor.ink)
-                    .lineLimit(wide ? 4 : 2, reservesSpace: !wide)
+                    .lineLimit(wide ? 4 : 2, reservesSpace: !wide && !compactRow)
                     .fixedSize(horizontal: false, vertical: true)
-                if wide {
+                if (wide || compactRow) && !item.description.isEmpty {
                     Text(item.description).font(.subheadline).foregroundStyle(UniColor.secondary)
-                        .lineLimit(3)
+                        .lineLimit(compactRow ? 1 : 3)
                 }
                 byline.padding(.top, 2)
             }.padding(.horizontal, 2)
         }
         .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
         .contentShape(Rectangle())
     }
 

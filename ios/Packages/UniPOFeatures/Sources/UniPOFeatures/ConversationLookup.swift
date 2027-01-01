@@ -135,8 +135,8 @@ struct SourceButton: View {
             }
             .frame(maxWidth:typeSize.isAccessibilitySize ? .infinity : 294,alignment:.leading)
             .padding(12)
-            .background(UniColor.surface,in:RoundedRectangle(cornerRadius:15,style:.continuous))
-            .contentShape(RoundedRectangle(cornerRadius:15,style:.continuous))
+            .uniInsetCard(source.insetTone, radius: 20)
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(TactileButton(scale:0.985)).disabled(source.route == nil)
         .multilineTextAlignment(.leading)
@@ -149,10 +149,10 @@ struct SourceButton: View {
         let layout = large ? AnyLayout(VStackLayout(alignment:.leading,spacing:8))
                            : AnyLayout(HStackLayout(spacing:12))
         return layout {
-            ChatFileGlyph(mime:nil,height:47)
+            if !large { UniInsetIcon("doc.text.fill", accent: source.insetTone, size: 43) }
             VStack(alignment:.leading,spacing:5) {
                 Text(verbatim:source.title)
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
                     .lineLimit(large ? nil : 3)
                 Text(verbatim:source.route == nil ? "原文件暂不可用" : source.label)
                     .font(.caption.weight(.medium)).foregroundStyle(source.tint)
@@ -172,13 +172,10 @@ struct SourceButton: View {
             : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             CampusPrivateThumbnail(path:source.thumbnailUrl) {
-                ZStack {
-                    UniColor.link.opacity(0.08)
-                    Image(systemName:"bag").font(.title2).foregroundStyle(UniColor.link)
-                }
+                UniInsetIcon("bag.fill", accent: source.insetTone, size: size)
             }
             .frame(width:size,height:size)
-            .clipShape(RoundedRectangle(cornerRadius:11,style:.continuous)).accessibilityHidden(true)
+            .clipShape(RoundedRectangle(cornerRadius:14,style:.continuous)).accessibilityHidden(true)
             VStack(alignment:.leading,spacing:5) {
                 Text(verbatim:source.title).font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
@@ -195,7 +192,7 @@ struct SourceButton: View {
                 }
                 if let amount = source.priceCents {
                     let price = Text(amount == 0 ? "免费送" : CampusMoney.price(amount))
-                        .font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(UniColor.ink)
+                        .font(.title3.weight(.bold).monospacedDigit()).foregroundStyle(source.tint)
                     let caption = Text("当时标价").font(.caption).foregroundStyle(UniColor.secondary)
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .firstTextBaseline, spacing: 5) { price; caption }
@@ -215,15 +212,15 @@ struct SourceButton: View {
         let badge = name.isEmpty ? "来自兴趣圈" : "兴趣圈 · " + name
         let layout = large ? AnyLayout(VStackLayout(alignment:.leading,spacing:7)) : AnyLayout(HStackLayout(spacing:11))
         return layout {
-            Image(systemName:source.symbol + ".fill")
-                .font(.title3).frame(width:45,height:45)
-                .foregroundStyle(UniColor.link)
-                .background(UniColor.link.opacity(0.09),in:RoundedRectangle(cornerRadius:source.type == "GROUP" ? 23 : 12))
-                .accessibilityHidden(true)
+            if !large {
+                UniInsetIcon(source.type == "GROUP" ? "person.2.fill" : "bubble.left.and.bubble.right.fill",
+                             accent: source.insetTone, size: 43)
+            }
             VStack(alignment:.leading,spacing:4) {
                 Text(source.type == "CIRCLE" ? badge : "来自群聊")
                     .font(.caption.weight(.medium)).foregroundStyle(source.tint).lineLimit(large ? nil : 2)
-                Text(source.title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(large ? nil : 2)
+                Text(verbatim: source.title).font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
+                    .lineLimit(large ? nil : 2)
             }.frame(maxWidth:.infinity,alignment:.leading)
             if !large, source.route != nil {
                 Image(systemName:"chevron.forward").font(.caption2).foregroundStyle(UniColor.tertiary)
@@ -232,10 +229,14 @@ struct SourceButton: View {
         }.fixedSize(horizontal:false,vertical:true)
     }
     private var publication: some View {
-        HStack(spacing:11) {
-            RoundedRectangle(cornerRadius:1.5).fill(UniColor.link.opacity(0.65)).frame(width:3)
+        HStack(alignment: .top, spacing: 9) {
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: source.postKind == "LETTER" ? "envelope.fill" : "quote.opening")
+                    .font(.title3.bold()).foregroundStyle(source.insetTone.illustration)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment:.leading,spacing:5) {
-                Label(source.label,systemImage:source.postKind == "LETTER" ? "envelope" : "text.alignleft")
+                Text(source.label)
                     .font(.caption.weight(.medium)).foregroundStyle(source.tint)
                 Text(verbatim:source.title).font(.subheadline.weight(.medium)).lineSpacing(3)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 3).foregroundStyle(UniColor.ink)
@@ -431,10 +432,10 @@ struct ChatFinder: View {
             }
         }
         .navigationTitle("查找聊天记录").navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item:$moment) { id in
+        .uniNavigationDestination(item:$moment) { id in
             ChatMoment(thread:conversation,anchorId:id,quote:quote)
         }
-        .navigationDestination(item:$attachment) { id in
+        .uniNavigationDestination(item:$attachment) { id in
             RoomFileViewer(direct:conversation.id,message:id)
         }
         .campusPage($fileDetail)
@@ -566,7 +567,7 @@ struct ChatFinder: View {
             }.buttonStyle(TactileButton(scale:0.99))
                 .accessibilityElement(children:.combine).accessibilityHint("查看前后消息")
                 .accessibilityIdentifier("direct.history.context")
-                .contextMenu {
+                .uniContextMenu(enabled: !message.content.isEmpty) {
                     if !message.content.isEmpty {
                         Button("复制",systemImage:"doc.on.doc") { UIPasteboard.general.string = message.content }
                     }

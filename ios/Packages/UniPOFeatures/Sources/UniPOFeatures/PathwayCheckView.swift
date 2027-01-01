@@ -149,7 +149,7 @@ private struct ReadingChecks: View {
     }
 
     @ViewBuilder private var sources:some View {
-        NavigationLink("查校内公告") { SchoolBulletinsView(term:topic.bulletinQuery) }
+        UniNavigationLink("查校内公告") { SchoolBulletinsView(term:topic.bulletinQuery) }
         Spacer(minLength:5)
         if let rule=topic.rule,rule.usable(at:.now),let url=URL(string:rule.sourceUrl), url.scheme?.lowercased()=="https" {
             Link("核对本期原文",destination:url)
@@ -244,7 +244,7 @@ private struct GuideQuestionPreview: View {
                 }.disabled(message.isEmpty)
             }
             .tint(studyGreen).navigationTitle("想问谁？").navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement:.cancellationAction){ Button("关闭"){dismiss()} } }
+            .toolbar { UniTopItem(placement:.cancellationAction){ UniBarButton(.close){dismiss()} } }
             .fullScreenCover(isPresented:$composing,onDismiss:{if posted {dismiss()}}) {
                 let year=map.draftYear
                 PathwayComposer(topic:topic,year:year,question:true,initial:sheet.proposedDraft(topic:topic.id,year:year,marks:checked)) { story in

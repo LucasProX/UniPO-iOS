@@ -84,11 +84,11 @@ struct PathwayDetailView: View {
         }
         .fullScreenCover(isPresented: $correcting) { PathwayCorrectionForm(topic: topic) { corrected = true } }
         .postPage($original)
-        .confirmationDialog("撤回这条完成记录？", isPresented: $undo, titleVisibility: .visible) {
+        .uniConfirmationDialog("撤回这条完成记录？", isPresented: $undo, titleVisibility: .visible) {
             Button("移回我的计划") { act(topic, "UNDO") }
             Button("取消", role: .cancel) {}
         }
-        .confirmationDialog("这项计划已完成？", isPresented: $complete, titleVisibility: .visible) {
+        .uniConfirmationDialog("这项计划已完成？", isPresented: $complete, titleVisibility: .visible) {
             Button("标为完成") { act(topic, "DONE") }
             Button("取消", role: .cancel) {}
         } message: {
@@ -122,7 +122,7 @@ struct PathwayDetailView: View {
             }
         }
         if map.editor || map.majorEditor == true {
-            NavigationLink { PathwayRuleEditor(book: book, map: map, topic: topic) } label: {
+            UniNavigationLink { PathwayRuleEditor(book: book, map: map, topic: topic) } label: {
                 Label("维护校方原文与适用条件", systemImage: "doc.text.magnifyingglass")
                     .frame(minHeight: 44)
             }
@@ -159,7 +159,7 @@ struct PathwayDetailView: View {
             }.pathwaySurface()
         }
         if !hasPlan || previewYear != nil { actions(item) }
-        NavigationLink { StudyHome(page: .tracks(item.id)) } label: {
+        UniNavigationLink { StudyHome(page: .tracks(item.id)) } label: {
             Label("相关练习", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 .font(.subheadline.bold()).frame(minHeight: 44)
         }
@@ -260,7 +260,7 @@ struct PathwayDetailView: View {
             paragraph("什么时候开始", item.timing, value: item.value)
             paragraph("成本和其他选择", item.tradeoff, value: item.value)
             Divider()
-            NavigationLink { StudyHome(page: .compare(item.id)) } label: {
+            UniNavigationLink { StudyHome(page: .compare(item.id)) } label: {
                 Label("和另一个选择比一比", systemImage: "scalemass").font(.subheadline.bold())
                     .frame(minHeight: 44)
             }

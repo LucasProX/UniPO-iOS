@@ -9,7 +9,7 @@ import ImageIO
 
 struct CampusScanButton: View {
     var body: some View {
-        NavigationLink {
+        UniNavigationLink {
             CampusScanner().toolbar(.visible, for: .navigationBar)
         } label: {
             Image(systemName: "viewfinder").frame(width: 44, height: 44)
@@ -47,7 +47,7 @@ struct CampusScanner: View {
                         Text("名片码 · 校园海报 · 活动签到码").font(.footnote)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 40)
-                    .foregroundStyle(.white).background(Color(hex: 0x1D2F54), in: RoundedRectangle(cornerRadius: 18))
+                    .foregroundStyle(.white).background(Color(hex: 0x271E39), in: RoundedRectangle(cornerRadius: 18))
                 }.buttonStyle(.plain)
                 if auth.isAuthenticated {
                     Button("我的名片码",systemImage:"qrcode") { showPass = true }
@@ -94,7 +94,7 @@ struct CampusScanner: View {
             }
         }
         .task(id: image) { if let image { await read(image) } }
-        .alert("打开" + caption + "？",
+        .uniAlert("打开" + caption + "？",
                isPresented: Binding(get: { !candidate.isEmpty }, set: { if !$0 { candidate = "" } }),
                presenting: candidate) { value in
             Button("打开") {

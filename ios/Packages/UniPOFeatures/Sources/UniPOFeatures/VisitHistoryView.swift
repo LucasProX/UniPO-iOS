@@ -119,7 +119,7 @@ struct VisitHistoryView: View {
                     if !box.rows.isEmpty {
                         UniMenuOption("清空全部记录",role:.destructive) { erasing = .all }
                     }
-                } label: { Image(systemName:"ellipsis.circle").frame(width:44,height:44) }
+                } label: { UniBarGlyph(.more).frame(width:44,height:44) }
                     .disabled(!current).accessibilityLabel("管理浏览历史")
             }
         }
@@ -144,14 +144,14 @@ struct VisitHistoryView: View {
             Task { await reload() }
         }
         .campusPage($selected)
-        .confirmationDialog("清空\(erasing?.rawValue ?? "")浏览记录？",isPresented:Binding(
+        .uniConfirmationDialog("清空\(erasing?.rawValue ?? "")浏览记录？",isPresented:Binding(
             get:{ erasing != nil },set:{ if !$0 { erasing=nil } }), titleVisibility:.visible,presenting:erasing) { target in
                 Button("清空",role:.destructive) { change(.clear(target)) }
                 Button("取消",role:.cancel) {}
             } message: { target in
                 Text("将移除本机的 \(box.items(in:target).count) 条记录。收藏会保留，删除的记录无法恢复。")
             }
-        .alert("未能更新浏览历史",isPresented:Binding(get:{ changeError != nil },set:{ if !$0 { changeError=nil } })) {
+        .uniAlert("未能更新浏览历史",isPresented:Binding(get:{ changeError != nil },set:{ if !$0 { changeError=nil } })) {
             Button("好",role:.cancel) {}
         } message: { Text(changeError ?? "") }
     }
@@ -202,7 +202,7 @@ struct VisitHistoryView: View {
                             .swipeActions(edge:.trailing,allowsFullSwipe:false) {
                                 Button("删除",role:.destructive) { change(.forget(entry.url)) }
                             }
-                            .contextMenu {
+                            .uniContextMenu {
                                 Button("删除这条记录",role:.destructive) { change(.forget(entry.url)) }
                             }
                     }

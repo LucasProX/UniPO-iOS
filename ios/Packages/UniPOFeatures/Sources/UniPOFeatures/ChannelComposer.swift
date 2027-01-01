@@ -190,7 +190,7 @@ struct ChannelComposer: View {
         }
         .managesSchoolClose(standalone || busy || unsaved)
         .interactiveDismissDisabled(busy || unsaved)
-        .navigationBarBackButtonHidden(busy || unsaved)
+        .uniBackProtected(busy || unsaved)
     }
 
     private var observedContent: some View {
@@ -247,7 +247,7 @@ struct ChannelComposer: View {
                 }
             }.environment(auth)
         }
-        .confirmationDialog("清除这条草稿？", isPresented: $discard, titleVisibility: .visible) {
+        .uniConfirmationDialog("清除这条草稿？", isPresented: $discard, titleVisibility: .visible) {
             Button("清除本机草稿", role: .destructive) {
                 draft = DiscussionDraft()
                 recipient = nil
@@ -257,11 +257,11 @@ struct ChannelComposer: View {
             }
             Button("取消", role: .cancel) {}
         }
-        .confirmationDialog("当前修改未能保存",isPresented:$abandon,titleVisibility:.visible) {
+        .uniConfirmationDialog("当前修改未能保存",isPresented:$abandon,titleVisibility:.visible) {
             Button("放弃未保存的修改并返回",role:.destructive) { finished = true; dismiss() }
             Button("继续编辑",role:.cancel) {}
         } message: { Text(storageWarning ?? "请先检查草稿是否已保存。") }
-        .alert("未完成操作", isPresented: Binding(get: { issue != nil && visible },
+        .uniAlert("未完成操作", isPresented: Binding(get: { issue != nil && visible },
                                      set: { if !$0 { issue = nil } })) {
             Button("知道了") {}
         } message: { Text(issue ?? "") }

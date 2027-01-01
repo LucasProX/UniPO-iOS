@@ -87,7 +87,7 @@ struct SettingsView: View {
 
     private func identity(_ profile: UserProfile) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            NavigationLink {
+            UniNavigationLink {
                 EditProfileView(profile: profile).environment(auth)
             } label: {
                 HStack(spacing: 13) {
@@ -140,7 +140,7 @@ struct SettingsView: View {
 
     private func accountPreferences(_ profile: UserProfile) -> some View {
         VStack(spacing: 0) {
-            NavigationLink {
+            UniNavigationLink {
                 MessageOptionsView { savedOptions = true }
                     .environment(auth).onAppear { savedOptions = false }
             } label: {
@@ -164,11 +164,11 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings.education")
             divider
-            NavigationLink { BlockedUsersView().environment(auth) } label: {
+            UniNavigationLink { BlockedUsersView().environment(auth) } label: {
                 row("黑名单", icon: .blocked)
             }
             divider
-            NavigationLink { MyReportsView().environment(auth) } label: {
+            UniNavigationLink { MyReportsView().environment(auth) } label: {
                 row("我的举报", icon: .report)
             }
         }
@@ -193,7 +193,7 @@ struct SettingsView: View {
                 row("清除图片缓存", icon: .clean, value: cacheLabel)
             }
             .disabled(clearingCache)
-            .confirmationDialog("清除图片缓存？", isPresented: $askCache, titleVisibility: .visible) {
+            .uniConfirmationDialog("清除图片缓存？", isPresented: $askCache, titleVisibility: .visible) {
                 Button("清除", role: .destructive) { Task { await clearCache() } }
             } message: {
                 Text("将清理这台设备上所有账号共用的图片缓存。再次浏览时会重新加载，原图、草稿和工具文件不受影响。")
@@ -205,20 +205,20 @@ struct SettingsView: View {
 
     private var assistance: some View {
         VStack(spacing: 0) {
-            NavigationLink { CampusAbout() } label: {
+            UniNavigationLink { CampusAbout() } label: {
                 row("关于", icon: .about, value: AppVersion.display)
             }
             .accessibilityIdentifier("settings.about")
             divider
-            NavigationLink { FeedbackView().environment(auth) } label: {
+            UniNavigationLink { FeedbackView().environment(auth) } label: {
                 row("意见反馈", icon: .mail)
             }
             divider
-            NavigationLink { LegalDocumentView(kind: "terms", fallbackTitle: "用户协议") } label: {
+            UniNavigationLink { LegalDocumentView(kind: "terms", fallbackTitle: "用户协议") } label: {
                 row("用户协议", icon: .posts)
             }
             divider
-            NavigationLink { LegalDocumentView(kind: "privacy", fallbackTitle: "隐私政策") } label: {
+            UniNavigationLink { LegalDocumentView(kind: "privacy", fallbackTitle: "隐私政策") } label: {
                 row("隐私政策", icon: .lock)
             }
         }
@@ -228,7 +228,7 @@ struct SettingsView: View {
     private var sessionActions: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { askLogout = true } label: { row("退出登录", icon: .signOut) }
-                .confirmationDialog("退出当前账号？", isPresented: $askLogout, titleVisibility: .visible) {
+                .uniConfirmationDialog("退出当前账号？", isPresented: $askLogout, titleVisibility: .visible) {
                     Button("退出登录", role: .destructive, action: onLogout)
                 }
             divider
@@ -448,7 +448,7 @@ private struct CampusAbout: View {
                     .multilineTextAlignment(.center).padding(.top, 28)
                 #if DEBUG && UNIPO_PERSONAL
                 if TrialEnvironment.shared.offline {
-                    NavigationLink { TrialPhotoCredits() } label: {
+                    UniNavigationLink { TrialPhotoCredits() } label: {
                         HStack(spacing: 12) {
                             ServiceGlyph(.photograph, size: 21)
                             Text("图片来源").uniFont(15, weight: .medium)
@@ -531,7 +531,7 @@ struct BlockedUsersView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
-        .confirmationDialog("解除对 \(confirming?.nickname ?? "") 的拉黑？",
+        .uniConfirmationDialog("解除对 \(confirming?.nickname ?? "") 的拉黑？",
                             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible) {
             Button("解除拉黑") { if let user = confirming { Task { await unblock(user) } } }
@@ -706,14 +706,14 @@ struct FeedbackView: View {
         .background(UniColor.paper)
         .navigationTitle("意见反馈")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(!trimmed.isEmpty || isSending)
+        .uniBackProtected(!trimmed.isEmpty || isSending)
         .interactiveDismissDisabled(!trimmed.isEmpty || isSending)
         .toolbar {
             if !trimmed.isEmpty || isSending {
                 UniTopItem(placement: .topBarLeading) {
                     Button("取消") { confirmDiscard = true }
                         .disabled(isSending || sent)
-                        .confirmationDialog("放弃这条反馈？", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                        .uniConfirmationDialog("放弃这条反馈？", isPresented: $confirmDiscard, titleVisibility: .visible) {
                             Button("放弃反馈", role: .destructive) { dismiss() }
                             Button("继续编辑", role: .cancel) {}
                         } message: {
@@ -730,12 +730,12 @@ struct FeedbackView: View {
             }
         }
         .onAppear { focused = true }
-        .alert("已收到你的反馈", isPresented: $sent) {
+        .uniAlert("已收到你的反馈", isPresented: $sent) {
             Button("好的") { dismiss() }
         } message: {
             Text("谢谢！我们会认真看每一条。")
         }
-        .alert("提交失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+        .uniAlert("提交失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("知道了", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")

@@ -26,17 +26,17 @@ private struct GovernanceMenu: View {
     var body: some View {
         UniDirectory(.management) {
             Section {
-                NavigationLink { ApplyIdentityView() } label: {
+                UniNavigationLink { ApplyIdentityView() } label: {
                     Label("申请校园身份", systemImage: "person.crop.circle.badge.plus")
                 }
-                NavigationLink { IdentityQueue(mode: "mine", title: "我的申请与授权") } label: {
+                UniNavigationLink { IdentityQueue(mode: "mine", title: "我的申请与授权") } label: {
                     Label("我的申请与授权", systemImage: "rectangle.and.pencil.and.ellipsis")
                 }
             } footer: {
                 Text("自选学校仅用于匹配校园服务。校园身份需独立核实，到期或离任后停止授权。")
             }
             Section {
-                NavigationLink { AppealQueue(queue: false) } label: {
+                UniNavigationLink { AppealQueue(queue: false) } label: {
                     Label("我的下架记录与申诉", systemImage: "text.bubble")
                 }
             } footer: {
@@ -45,13 +45,13 @@ private struct GovernanceMenu: View {
             if verifier || moderator || letter {
                 Section("处理工作") {
                     if letter {
-                        NavigationLink { LetterDeskView() } label: { Label("表白墙审核",systemImage:"envelope.open") }
+                        UniNavigationLink { LetterDeskView() } label: { Label("表白墙审核",systemImage:"envelope.open") }
                     }
                     if verifier {
-                        NavigationLink("核验身份申请") { IdentityQueue(mode: "pending", title: "待核实身份") }
-                        NavigationLink("在任授权与撤销") { IdentityQueue(mode: "active", title: "在任授权") }
+                        UniNavigationLink("核验身份申请") { IdentityQueue(mode: "pending", title: "待核实身份") }
+                        UniNavigationLink("在任授权与撤销") { IdentityQueue(mode: "active", title: "在任授权") }
                     }
-                    if moderator { NavigationLink("独立复核队列") { AppealQueue(queue: true) } }
+                    if moderator { UniNavigationLink("独立复核队列") { AppealQueue(queue: true) } }
                 }
             }
             if let issue { UniErrorState(issue) { Task { await load() } } }
@@ -113,7 +113,7 @@ private struct ApplyIdentityView: View {
         .onDisappear { page = nil }
         .onChange(of:auth.authenticationRevision) { _,_ in page = nil; dismiss() }
         .disabled(busy)
-        .alert("申请已送达", isPresented: $submitted) {
+        .uniAlert("申请已送达", isPresented: $submitted) {
             Button("完成") { dismiss() }
         } message: { Text("可在「我的申请与授权」里查看进度。") }
     }
@@ -155,7 +155,7 @@ struct IdentityQueue: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(rows) { row in
-                NavigationLink {
+                UniNavigationLink {
                     IdentityActions(request: row, mine: mode == "mine")
                 } label: {
                     VStack(alignment: .leading, spacing: 6) {
@@ -275,7 +275,7 @@ private struct IdentityActions: View {
                 expires = min(expires, latestDate)
             }
         }
-        .alert("确认处理这项申请或授权？", isPresented: Binding(get: { pendingAction != nil },
+        .uniAlert("确认处理这项申请或授权？", isPresented: Binding(get: { pendingAction != nil },
                 set: { if !$0 { pendingAction = nil } }), presenting: pendingAction) { action in
             Button("确认") { Task { await decide(action) } }
             Button("取消", role: .cancel) {}
@@ -317,7 +317,7 @@ private struct AppealQueue: View {
     var body: some View {
         UniDirectory(.management) {
             ForEach(rows) { appeal in
-                NavigationLink { AppealActions(record: appeal, reviewing: queue) } label: {
+                UniNavigationLink { AppealActions(record: appeal, reviewing: queue) } label: {
                     VStack(alignment: .leading, spacing: 7) {
                         Text(appeal.targetType == "POST" ? "PO 下架" : "评论隐藏")
                             .uniFont(16, weight: .semibold)
@@ -388,11 +388,11 @@ private struct AppealActions: View {
         }
         .navigationTitle("申诉详情")
         .disabled(busy)
-        .alert("确认提交申诉？", isPresented: $confirmSubmit) {
+        .uniAlert("确认提交申诉？", isPresented: $confirmSubmit) {
             Button("提交") { Task { await send(nil) } }
             Button("取消", role: .cancel) {}
         }
-        .alert("确认独立复核结论？", isPresented: Binding(get: { restore != nil }, set: { if !$0 { restore = nil } }),
+        .uniAlert("确认独立复核结论？", isPresented: Binding(get: { restore != nil }, set: { if !$0 { restore = nil } }),
                presenting: restore) { value in
             Button(value ? "恢复内容" : "维持原处理") { Task { await send(value) } }
             Button("取消", role: .cancel) {}

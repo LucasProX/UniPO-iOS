@@ -163,7 +163,7 @@ struct CreateActivityView: View {
                 UniTopItem(placement: .topBarLeading) {
                     if cover.uploading { Button("取消上传") { cover.cancelUpload() } }
                     else {
-                        Button("关闭") {
+                        UniBarButton(.close) {
                             if ready && hasDraft { leave = true } else { dismiss() }
                         }.disabled(isSubmitting || closing)
                     }
@@ -175,7 +175,7 @@ struct CreateActivityView: View {
                 }
             }
             .environment(\.timeZone,ActivityTime.zone)
-            .confirmationDialog("要保留这份活动草稿吗？",isPresented:$leave,titleVisibility:.visible) {
+            .uniConfirmationDialog("要保留这份活动草稿吗？",isPresented:$leave,titleVisibility:.visible) {
                 Button("保存草稿并退出") { Task { await close(discard:false) } }
                 Button("丢弃草稿",role:.destructive) { Task { await close(discard:true) } }
                 if draftIssue != nil {
@@ -189,7 +189,7 @@ struct CreateActivityView: View {
             } message: {
                 Text("仅保存在这台设备。重新发布活动时可以继续编辑。")
             }
-            .alert("活动已发布", isPresented: Binding(get: { published != nil }, set: { if !$0 { dismiss() } })) {
+            .uniAlert("活动已发布", isPresented: Binding(get: { published != nil }, set: { if !$0 { dismiss() } })) {
                 Button("好的") { dismiss() }
             } message: {
                 Text("本校同学现在可以在「校园活动」里看到并报名。")

@@ -331,7 +331,6 @@ private struct ToolHome: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.verticalSizeClass) private var height
     @Environment(\.accessibilityReduceMotion) private var still
-    @Namespace private var rangeSelection
     @Environment(\.horizontalSizeClass) private var width
     @ScaledMetric(relativeTo: .body) private var actionWidth: CGFloat = 154
     @FocusState private var focused: Bool
@@ -341,6 +340,7 @@ private struct ToolHome: View {
     private let direct: Bool
     @State private var section: ToolSection
     @State private var query = ""
+    @State private var searchFold: CGFloat = 0
     @State private var arranging = false
     @State private var showingPrivacy = false
     @State private var clearing = false
@@ -380,18 +380,18 @@ private struct ToolHome: View {
         } else if pushed {
             toolbox
                 .toolbar(.visible, for: .navigationBar)
-                .navigationDestination(item: choice) { kind in toolPage(kind) }
+                .uniNavigationDestination(item: choice) { kind in toolPage(kind) }
         } else {
             // External links and standalone favorites keep their own stack and initial path.
             NavigationStack(path: $path) {
-                toolbox.navigationDestination(for: ToolKind.self) { kind in toolPage(kind) }
+                toolbox.uniNavigationDestination(for: ToolKind.self) { kind in toolPage(kind) }
             }
         }
     }
 
     private var toolbox: some View {
         supplied(catalogue, active: path.isEmpty && !showingPrivacy)
-            .navigationDestination(isPresented: $showingPrivacy) {
+            .uniNavigationDestination(isPresented: $showingPrivacy) {
                 supplied(privacy).toolbar(.visible, for: .navigationBar)
             }
     }
@@ -408,7 +408,7 @@ private struct ToolHome: View {
     private func supplied<Content: View>(_ content: Content, active: Bool = true) -> some View {
         content
             .environmentObject(library)
-            .alert("工具记录", isPresented: Binding(get: { active && library.error != nil }, set: {
+            .uniAlert("工具记录", isPresented: Binding(get: { active && library.error != nil }, set: {
                 if active && !$0 { library.error = nil }
             })) {
                 Button("知道了") { library.error = nil }
@@ -427,6 +427,7 @@ private struct ToolHome: View {
                     if catalog { groups } else { matches }
                 }
                 .scrollTargetLayout()
+                .uniTrackSearch($searchFold)
                 .padding(.horizontal, 20).padding(.bottom, 32)
                 .frame(maxWidth: 800).frame(maxWidth: .infinity)
             }
@@ -440,8 +441,9 @@ private struct ToolHome: View {
             if !pushed {
                 UniTopItem(placement: .cancellationAction) {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark").accessibilityLabel("关闭")
+                        UniBarGlyph(.close)
                     }
+                    .accessibilityLabel("关闭")
                 }
             }
             UniTopGroup(placement: .topBarTrailing) {
@@ -466,7 +468,6 @@ private struct ToolHome: View {
             ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 10))
         return layout {
             HStack(spacing: 9) {
-                ServiceGlyph(.search, size: 18, ink: UniColor.secondary)
                 TextField(section == .all ? "找工具、格式或用途" : "搜索" + section.rawValue, text: $query)
                     .accessibilityIdentifier("tools.query")
                     .focused($focused)
@@ -480,14 +481,18 @@ private struct ToolHome: View {
                     }.buttonStyle(TactileButton()).accessibilityLabel("清空搜索")
                 }
             }
-            .padding(.leading, 12).padding(.trailing, query.isEmpty ? 12 : 0)
+            .padding(.leading, 44).padding(.trailing, query.isEmpty ? 12 : 0)
             .background(UniColor.paper, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                     .strokeBorder(focused ? UniColor.link.opacity(0.5) : .clear, lineWidth: 1)
                     .allowsHitTesting(false)
             }
-            .animation(still ? nil : UniMotion.feedback, value: focused)
+            .uniScrollSearch(searchFold, active: focused || !query.isEmpty || typeSize.isAccessibilitySize,
+                             caption: "\(section.rawValue) · \(results.count) 个工具") {
+                withAnimation(still ? nil : UniMotion.expand) { focused = true }
+            }
+            .animation(still ? nil : UniMotion.expand, value: focused)
             tabs
         }
         .padding(.horizontal, 20).padding(.top, 5).padding(.bottom, 3)
@@ -506,19 +511,13 @@ private struct ToolHome: View {
                         Text(tab.rawValue).uniFont(16, weight: selected ? .semibold : .regular)
                             .foregroundStyle(selected ? UniColor.ink : UniColor.secondary)
                             .frame(minWidth: 44, minHeight: 44)
-                            .overlay(alignment: .bottom) {
-                                if selected {
-                                    RoundedRectangle(cornerRadius: 1.2)
-                                        .fill(UniColor.link).frame(width: 22, height: 2.5)
-                                        .matchedGeometryEffect(id: "tool-range", in: rangeSelection)
-                                }
-                            }
+                            .uniTabMark(selected)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(TactileButton(scale: 0.98)).accessibilityAddTraits(selected ? .isSelected : [])
                     .accessibilityIdentifier("tools.section." + tab.id.rawValue)
                 }
-            }
+            }.uniTabRail(width: 22, bottom: 1)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
@@ -569,7 +568,7 @@ private struct ToolHome: View {
             Button("清除最近使用") { clearingRecent = true }
                 .uniFont(14).foregroundStyle(UniColor.secondary)
                 .frame(maxWidth: .infinity, minHeight: 48).padding(.top, 8)
-                .confirmationDialog("清除最近使用？", isPresented: $clearingRecent, titleVisibility: .visible) {
+                .uniConfirmationDialog("清除最近使用？", isPresented: $clearingRecent, titleVisibility: .visible) {
                     Button("清除", role: .destructive) { library.update { $0.recent = [] } }
                 } message: {
                     Text("只清空这台设备上的工具使用列表。收藏、课表和其他记录都会保留。")
@@ -597,7 +596,7 @@ private struct ToolHome: View {
         .accessibilityValue(saved ? "已收藏" : "")
         .accessibilityHint(arranging ? action : "打开" + kind.info.name)
         .accessibilityAction(named: Text(action)) { toggle(kind) }
-        .contextMenu {
+        .uniContextMenu {
             Button { toggle(kind) } label: { SwiftUI.Label(action, systemImage: saved ? "bookmark.slash" : "bookmark") }
         }
     }
@@ -719,7 +718,7 @@ private struct ToolHome: View {
                             .frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(TactileButton())
-                    .confirmationDialog("清除当前身份在本机的工具收藏、最近使用、课表、日程及求职记录？",
+                    .uniConfirmationDialog("清除当前身份在本机的工具收藏、最近使用、课表、日程及求职记录？",
                                         isPresented: $clearing, titleVisibility: .visible) {
                         Button("清除所有记录", role: .destructive) { library.clear() }
                         Button("取消", role: .cancel) {}

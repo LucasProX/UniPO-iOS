@@ -11,28 +11,28 @@ public enum UniColor {
     }
     // Text follows the reader’s appearance. Printed art and backgrounds under white type
     // have their own colors so that a system switch never inverts a photograph or a QR code.
-    public static let ink = semantic(0x161A20, 0xF1F3F6)
-    public static let inkSoft = semantic(0x263240, 0xDDE2EA)
-    public static let surface = semantic(0xFFFFFF, 0x1A1C20)
-    public static let paper = semantic(0xF4F5F7, 0x0F1013)
-    public static let mist = semantic(0xE8EBEF, 0x30343B)
-    public static let secondary = semantic(0x4A5461, 0xBCC4CF)
-    public static let tertiary = semantic(0x626C79, 0xA4AEBD)
-    public static let selectedFill = semantic(0x202936, 0x364764)
-    public static let actionFill = semantic(0x305FA2, 0x365F9E)
-    public static let link = semantic(0x315F9F, 0x99BEF4)
+    public static let ink = semantic(0x1D1B24, 0xF8F6FB)
+    public static let inkSoft = semantic(0x302C3E, 0xE8E4F0)
+    public static let surface = semantic(0xFFFFFF, 0x1E1C25)
+    public static let paper = semantic(0xF7F6FA, 0x111015)
+    public static let mist = semantic(0xEDEBF2, 0x35323E)
+    public static let secondary = semantic(0x544F62, 0xC9C5D4)
+    public static let tertiary = semantic(0x6D677B, 0xB1ABBE)
+    public static let selectedFill = semantic(0x272234, 0x483B65)
+    public static let actionFill = semantic(0x6C4AE4, 0x6E4BE5)
+    public static let link = semantic(0x6040D2, 0xC3B3FF)
+    public static let sentBubble = semantic(0xEBE6FF, 0x48396D)
+    public static let sentInk = semantic(0x2C204A, 0xFAF8FF)
     public static let blue = link
-    public static let blueBright = Color(hex: 0x5786C5)
-    public static let artInk = Color(hex: 0x161A20)
-    public static let artNavy = Color(hex: 0x202936)
-    // Content types differ through layout, icon and label. Prices and channel names
-    // carry information even in grayscale. Only destructive actions use warning ink.
+    public static let blueBright = Color(hex: 0x9274FF)
+    public static let artInk = Color(hex: 0x1D1929)
+    public static let artNavy = Color(hex: 0x292234)
     public static let market = inkSoft
     public static let violet = link
-    public static let jade = link
-    public static let jadeFill = actionFill
-    public static let warmLabel = secondary
-    public static let gold = secondary
+    public static let jade = semantic(0x006C83, 0x65E1F7)
+    public static let jadeFill = semantic(0x00748C, 0x00718A)
+    public static let warmLabel = semantic(0x9F4522, 0xFFBC97)
+    public static let gold = semantic(0x92500C, 0xFFD797)
     public static let dangerFill = semantic(0xB43648, 0xB3364C)
     public static let danger = semantic(0xB12C44, 0xF69CA8)
 }
@@ -42,7 +42,13 @@ public enum UniColor {
 public enum UniMotion {
     public static let feedback = Animation.linear(duration: 0.12)
     public static let change = Animation.linear(duration: 0.20)
-    public static let transition = Animation.linear(duration: 0.28)
+    public static let transition = Animation.timingCurve(0.23, 0.92, 0.26, 1, duration: 0.32)
+    public static let expand = Animation.timingCurve(0.2, 0.90, 0.22, 1, duration: 0.40)
+    public static let fold = Animation.timingCurve(0.38, 0.05, 0.24, 1, duration: 0.26)
+    public static let settle = Animation.spring(duration: 0.34, bounce: 0.14)
+    public static func entry(_ index: Int) -> Animation {
+        expand.delay(0.042 * Double(min(max(0, index), 6)))
+    }
 }
 
 public enum UniSpace {

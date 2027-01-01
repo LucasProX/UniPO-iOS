@@ -25,17 +25,20 @@ private struct UniTopAction: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .font(.body.weight(.medium))
             .foregroundStyle(configuration.role == .destructive ? UniColor.danger : UniColor.inkSoft)
-            .frame(minWidth: 40, minHeight: 44)
+            .lineLimit(1)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
-            .opacity(!enabled ? 0.38 : configuration.isPressed ? 0.68 : 1)
-            .scaleEffect(!reduced && configuration.isPressed ? 0.969 : 1)
-            .animation(reduced ? nil : UniMotion.feedback, value: configuration.isPressed)
+            .opacity(!enabled ? 0.44 : configuration.isPressed ? 0.62 : 1)
+            .scaleEffect(!reduced && configuration.isPressed ? 0.92 : 1)
+            .animation(reduced ? nil : configuration.isPressed ? UniMotion.feedback : UniMotion.change,
+                       value: configuration.isPressed)
     }
 }
 
-/// iOS 26 owns the navigation material, grouping, hit area and interactive
-/// transitions. Earlier releases use the compact, high-contrast action style.
+/// Keep the system's placement, title and navigation transition. The visible
+/// action is drawn by UniPO, without the shared glass bezel on iOS 26.
 public struct UniTopItem<Content: View>: ToolbarContent {
     private let placement: ToolbarItemPlacement
     private let content: Content
@@ -48,20 +51,23 @@ public struct UniTopItem<Content: View>: ToolbarContent {
     @ToolbarContentBuilder public var body: some ToolbarContent {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            ToolbarItem(placement: placement) {
-                content.buttonStyle(.automatic)
-            }.sharedBackgroundVisibility(.automatic)
+            ToolbarItem(placement: placement) { action }
+                .sharedBackgroundVisibility(.hidden)
         } else {
-            ToolbarItem(placement: placement) {
-                content.tint(UniColor.inkSoft).buttonStyle(UniTopAction())
-            }
+            ToolbarItem(placement: placement) { action }
         }
         #else
-        ToolbarItem(placement:placement) { content.tint(UniColor.inkSoft).buttonStyle(UniTopAction()) }
+        ToolbarItem(placement: placement) { action }
         #endif
+    }
+
+    private var action: some View {
+        content.tint(UniColor.inkSoft).buttonStyle(UniTopAction())
     }
 }
 
+/// A single toolbar item keeps the background suppression effective when two
+/// or more controls share one side. Each remains a separate VoiceOver target.
 public struct UniTopGroup<Content: View>: ToolbarContent {
     private let placement: ToolbarItemPlacement
     private let content: Content
@@ -72,19 +78,9 @@ public struct UniTopGroup<Content: View>: ToolbarContent {
     }
 
     @ToolbarContentBuilder public var body: some ToolbarContent {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            ToolbarItemGroup(placement: placement) {
-                content.buttonStyle(.automatic)
-            }.sharedBackgroundVisibility(.automatic)
-        } else {
-            ToolbarItemGroup(placement: placement) {
-                content.tint(UniColor.inkSoft).buttonStyle(UniTopAction())
-            }
+        UniTopItem(placement: placement) {
+            HStack(spacing: 2) { content }.labelStyle(.iconOnly)
         }
-        #else
-        ToolbarItemGroup(placement:placement) { content.tint(UniColor.inkSoft).buttonStyle(UniTopAction()) }
-        #endif
     }
 }
 
@@ -123,7 +119,6 @@ public struct UniChoiceBar<Value: Hashable>: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.isEnabled) private var enabled
-    @Namespace private var line
     @Binding private var selection: Value
     private let title: String
     private let values: [Value]
@@ -151,7 +146,7 @@ public struct UniChoiceBar<Value: Hashable>: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 2) {
                         ForEach(values, id: \.self) { item in option(item, expand: true) }
-                    }
+                    }.uniTabRail(width: 20, bottom: 3)
                     scrolling
                 }
             }
@@ -167,7 +162,7 @@ public struct UniChoiceBar<Value: Hashable>: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(values, id: \.self) { item in option(item, expand: false).id(item) }
-                }
+                }.uniTabRail(width: 20, bottom: 3)
             }
             .onChange(of: selection, initial: true) { old, new in
                 withAnimation(reduced || old == new ? nil : UniMotion.change) {
@@ -190,12 +185,7 @@ public struct UniChoiceBar<Value: Hashable>: View {
             .foregroundStyle(active ? UniColor.ink : UniColor.secondary)
             .padding(.horizontal, 7)
             .frame(minWidth: 44, maxWidth: expand ? .infinity : nil, minHeight: 44)
-            .overlay(alignment: .bottom) {
-                if active {
-                    Capsule().fill(UniColor.link).frame(width: 20, height: 2.5)
-                        .matchedGeometryEffect(id: "active", in: line).padding(.bottom, 3)
-                }
-            }
+            .uniTabMark(active)
             .contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale: 0.985))

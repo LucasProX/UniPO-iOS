@@ -70,13 +70,13 @@ struct IntroductionPassView:View {
         }
         .background(LinearGradient(colors:[UniColor.link.opacity(0.12),UniColor.paper],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
         .navigationTitle("我的名片码").navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("收回名片码？",isPresented:$confirm,titleVisibility:.visible) {
+        .uniConfirmationDialog("收回名片码？",isPresented:$confirm,titleVisibility:.visible) {
             Button("收回",role:.destructive) { Task { await revoke() } }
         } message: { Text("未使用的码会立即失效，已经看过你主页的同学仍能在校内找到你。") }
         .task(id:revision) { await generate() }
         .task(id:auth.authenticationRevision) { plate = try? await APIClient.shared.socialPassport().card }
         .onChange(of:auth.authenticationRevision) { _, _ in dismiss() }
-        .alert("暂时无法收回",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
+        .uniAlert("暂时无法收回",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
             Button("知道了") {}
         } message: { Text(issue ?? "") }
     }

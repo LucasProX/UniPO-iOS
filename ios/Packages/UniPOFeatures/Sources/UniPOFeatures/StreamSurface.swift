@@ -157,7 +157,7 @@ struct AuthorSignature: View {
         if !labels.isEmpty {
             Text(labels.map { "#" + $0 }.joined(separator: "   "))
                 .uniFont(13, weight: .medium)
-                .foregroundStyle(scheme == .dark ? Color(hex:0xA8C4EF) : Color(hex:0x45618B))
+                .foregroundStyle(scheme == .dark ? Color(hex:0xDAC9FF) : Color(hex:0x6241BC))
                 .lineLimit(compact ? 2 : nil)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

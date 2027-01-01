@@ -39,7 +39,7 @@ struct StudyLanding: View {
         let compact = size < .xxLarge
         let layout = compact ? AnyLayout(HStackLayout(spacing:12))
                              : AnyLayout(VStackLayout(alignment:.leading,spacing:6))
-        return NavigationLink {
+        return UniNavigationLink {
             if book.workspace == nil { StudyLibraryView(book:book) }
             else { PathwayHubView() }
         } label: {
@@ -69,7 +69,7 @@ struct StudyLanding: View {
 
     private func plan(_ work:StudyWorkspace,_ first:StudyTrack) -> some View {
         VStack(alignment:.leading,spacing:13) {
-            NavigationLink { StudyRouteView(book:book,trackID:first.id) } label: {
+            UniNavigationLink { StudyRouteView(book:book,trackID:first.id) } label: {
                 HStack(spacing:12) {
                     VStack(alignment:.leading,spacing:6) {
                         Text(work.preferences.focus == first.id ? "我的路线" : "可以试试")
@@ -84,7 +84,7 @@ struct StudyLanding: View {
             }.accessibilityIdentifier("study.currentRoute")
             if let next = work.next(in:first) { practice(work,next) }
             Divider()
-            NavigationLink { StudyJournalView(book:book,step:nil) } label: {
+            UniNavigationLink { StudyJournalView(book:book,step:nil) } label: {
                 StudyWeekView(work:work).contentShape(Rectangle())
             }.accessibilityIdentifier("study.weekRecord")
         }
@@ -97,7 +97,7 @@ struct StudyLanding: View {
         let compact = size < .xxLarge
         let layout = compact ? AnyLayout(HStackLayout(spacing:10))
                              : AnyLayout(VStackLayout(alignment:.leading,spacing:9))
-        return NavigationLink { StudyPracticeView(book:book,key:next.id) } label: {
+        return UniNavigationLink { StudyPracticeView(book:book,key:next.id) } label: {
             layout {
                 VStack(alignment:.leading,spacing:6) {
                     Text(next.title).font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
@@ -124,7 +124,7 @@ struct StudyLanding: View {
     }
 
     private func door(_ title: String, _ icon: ServiceMark, _ page: StudyPageTarget) -> some View {
-        NavigationLink {
+        UniNavigationLink {
             Group {
                 if book.library == nil || book.profile == nil {
                     StudyHome(page:page)
@@ -201,7 +201,7 @@ private struct GuestStudyGuide: View {
     }
 
     private func guideRow(_ topic: PathwayTopic) -> some View {
-        NavigationLink {
+        UniNavigationLink {
             StudyReader(book: book, topic: topic)
         } label: {
             HStack(spacing: 10) {

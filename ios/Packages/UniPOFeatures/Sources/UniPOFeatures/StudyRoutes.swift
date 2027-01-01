@@ -17,7 +17,7 @@ struct StudyTracksView: View {
                 }
             }
             ForEach(rows) { track in
-                NavigationLink {
+                UniNavigationLink {
                     StudyRouteView(book:book, trackID:track.id)
                 } label: {
                     HStack(alignment:.top,spacing:13) {
@@ -38,7 +38,7 @@ struct StudyTracksView: View {
                 }
                 if let guide {
                     ForEach(track.steps.filter { $0.guide == guide }) { step in
-                        NavigationLink {
+                        UniNavigationLink {
                             StudyPracticeView(book:book,key:step.id)
                         } label: {
                             Text(studyTerm(step.term) + "  ·  " + step.title)
@@ -50,7 +50,7 @@ struct StudyTracksView: View {
             if rows.isEmpty {
                 Section {
                     Text("这篇指南没有固定练习。可以先核对要求，再决定是否安排。")
-                    NavigationLink("浏览所有路线") { StudyTracksView(book:book,guide:nil) }
+                    UniNavigationLink("浏览所有路线") { StudyTracksView(book:book,guide:nil) }
                 }
             }
         }
@@ -73,41 +73,12 @@ struct StudyRouteView: View {
         Group {
             if let route {
                 let current = book.workspace?.next(in:route) ?? (book.workspace == nil ? route.steps.first : nil)
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment:.leading,spacing:0) {
-                            banner(route)
-                            HStack {
-                                Text("四年安排").uniFont(19, weight: .semibold)
-                                    .accessibilityAddTraits(.isHeader)
-                                Spacer()
-                                if let current {
-                                    Button("定位下一项") {
-                                        withAnimation(still ? nil : UniMotion.transition) {
-                                            proxy.scrollTo(current.id, anchor: .center)
-                                        }
-                                    }
-                                        .font(.subheadline)
-                                }
-                            }.padding(.vertical,18)
-                            ForEach(route.steps) { item in
-                                let isNext = current?.id == item.id
-                                NavigationLink {
-                                    StudyPracticeView(book:book,key:item.id)
-                                } label: {
-                                    milestone(item,isNext:isNext, last:route.steps.last?.id == item.id)
-                                }.buttonStyle(TactileButton(scale: 0.986)).id(item.id)
-                            }
-                        }.padding(.horizontal,18).padding(.vertical,12)
+                timeline(route, current: current)
+                    .fullScreenCover(isPresented:$adjust) {
+                        if let preferences = book.workspace?.preferences {
+                            StudyPreferencesSheet(book:book, initial:preferences, track:trackID)
+                        } else { CampusPageUnavailable("成长计划已更新") }
                     }
-                    .refreshable { await book.load(auth,reload:true) }
-                    .safeAreaInset(edge:.bottom) { footer(route,next:current) }
-                }
-                .fullScreenCover(isPresented:$adjust) {
-                    if let preferences = book.workspace?.preferences {
-                        StudyPreferencesSheet(book:book, initial:preferences, track:trackID)
-                    } else { CampusPageUnavailable("成长计划已更新") }
-                }
             } else {
                 UniFeedback("路线已调整", systemImage:"map", description:Text("请返回选择其他路线。"))
             }
@@ -116,10 +87,50 @@ struct StudyRouteView: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             UniTopItem(placement:.topBarTrailing) {
-                NavigationLink { StudyJournalView(book:book,step:nil) } label: {
+                UniNavigationLink { StudyJournalView(book:book,step:nil) } label: {
                     Image(systemName:"chart.bar").accessibilityLabel("练习记录")
                 }
             }
+        }
+    }
+
+    private func timeline(_ route: StudyTrack, current: StudyStep?) -> some View {
+        ScrollViewReader { proxy in
+            StudyMilestones(steps: route.steps, nextID: current?.id,
+                             reload: { await book.load(auth, reload: true) }) { anchor in
+                banner(route).padding(.top, 12)
+                let layout = type >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                                              : AnyLayout(HStackLayout(spacing: 10))
+                layout {
+                    Text("四年安排").uniFont(19, weight: .semibold)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityAddTraits(.isHeader)
+                    if let current {
+                        Button {
+                            withAnimation(still ? nil : UniMotion.transition) {
+                                proxy.scrollTo(current.id, anchor: anchor)
+                            }
+                        } label: {
+                            Text("定位下一项").font(.subheadline.weight(.medium))
+                                .foregroundStyle(UniColor.link).frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(TactileButton()).accessibilityIdentifier("study.route.next")
+                    }
+                }
+                .padding(.top, 11).padding(.bottom, 3)
+            } row: { item, reading in
+                UniNavigationLink {
+                    StudyPracticeView(book: book, key: item.id)
+                } label: {
+                    StudyMilestoneLabel(step: item, next: current?.id == item.id,
+                                        currentTerm: item.term == book.workspace?.term,
+                                        progress: book.workspace?.status(item.id),
+                                        minutes: book.workspace?.totals.first { $0.id == item.id }?.minutes,
+                                        reading: reading)
+                }
+                .buttonStyle(TactileButton(scale: 0.986))
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { footer(route, next: current) }
         }
     }
 
@@ -152,51 +163,7 @@ struct StudyRouteView: View {
             }
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [UniColor.link.opacity(0.085), UniColor.paper],
-                                  startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private func milestone(_ item:StudyStep, isNext:Bool, last:Bool) -> some View {
-        let progress = book.workspace?.status(item.id)
-        let highlight = isNext || progress?.state == .done
-        return HStack(alignment:.top,spacing:13) {
-            VStack(spacing:0) {
-                Group {
-                    if progress?.state == .done { Image(systemName:"checkmark") }
-                    else { Text("\(item.term + 1)") }
-                }.font(.footnote.bold()).frame(width:28,height:28)
-                    .foregroundStyle(highlight ? Color.white : .secondary)
-                    .background(highlight ? UniColor.jadeFill : Color(uiColor:.secondarySystemFill),in:Circle())
-                if !last { Rectangle().fill(UniColor.mist).frame(width:1) }
-            }
-            VStack(alignment:.leading, spacing:7) {
-                HStack {
-                    Text(studyTerm(item.term)).bold()
-                    if item.term == book.workspace?.term { Text("本学期").foregroundStyle(studyGreen) }
-                    Spacer()
-                    Text(isNext ? "下一项" : progress?.state.label ?? "").foregroundStyle(studyGreen)
-                }.font(.footnote).foregroundStyle(.secondary)
-                HStack {
-                    Text(item.title).uniFont(16, weight: .semibold).foregroundStyle(UniColor.ink)
-                    Spacer(minLength:2)
-                    Image(systemName:"chevron.right").font(.caption).foregroundStyle(.tertiary)
-                }
-                if isNext || progress?.state == .done || progress?.state == .active {
-                    Text(progress?.outcome ?? progress?.intention ?? item.task)
-                        .font(.subheadline).lineSpacing(3).foregroundStyle(.secondary).lineLimit(4)
-                }
-                if let total = book.workspace?.totals.first(where:{ $0.id == item.id }) {
-                    Text("投入 \(total.minutes) 分钟").font(.footnote).foregroundStyle(studyGreen)
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 12)
-            .background(isNext ? UniColor.link.opacity(0.065) : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-            .padding(.bottom, 10)
-        }
-        .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
-        .contentShape(Rectangle())
+        .uniInsetCard(.aqua, radius: 23)
     }
 
     @ViewBuilder private func footer(_ route:StudyTrack,next:StudyStep?) -> some View {
@@ -209,13 +176,13 @@ struct StudyRouteView: View {
                     adjust = true
                 }.buttonStyle(UniAction())
                 if let next {
-                    NavigationLink {
+                    UniNavigationLink {
                         StudyPracticeView(book:book,key:next.id)
                     } label: {
                         Text("继续练习").frame(maxWidth:.infinity)
                     }.buttonStyle(UniAction(primary:true))
                 } else {
-                    NavigationLink("回看作品") { StudyJournalView(book:book,step:nil) }
+                    UniNavigationLink("回看作品") { StudyJournalView(book:book,step:nil) }
                 }
             } else { StudyLoginAction(book:book) }
         }

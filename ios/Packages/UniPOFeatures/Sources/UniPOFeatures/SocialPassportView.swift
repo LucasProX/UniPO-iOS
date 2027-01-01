@@ -12,6 +12,8 @@ struct SocialPassportView: View {
     @State private var value: SocialPassport?
     @State private var issue: String?
     @State private var saving=false
+    @State private var signing = false
+    @State private var checkReceipt = 0
     @State private var reward=0
     @State private var opened: CheckPin?
     @State private var revision=0
@@ -63,7 +65,7 @@ struct SocialPassportView: View {
                 }
             } else { unavailable { opened = nil } }
         }
-        .navigationDestination(isPresented: $display) {
+        .uniNavigationDestination(isPresented: $display) {
             Group {
                 if let value = currentBook { displayPreferences(value) }
                 else {
@@ -81,6 +83,8 @@ struct SocialPassportView: View {
                 reward = owner == nil ? initialReward : 0
                 revision += 1
                 owner=viewer
+                signing = false
+                checkReceipt = 0
                 value=nil; issue=nil; calendar=false; display=false; opened=nil; saving=false
             }
             if !saving { await load() }
@@ -93,7 +97,7 @@ struct SocialPassportView: View {
         NavigationStack {
             UniFeedback("名片信息已变化", systemImage:"person.crop.circle.badge.exclamationmark",
                                    description: Text("请返回名片，刷新后再查看。"))
-                .toolbar { UniTopItem(placement:.cancellationAction) { Button("关闭", action:close) } }
+                .toolbar { UniTopItem(placement:.cancellationAction) { UniBarButton(.close, action:close) } }
         }
     }
 
@@ -122,12 +126,12 @@ struct SocialPassportView: View {
                 Button {
                     if book.checkedInToday { calendar=true } else { Task { await check() } }
                 } label: {
-                    Label(book.checkedInToday ? "已签到" : "签到",
-                          systemImage: book.checkedInToday ? "checkmark" : "calendar")
-                        .font(.subheadline.bold()).frame(maxWidth:large ? .infinity : nil,minHeight:30)
+                    UniCommitLabel(book.checkedInToday ? "已签到" : "签到",
+                                   systemImage: book.checkedInToday ? "checkmark" : "calendar",
+                                   pending: signing, receipt: checkReceipt, stretch: large)
                 }
-                .buttonStyle(UniAction(primary:true)).buttonBorderShape(.capsule)
-                .tint(book.checkedInToday ? UniColor.jadeFill : UniColor.actionFill)
+                .buttonStyle(TactileButton(preserveBusyLabel: true))
+                .accessibilityIdentifier("passport.daily")
                 .disabled(saving)
                 .accessibilityHint(book.checkedInToday ? "打开签到日历" : "记录今天的签到")
             }
@@ -219,7 +223,7 @@ struct SocialPassportView: View {
                     }
                 }
             }
-            NavigationLink { GovernanceView() } label: {
+            UniNavigationLink { GovernanceView() } label: {
                 HStack {
                     Label("校园身份申请与卸任",systemImage:"person.badge.shield.checkmark")
                     Spacer()
@@ -326,14 +330,19 @@ struct SocialPassportView: View {
     }
     @MainActor private func check() async {
         let viewer=TeamViewer(auth)
-        guard !saving, viewer == owner, let uid=auth.profile?.publicUid else { return }
-        saving=true
-        defer { if owner == viewer { saving=false } }
+        guard !saving, viewer == owner, phase == .active, currentBook?.checkedInToday == false,
+              let uid=auth.profile?.publicUid else { return }
+        signing = true
+        saving = true
+        defer { if owner == viewer { saving = false; signing = false } }
         do {
             let result=try await APIClient.shared.dailyCheck()
             guard viewer == TeamViewer(auth), owner == viewer, uid==auth.profile?.publicUid else { return }
-            guard uid==result.profile.publicUid else { throw URLError(.cannotParseResponse) }
+            guard uid == result.profile.publicUid, result.checkedInToday, result.profile.id == viewer.user else {
+                throw URLError(.cannotParseResponse)
+            }
             auth.applyProfile(result.profile)
+            checkReceipt += 1
             reward=result.xpGained
             await load()
         } catch { if owner == viewer && viewer == TeamViewer(auth) { issue=error.localizedDescription } }

@@ -125,7 +125,7 @@ struct ProfileServices: View {
         .fullScreenCover(item:$assignment,onDismiss:{ Task { await reload() } }) { action in
             DutyTarget(destination:action,organizer:organizer).environment(auth)
         }
-        .navigationDestination(item: $activities) { tab in
+        .uniNavigationDestination(item: $activities) { tab in
             ActivityListView(initialTab: tab.id, pushed: true).environment(auth)
                 .toolbar(.visible, for: .navigationBar)
         }
@@ -145,7 +145,7 @@ struct ProfileServices: View {
         return VStack(spacing:0) {
             ForEach(activeTeams) { duty in
                 let scope = activeGrants.first { $0.id == duty.id && duty.leader }?.scopeName
-                NavigationLink {
+                UniNavigationLink {
                     StudentOrganizationView(organization:duty.organization)
                 } label: {
                     DeskIdentity(name:duty.name, position:duty.position, scope:scope,
@@ -186,13 +186,13 @@ struct ProfileServices: View {
                 }.accessibilityLabel("管理我发布的活动")
                     .accessibilityIdentifier("duty.organized")
             }
-            NavigationLink { StudentTeamsView(changed:reload) } label: {
+            UniNavigationLink { StudentTeamsView(changed:reload) } label: {
                 DeskShortcut(invites > 0 ? "任职邀请" : "组织任职",.people,count:invites)
             }
             .accessibilityLabel(invites > 0 ? "任职邀请，\(invites) 份待确认" : "本校组织与任职")
             .accessibilityIdentifier("duty.appointments")
             if bulletins {
-                NavigationLink { CampusGate { SchoolBulletinsView() } } label: {
+                UniNavigationLink { CampusGate { SchoolBulletinsView() } } label: {
                     DeskShortcut("本校通知",.notice)
                 }.accessibilityIdentifier("duty.bulletins")
             }
@@ -247,7 +247,7 @@ struct ProfileServices: View {
     }
 
     private var mailbox: some View {
-        NavigationLink {
+        UniNavigationLink {
             LetterDeskView(start:workload.letters?.tray ?? .waiting).modifier(accessWatch)
         } label: {
             VStack(alignment:.leading,spacing:12) {
@@ -287,7 +287,7 @@ struct ProfileServices: View {
     }
 
     private func verificationLink(_ title:String,_ mode:String,_ detail:String,_ count:Int?) -> some View {
-        NavigationLink {
+        UniNavigationLink {
             IdentityQueue(mode:mode,title:detail).modifier(accessWatch)
         } label: {
             DeskNumber(title,count,highlight:mode != "active",opens:true)
@@ -301,7 +301,7 @@ struct ProfileServices: View {
                 Button { review = true } label: { DeskResource("内容审核",.shield) }
                 if access.canReviewCommunity(school:school) {
                     deskRule
-                    NavigationLink { CampusGate { CommunityReviews() } } label: {
+                    UniNavigationLink { CampusGate { CommunityReviews() } } label: {
                         DeskResource("闲置与圈子审核",.circles)
                     }
                 }
@@ -313,13 +313,13 @@ struct ProfileServices: View {
         VStack(alignment:.leading,spacing:11) {
             deskHeading("校园事务")
             VStack(spacing:0) {
-                NavigationLink { GovernanceView() } label: { DeskResource("组织申请与授权",.people) }
+                UniNavigationLink { GovernanceView() } label: { DeskResource("组织申请与授权",.people) }
                 deskRule
-                NavigationLink { MyReportsView() } label: { DeskResource("举报与申诉",.shield) }
+                UniNavigationLink { MyReportsView() } label: { DeskResource("举报与申诉",.shield) }
                 deskRule
-                NavigationLink { CampusHubView() } label: { DeskResource("校园共建",.school) }
+                UniNavigationLink { CampusHubView() } label: { DeskResource("校园共建",.school) }
                 deskRule
-                NavigationLink { PilotJournalView() } label: { DeskResource("试点记录与数据授权",.resume) }
+                UniNavigationLink { PilotJournalView() } label: { DeskResource("试点记录与数据授权",.resume) }
             }.buttonStyle(TactileButton(scale:0.985)).deskSurface()
         }
     }

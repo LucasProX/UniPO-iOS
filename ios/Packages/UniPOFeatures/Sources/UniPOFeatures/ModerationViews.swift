@@ -50,7 +50,7 @@ struct ModerationQueueView: View {
                         .listRowBackground(Color.clear)
                 } else {
                     ForEach(cases) { kase in
-                        NavigationLink {
+                        UniNavigationLink {
                             ReportCaseDetailView(caseID: kase.id) { Task { await load(reset: true) } }
                                 .environment(auth)
                         } label: {
@@ -196,7 +196,7 @@ struct ReportCaseDetailView: View {
             if let kase = detail?.kase { reasonSheet(action, kase: kase) }
             else { CampusPageUnavailable("这项审核已不可用") }
         }
-        .alert("操作没有完成", isPresented: Binding(get: { errorMessage != nil && detail != nil },
+        .uniAlert("操作没有完成", isPresented: Binding(get: { errorMessage != nil && detail != nil },
                                                 set: { if !$0 { errorMessage = nil } })) {
             Button("知道了", role: .cancel) {}
         } message: {

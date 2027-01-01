@@ -38,7 +38,7 @@ struct ProfileView: View {
     var body: some View {
         profileBody
             .modifier(accessWatch)
-            .navigationDestination(isPresented: areaPresented) {
+            .uniNavigationDestination(isPresented: areaPresented) {
                 if let area {
                     personalPage(area)
                         .environment(auth)
@@ -48,7 +48,7 @@ struct ProfileView: View {
                         .navigationBarTitleDisplayMode(.inline)
                 }
             }
-            .navigationDestination(isPresented: dutyPresented) {
+            .uniNavigationDestination(isPresented: dutyPresented) {
                 if let duty {
                     DutyTarget(destination:duty, organizer:organizer)
                         .environment(auth)
@@ -163,7 +163,7 @@ struct ProfileView: View {
         .onReceive(NotificationCenter.default.publisher(for: .unipoTitleChanged)) { note in
             title = note.object as? AchievementBadgeView
         }
-        .navigationDestination(item: $activityList) { item in
+        .uniNavigationDestination(item: $activityList) { item in
             ActivityListView(initialTab: item.id, pushed: true).environment(auth)
                 .toolbar(.visible, for: .navigationBar)
                 .toolbar(.hidden, for: .tabBar)
@@ -183,11 +183,11 @@ struct ProfileView: View {
             // A school change refreshes private lists. The editor is owned by the account.
         }
         .onChange(of:auth.authenticationRevision) { _,_ in showEditProfile=false }
-        .navigationDestination(isPresented: $showSettings) { settingsScreen.toolbar(.hidden, for: .tabBar) }
+        .uniNavigationDestination(isPresented: $showSettings) { settingsScreen.toolbar(.hidden, for: .tabBar) }
         .onChange(of: showSettings) { _, open in
             if !open { showDeleteConfirm = false }
         }
-        .navigationDestination(isPresented: $showEditProfile) {
+        .uniNavigationDestination(isPresented: $showEditProfile) {
             Group {
                 if let profile = auth.profile { EditProfileView(profile: profile).id(profile.id) }
                 else { UniFeedback("请重新登录", systemImage: "person.crop.circle") }
@@ -584,7 +584,7 @@ struct ProfileView: View {
             }
         )
         .environment(auth)
-        .alert("注销账号", isPresented: $showDeleteConfirm) {
+        .uniAlert("注销账号", isPresented: $showDeleteConfirm) {
             Button("取消", role: .cancel) {}
             Button("确认注销", role: .destructive) {
                 guard let owner = auth.profile?.id else { return }
@@ -661,21 +661,10 @@ private struct PersonalCover: View {
     }
 }
 
-/// Native navigation material on the two over-photo controls. The solid
-/// fallback also keeps dark glyphs legible on user-selected photographs.
+/// A solid surface keeps the two over-photo controls legible against any cover.
 private struct CoverControl: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @Environment(\.colorSchemeContrast) private var contrast
     func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *), !opaque, contrast != .increased {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content.background(UniColor.surface, in: Capsule())
-        }
-        #else
-        content.background(UniColor.surface, in: Capsule())
-        #endif
+        content.softActionSurface(radius: 15)
     }
 }
 

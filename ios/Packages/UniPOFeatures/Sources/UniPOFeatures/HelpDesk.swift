@@ -213,7 +213,7 @@ struct HelpDesk: View {
                     .accessibilityLabel("发起互助")
             }
         }
-        .confirmationDialog("今天需要什么？", isPresented: $choosing, titleVisibility: .visible) {
+        .uniConfirmationDialog("今天需要什么？", isPresented: $choosing, titleVisibility: .visible) {
             ForEach(HelpKind.allCases.filter { $0 != .all }) { choice in
                 Button(choice.title) { write = choice }
             }
@@ -278,7 +278,7 @@ struct TopicHelpDoor: View {
     var body: some View {
         let kind = HelpKind(tag: tag)
         if kind != .all {
-            NavigationLink { CampusGate { HelpDesk(kind: kind.rawValue) } } label: {
+            UniNavigationLink { CampusGate { HelpDesk(kind: kind.rawValue) } } label: {
                 HStack {
                     Label(tag == "失物招领" ? "对照寻物和招领" : "查看进行中的" + tag, systemImage: "person.2")
                     Spacer()

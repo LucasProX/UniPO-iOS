@@ -190,7 +190,7 @@ struct PathwayTimelineSection: View {
                     Label("个人经验",systemImage:"bubble.left.and.bubble.right").foregroundStyle(UniColor.violet)
                 }
                 if topic == nil, let target {
-                    NavigationLink { PathwayDetailView(book:book,topicID:target.id) } label: {
+                    UniNavigationLink { PathwayDetailView(book:book,topicID:target.id) } label: {
                         Label("指南 · " + target.guideName,systemImage:"book").foregroundStyle(studyGreen)
                             .multilineTextAlignment(.leading).frame(minHeight:44)
                     }

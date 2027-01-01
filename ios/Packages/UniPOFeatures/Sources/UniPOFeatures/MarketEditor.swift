@@ -174,7 +174,7 @@ struct MarketEditor: View {
         .navigationTitle(item == nil ? "卖闲置" : "编辑物品").navigationBarTitleDisplayMode(.inline)
         .managesSchoolClose(ownSheet || protectsExit)
         .interactiveDismissDisabled(protectsExit)
-        .navigationBarBackButtonHidden(protectsExit)
+        .uniBackProtected(protectsExit)
         .toolbar {
             if ownSheet || protectsExit {
                 UniTopItem(placement: .cancellationAction) {
@@ -227,7 +227,7 @@ struct MarketEditor: View {
         .onChange(of: auth.profile?.schoolId) { _,_ in closeForIdentityChange() }
         .onDisappear { page = nil; loaded = false; busy = false }
         .onChange(of: selection) { _, batch in if !batch.isEmpty { Task { await pick(batch) } } }
-        .confirmationDialog(item == nil ? "要保存这次修改吗？" : "丢弃未保存的修改？",
+        .uniConfirmationDialog(item == nil ? "要保存这次修改吗？" : "丢弃未保存的修改？",
                             isPresented:$discard,titleVisibility:.visible) {
             if item == nil {
                 Button("保存草稿并退出") { Task { await saveDraft() } }
@@ -242,13 +242,13 @@ struct MarketEditor: View {
                 Text("放弃本次修改后，之前保存的草稿和照片仍会保留。")
             }
         }
-        .confirmationDialog("保存这次修改？",isPresented:$confirming,titleVisibility:.visible) {
+        .uniConfirmationDialog("保存这次修改？",isPresented:$confirming,titleVisibility:.visible) {
             Button("保存修改") { Task { await submit() } }
             Button("继续编辑",role:.cancel) {}
         } message: {
             if let item, let amount = CampusMoney.cents(draft.price) { Text(item.editNotice(price:amount)) }
         }
-        .confirmationDialog("清空当前草稿及本机保存的照片？", isPresented: $prompt, titleVisibility: .visible) {
+        .uniConfirmationDialog("清空当前草稿及本机保存的照片？", isPresented: $prompt, titleVisibility: .visible) {
             Button("清空草稿", role: .destructive) {
                 Task { await discardDraft() }
             }

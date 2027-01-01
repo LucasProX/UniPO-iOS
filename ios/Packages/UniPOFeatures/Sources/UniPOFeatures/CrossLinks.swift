@@ -4,6 +4,35 @@ import UniPOUI
 
 // 活动、帖子、成长、主页之间的联动组件。
 
+struct PostLinkCardLabel: View {
+    let symbol: String
+    let kind: String
+    let title: String
+    let tone: UniInsetAccent
+    var titleLines = 2
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        HStack(spacing: 11) {
+            if !size.isAccessibilitySize {
+                UniInsetIcon(symbol, accent: tone, size: 40)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(kind).font(.caption.weight(.medium)).foregroundStyle(tone.ink)
+                Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(UniColor.ink)
+                    .lineLimit(size.isAccessibilitySize ? nil : titleLines)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.forward").font(.caption2.weight(.semibold))
+                .foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
+        }
+        .padding(11)
+        .uniInsetCard(tone, radius: 18)
+        .multilineTextAlignment(.leading).contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// 活动票面与主线任务沿用已有的详情入口，标题过长时仅收起预览。
 struct PostLinkChips: View {
     @Environment(AuthStore.self) private var auth
@@ -14,10 +43,10 @@ struct PostLinkChips: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let activity = post.activity {
-                chip("calendar", "校园活动", activity.title, UniColor.blue) { openedActivity = ActivityRef(id: activity.id) }
+                chip("calendar", "校园活动", activity.title, .peach) { openedActivity = ActivityRef(id: activity.id) }
             }
             if let task = post.task {
-                chip("checklist", "成长任务", task.title, UniColor.jade) { openedTask = TaskRef(id: task.id) }
+                chip("checklist", "成长任务", task.title, .aqua) { openedTask = TaskRef(id: task.id) }
             }
         }
         .fullScreenCover(item: $openedActivity) { ref in
@@ -27,24 +56,10 @@ struct PostLinkChips: View {
             TaskDetailView(taskID: ref.id).environment(auth)
         }
     }
-
-    private func chip(_ icon: String, _ kind: String, _ title: String, _ accent: Color,
+    private func chip(_ icon: String, _ kind: String, _ title: String, _ accent: UniInsetAccent,
                       action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 11) {
-                Image(systemName: icon).font(.title3.weight(.medium)).foregroundStyle(accent)
-                    .frame(width: 40, height: 42)
-                    .background(UniColor.surface,
-                                in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(kind).font(.caption.weight(.medium)).foregroundStyle(accent)
-                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(2)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.forward").font(.caption2).foregroundStyle(.tertiary)
-            }
-            .padding(10)
-            .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .multilineTextAlignment(.leading).contentShape(Rectangle())
+            PostLinkCardLabel(symbol: icon, kind: kind, title: title, tone: accent)
         }
         .buttonStyle(TactileButton(scale: 0.985))
         .accessibilityHint("打开关联的详情")

@@ -68,7 +68,7 @@ struct CourseSemesters: View {
                 }
             }
             .navigationTitle("学期与作息").navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement:.cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar { UniTopItem(placement:.cancellationAction) { UniBarButton(.close) { dismiss() } } }
             .fullScreenCover(item:$editor) { term in
                 TermSettings(original:term, adding:!book.terms.contains(where:{ $0.id == term.id })) { value in
                     var next = book
@@ -76,10 +76,10 @@ struct CourseSemesters: View {
                     try save(next)
                 }
             }
-            .alert("未能更新学期",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
+            .uniAlert("未能更新学期",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
                 Button("知道了",role:.cancel) {}
             } message: { Text(issue ?? "") }
-            .confirmationDialog("删除整个学期？课程和提醒都会移除，原课表将保留在历史版本中。",isPresented:Binding(
+            .uniConfirmationDialog("删除整个学期？课程和提醒都会移除，原课表将保留在历史版本中。",isPresented:Binding(
                 get:{ deletion != nil },set:{ if !$0 { deletion = nil } }),titleVisibility:.visible,presenting:deletion) { row in
                 Button("删除「\(row.name)」",role:.destructive) {
                     do {
@@ -162,14 +162,14 @@ private struct TermSettings: View {
                     }
                 }
             }
-            .confirmationDialog("恢复为默认的 12 节课作息？",isPresented:$reset,titleVisibility:.visible) {
+            .uniConfirmationDialog("恢复为默认的 12 节课作息？",isPresented:$reset,titleVisibility:.visible) {
                 Button("恢复默认") { value.hours = CampusPeriod.standard }
             }
-            .confirmationDialog("放弃未保存的学期和作息修改？",isPresented:$discard,titleVisibility:.visible) {
+            .uniConfirmationDialog("放弃未保存的学期和作息修改？",isPresented:$discard,titleVisibility:.visible) {
                 Button("放弃修改",role:.destructive) { dismiss() }
                 Button("继续编辑",role:.cancel) {}
             }
-            .alert("请检查学期与作息",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
+            .uniAlert("请检查学期与作息",isPresented:Binding(get:{ issue != nil },set:{ if !$0 { issue = nil } })) {
                 Button("继续编辑",role:.cancel) {}
             } message: { Text(issue ?? "") }
         }.interactiveDismissDisabled(value != original)

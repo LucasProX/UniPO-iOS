@@ -181,13 +181,19 @@ public struct RootView: View {
 
     private var sessionPages: some View {
         observedPages
-            // Keep VoiceOver on the foreground editor while the previous tab
-            // remains mounted behind the full-screen presentation.
+            // The tab stays mounted under the launcher. Only independent editors
+            // own a full-screen presentation, so cancellation keeps the old tab.
+            .allowsHitTesting(!showCompose)
             .accessibilityHidden(showCompose || auth.loginRequested)
-            .fullScreenCover(isPresented: $showCompose, onDismiss: resolveCourseShortcut) {
-                PublishMenu()
-                    .environment(auth)
-
+            .overlay {
+                if showCompose {
+                    PublishMenu { showCompose = false }
+                        .environment(auth)
+                        .transition(.identity)
+                }
+            }
+            .onChange(of: showCompose) { _, visible in
+                if !visible { resolveCourseShortcut() }
             }
             .fullScreenCover(isPresented: Binding(
                 get: { auth.loginRequested },

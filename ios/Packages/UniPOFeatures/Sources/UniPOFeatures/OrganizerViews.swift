@@ -62,7 +62,7 @@ struct ActivityRosterView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 UniTopItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }.disabled(busyID != nil)
+                    UniBarButton(.close) { dismiss() }.disabled(busyID != nil)
                         .accessibilityIdentifier("activity.roster.close")
                 }
             }
@@ -709,10 +709,10 @@ struct NotificationsView: View {
             onPageChange(open)
         }
         .campusPage($route)
-        .navigationDestination(isPresented: $teamInvites) {
+        .uniNavigationDestination(isPresented: $teamInvites) {
             StudentTeamsView(changed:{}).environment(auth).toolbar(.visible, for: .navigationBar)
         }
-        .navigationDestination(item: $notice) { note in
+        .uniNavigationDestination(item: $notice) { note in
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(note.title).font(.title2.bold())
@@ -723,7 +723,7 @@ struct NotificationsView: View {
             .navigationTitle("通知详情").navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
         }
-        .alert("通知提示", isPresented: Binding(get: { operationError != nil }, set: { if !$0 { operationError = nil } })) {
+        .uniAlert("通知提示", isPresented: Binding(get: { operationError != nil }, set: { if !$0 { operationError = nil } })) {
             Button("知道了", role: .cancel) {}
         } message: { Text(operationError ?? "") }
     }

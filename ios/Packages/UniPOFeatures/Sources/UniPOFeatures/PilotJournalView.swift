@@ -70,12 +70,12 @@ private struct PilotForm: View {
             guard !Task.isCancelled else { return }
             reload()
         }
-        .confirmationDialog("撤回并删除此账号在本机的全部试点记录？", isPresented: $withdrawing,
+        .uniConfirmationDialog("撤回并删除此账号在本机的全部试点记录？", isPresented: $withdrawing,
                             titleVisibility: .visible) {
             Button("撤回并清除", role: .destructive) { withdraw() }
             Button("取消", role: .cancel) {}
         }
-        .alert("试点记录", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+        .uniAlert("试点记录", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("知道了") { message = nil }
         } message: { Text(message ?? "") }
         .fileExporter(isPresented: $exporting, document: preview,

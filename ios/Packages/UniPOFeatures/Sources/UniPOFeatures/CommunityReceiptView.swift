@@ -33,7 +33,7 @@ struct CommunityReceiptView: View {
         }
         .onChange(of: auth.authenticationRevision) { _, _ in note = ""; confirm = false }
         .refreshable { await refresh() }
-        .confirmationDialog("确认提交申诉？", isPresented: $confirm, titleVisibility: .visible) {
+        .uniConfirmationDialog("确认提交申诉？", isPresented: $confirm, titleVisibility: .visible) {
             Button("提交申诉") { Task { await appeal() } }
             Button("再检查一下", role: .cancel) {}
         } message: { Text("本次处理只可申请一次复核。提交后无法替换说明。") }
@@ -89,7 +89,7 @@ struct CommunityReceiptView: View {
             Text("复核完成后会向你发送站内通知。").font(.subheadline).foregroundStyle(.secondary)
         } else if data.state == "RESTORED" && data.kind == "MARKET" {
             Text("未售商品需由你重新上架，已售商品保持已售。取消的面交不会恢复。").font(.subheadline)
-            NavigationLink("查看我的商品") { AnyView(MarketProduct(id: data.objectId)) }.buttonStyle(UniAction())
+            UniNavigationLink("查看我的商品") { AnyView(MarketProduct(id: data.objectId)) }.buttonStyle(UniAction())
         }
     }
 

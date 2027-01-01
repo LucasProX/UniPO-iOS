@@ -38,7 +38,7 @@ struct AchievementsView: View {
                         impending
                         TermPlanSection(store: termPlan) { achievement = $0 }.id(ObjectIdentifier(termPlan))
                     case 2:
-                        NavigationLink {
+                        UniNavigationLink {
                             StudyHome(page: .journal(nil))
                         } label: {
                             Label("练习记录与作品", systemImage: "text.book.closed").font(.headline)
@@ -117,7 +117,7 @@ struct AchievementsView: View {
                 .environment(auth)
 
         }
-        .confirmationDialog("撤回这项完成记录？", isPresented: Binding(
+        .uniConfirmationDialog("撤回这项完成记录？", isPresented: Binding(
             get: { undoCandidate != nil }, set: { if !$0 { undoCandidate = nil } }
         ), titleVisibility: .visible, presenting: undoCandidate) { task in
             Button("撤回完成", role: .destructive) { Task { await undo(task) } }
@@ -308,7 +308,7 @@ struct AchievementsView: View {
         }
         .padding(22)
         .background(
-            LinearGradient(colors: [UniColor.artInk, UniColor.artNavy, Color(hex: 0x354D69)],
+            LinearGradient(colors: [UniColor.artInk, UniColor.artNavy, Color(hex: 0x472885)],
                            startPoint: .topLeading, endPoint: .bottomTrailing),
             in: RoundedRectangle(cornerRadius: UniRadius.panel, style: .continuous)
         )

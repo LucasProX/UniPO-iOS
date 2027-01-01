@@ -59,7 +59,7 @@ struct RoomPollEditor: View {
                 }
             }
             .interactiveDismissDisabled(changed || sending)
-            .confirmationDialog("放弃这项投票？",isPresented:$discard,titleVisibility:.visible) {
+            .uniConfirmationDialog("放弃这项投票？",isPresented:$discard,titleVisibility:.visible) {
                 Button("放弃填写",role:.destructive) { dismiss() }
             }
             .onChange(of:slots) { _,_ in correctEnd() }

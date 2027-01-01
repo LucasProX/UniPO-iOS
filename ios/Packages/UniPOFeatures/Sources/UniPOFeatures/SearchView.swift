@@ -45,6 +45,41 @@ struct SearchView: View {
     "\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0)"
 }
 
+extension View {
+    func campusSearchLayer(isPresented: Binding<Bool>, trailingCenter: CGFloat) -> some View {
+        modifier(CampusSearchLayer(open: isPresented, trailingCenter: trailingCenter))
+    }
+}
+
+/// Keep the original feed, board selection and scroll position alive. This
+/// stack is local to search results so that a result still pushes normally.
+private struct CampusSearchLayer: ViewModifier {
+    @Binding var open: Bool
+    let trailingCenter: CGFloat
+    @Environment(AuthStore.self) private var auth
+
+    func body(content: Content) -> some View {
+        let owner = searchOwner(auth)
+        content
+            .allowsHitTesting(!open)
+            .accessibilityHidden(open)
+            .overlay {
+                if open {
+                    NavigationStack {
+                        ScopedCampusSearch(initialScope: .all, owner: owner, pushed: true,
+                                           trailingCenter: trailingCenter, inlineClose: { open = false })
+                            .id(owner)
+                            .toolbar(.hidden, for: .navigationBar)
+                            .toolbar(.hidden, for: .tabBar)
+                            .accessibilityAction(.escape) { open = false }
+                    }
+                    .transition(.identity)
+                }
+            }
+            .onChange(of: owner) { _, _ in open = false }
+    }
+}
+
 private struct ScopedCampusSearch: View {
     typealias Scope = SearchView.Scope
     let owner: String
@@ -63,8 +98,18 @@ private struct ScopedCampusSearch: View {
 
     private let pushed: Bool
 
-    init(initialScope: Scope, owner: String, pushed: Bool) {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private let inlineClose: (() -> Void)?
+    private let trailingCenter: CGFloat
+    @State private var revealed = false
+    @State private var closing = false
+    private var expanded: Bool { inlineClose == nil || revealed }
+
+    init(initialScope: Scope, owner: String, pushed: Bool,
+         trailingCenter: CGFloat = 0, inlineClose: (() -> Void)? = nil) {
         self.pushed = pushed
+        self.inlineClose = inlineClose
+        self.trailingCenter = trailingCenter
         _scope = State(initialValue: initialScope)
         self.owner = owner
     }
@@ -82,31 +127,48 @@ private struct ScopedCampusSearch: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            searchField
-            if typeSize.isAccessibilitySize {
-                StripPicker(labels: Scope.allCases.map(\.title), selected: scope.title) { selected in
-                    if let next = Scope.allCases.first(where: { $0.title == selected }) { switchScope(next) }
+            if inlineClose != nil {
+                HStack(spacing: 4) {
+                    searchField
+                        .uniSearchReveal(open: revealed, originInset: trailingCenter - 64)
+                    Button(action: closeSearch) {
+                        UniBarGlyph(.close).foregroundStyle(UniColor.ink)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(TactileButton()).accessibilityLabel("关闭搜索")
+                    .accessibilityIdentifier("campus.search.close")
+                    .opacity(revealed ? 1 : 0)
                 }
+                .padding(.leading, 16).padding(.trailing, 10)
+                .accessibilityAction(.escape, closeSearch)
             } else {
-                UniChoiceBar("范围", selection: Binding(get: { scope }, set: switchScope), values: Scope.allCases) { $0.title }
-                .padding(.horizontal, 18)
+                searchField.padding(.horizontal, 18)
             }
-            results
+            scopeOptions.modifier(UniEntry(index: 1, visible: expanded))
+            results.modifier(UniEntry(index: 2, visible: expanded))
         }
-        .padding(.top, 8)
-        .background(UniColor.paper.ignoresSafeArea())
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, inlineClose == nil ? 8 : 2)
+        .background(UniColor.paper.opacity(expanded ? 1 : 0).ignoresSafeArea())
         .navigationTitle("搜索")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !pushed {
-                UniTopItem(placement: .topBarLeading) { Button("关闭") { dismiss() } }
+                UniTopItem(placement: .topBarLeading) { UniBarButton(.close) { dismiss() } }
             }
         }
         .task {
             guard owner == searchOwner(auth) else { return }
             if !prepared {
                 prepared = true
-                fieldFocused = scope == .users || scope == .posts
+                if inlineClose != nil {
+                    await Task.yield()
+                    guard !Task.isCancelled, !closing else { return }
+                    withAnimation(reduced ? nil : UniMotion.expand) { revealed = true }
+                    fieldFocused = true
+                } else {
+                    fieldFocused = scope == .users || scope == .posts
+                }
             }
             await book.load(auth)
         }
@@ -121,13 +183,33 @@ private struct ScopedCampusSearch: View {
         .postPage($openedPost)
     }
 
+    private func closeSearch() {
+        guard let inlineClose else { dismiss(); return }
+        guard !closing else { return }
+        closing = true
+        fieldFocused = false
+        withAnimation(reduced ? nil : UniMotion.fold) { revealed = false } completion: { inlineClose() }
+    }
+
+    @ViewBuilder private var scopeOptions: some View {
+            if typeSize.isAccessibilitySize {
+                StripPicker(labels: Scope.allCases.map(\.title), selected: scope.title) { selected in
+                    if let next = Scope.allCases.first(where: { $0.title == selected }) { switchScope(next) }
+                }
+            } else {
+                UniChoiceBar("范围", selection: Binding(get: { scope }, set: switchScope), values: Scope.allCases) { $0.title }
+                .padding(.horizontal, 18)
+            }
+    }
+
     private var searchField: some View {
         HStack(spacing: 8) {
-            if !typeSize.isAccessibilitySize {
+            if inlineClose == nil && !typeSize.isAccessibilitySize {
                 Image(systemName: "magnifyingglass").foregroundStyle(UniColor.tertiary).accessibilityHidden(true)
             }
             TextField(typeSize.isAccessibilitySize ? "搜索" : scope.prompt, text: $text)
                 .accessibilityLabel(scope.prompt)
+                .accessibilityIdentifier("campus.search.text")
                 .uniFont(15)
                 .focused($fieldFocused)
                 .submitLabel(.search)
@@ -152,12 +234,12 @@ private struct ScopedCampusSearch: View {
                 .disabled(input.isEmpty)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, inlineClose == nil ? 14 : 44)
+        .padding(.trailing, 10)
         .frame(minHeight: 44)
         .background(UniColor.surface, in: RoundedRectangle(cornerRadius: UniRadius.control, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: UniRadius.control, style: .continuous)
             .stroke(UniColor.mist, lineWidth: 1))
-        .padding(.horizontal, 18)
     }
 
     @ViewBuilder
@@ -290,7 +372,7 @@ private struct ScopedCampusSearch: View {
     }
 
     private func signIn() {
-        dismiss()
+        closeSearch()
         Task {
             try? await Task.sleep(for: .milliseconds(450))
             if owner == searchOwner(auth) && !auth.isAuthenticated { auth.requireLogin() }

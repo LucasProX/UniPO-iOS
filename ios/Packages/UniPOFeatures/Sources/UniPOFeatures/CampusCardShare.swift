@@ -21,12 +21,12 @@ enum CardMood: String, CaseIterable, Identifiable {
     var art: String {
         switch self { case .day: return "scene_campus"; case .night: return "scene_library"; case .train: return "scene_lake" }
     }
-    var ink: Color { self == .night ? .white : Color(hex: 0x192036) }
+    var ink: Color { self == .night ? .white : Color(hex: 0x221C35) }
     var paper: Color {
-        switch self { case .day: return Color(hex: 0xFFFFFF); case .night: return Color(hex: 0x202936); case .train: return Color(hex: 0xF1F4F8) }
+        switch self { case .day: return Color(hex: 0xFFFFFF); case .night: return Color(hex: 0x292036); case .train: return Color(hex: 0xF7F3FE) }
     }
     var accent: Color {
-        switch self { case .day: return Color(hex: 0x335C90); case .night: return Color(hex: 0xBDDAFF); case .train: return Color(hex: 0x46617A) }
+        switch self { case .day: return Color(hex: 0x6843D9); case .night: return Color(hex: 0xDDD1FF); case .train: return Color(hex: 0x824193) }
     }
     static func initial(_ target: CampusLink) -> CardMood {
         switch target {
@@ -154,7 +154,7 @@ struct CampusCardShare: View {
                 } else { UniFeedback("这项内容无法分享", systemImage: "link.badge.plus") }
             }
             .navigationTitle("分享给同学").navigationBarTitleDisplayMode(.inline)
-            .toolbar { UniTopItem(placement: .cancellationAction) { Button("关闭") { clearPhoto(); dismiss() } } }
+            .toolbar { UniTopItem(placement: .cancellationAction) { UniBarButton(.close) { clearPhoto(); dismiss() } } }
             // UIActivityViewController owns the system share sheet.
             .sheet(item: $selected, onDismiss:clearPhoto) { value in
                 ShareSheet(items: value.items, onComplete: onShare).environment(auth)

@@ -122,7 +122,7 @@ struct CampusRoomEditor: View {
                 }
             }
         }
-        .confirmationDialog("切换邀请制？当前等待审核的入群申请将被取消。",isPresented:$confirming,titleVisibility:.visible) {
+        .uniConfirmationDialog("切换邀请制？当前等待审核的入群申请将被取消。",isPresented:$confirming,titleVisibility:.visible) {
             Button("切换为邀请制",role:.destructive) { Task { await save() } }
         }
         .onChange(of:about) { _,_ in key = UUID().uuidString }

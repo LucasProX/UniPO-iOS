@@ -306,7 +306,7 @@ struct CampusGroupDirectory: View {
                 Button("创建群聊",systemImage:"person.2.badge.plus") { creating = true }
             }
         }
-        .navigationDestination(item:$destination) { target in
+        .uniNavigationDestination(item:$destination) { target in
             switch target {
             case .thread(let id):
                 CampusGroupChat(id:id).conversationEntrance(.group(id), from:origin, in:rows, still:still)

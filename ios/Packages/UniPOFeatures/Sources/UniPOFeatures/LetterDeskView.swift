@@ -63,7 +63,6 @@ private struct DeskTabs: View {
     let selected: LetterTray
     let summary: LetterLoad?
     let choose: (LetterTray) -> Void
-    @Namespace private var underline
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     private func count(_ tray: LetterTray) -> Int? {
@@ -81,7 +80,7 @@ private struct DeskTabs: View {
                     ForEach(LetterTray.allCases) { tray in
                         label(tray).id(tray)
                     }
-                }.padding(.horizontal,22)
+                }.uniTabRail(width: 26, bottom: 1).padding(.horizontal,22)
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize,axes:.horizontal)
@@ -109,12 +108,7 @@ private struct DeskTabs: View {
                 }
             }
             .fixedSize().padding(.vertical,13).frame(minHeight:48)
-            .overlay(alignment:.bottom) {
-                if chosen {
-                    Capsule().fill(UniColor.link).frame(width:26,height:3)
-                        .matchedGeometryEffect(id:"tray",in:underline)
-                }
-            }
+            .uniTabMark(chosen)
             .contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale:0.97))
@@ -289,12 +283,12 @@ struct LetterDeskView: View {
                 Button("规则") { rules = true }.foregroundStyle(UniColor.link)
             }
         }
-        .alert("审阅规则",isPresented:$rules) {
+        .uniAlert("审阅规则",isPresented:$rules) {
             Button("知道了",role:.cancel) {}
         } message: {
             Text("请检查个人信息、肖像、私聊和骚扰内容。遇到熟人请交还信件，无法判断时转交复核。审核通过后按投稿人署名公开。")
         }
-        .navigationDestination(item:$reading) { id in LetterReader(id:id).environment(auth) }
+        .uniNavigationDestination(item:$reading) { id in LetterReader(id:id).environment(auth) }
         .task(id:scope) { await enterTray() }
         .task(id:deadline) {
             guard let deadline else { return }
@@ -498,7 +492,7 @@ private struct LetterReader: View {
             .task(id:identity) { await observe() }
             .task(id:current?.holdUntil) { await expire() }
             .onDisappear { clear() }
-            .alert("确认处理这封来信？", isPresented:Binding(get:{ decision != nil },set:{ if !$0 { decision = nil } }),
+            .uniAlert("确认处理这封来信？", isPresented:Binding(get:{ decision != nil },set:{ if !$0 { decision = nil } }),
                    presenting:decision) { value in
                 Button(value.command.title) { Task { await decide(value) } }
                 Button("取消",role:.cancel) {}

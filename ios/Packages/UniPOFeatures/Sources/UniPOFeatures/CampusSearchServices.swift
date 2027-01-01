@@ -556,7 +556,7 @@ struct CampusSearchLanding: View {
             HStack {
                 Text("校园直达").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Spacer(minLength: 8)
-                NavigationLink {
+                UniNavigationLink {
                     List { CampusServiceRows(entries: CampusSearchService.entries, open: open) }
                         .listStyle(.plain)
                         .navigationTitle("全部服务")
@@ -569,10 +569,10 @@ struct CampusSearchLanding: View {
             }.textCase(nil)
         }
         Section {
-            NavigationLink { StudyHome(page: .library) } label: {
+            UniNavigationLink { StudyHome(page: .library) } label: {
                 Label { Text("全部成长指南") } icon: { ServiceGlyph(.book, size: 21) }
             }
-            NavigationLink { StudyHome(page: .tracks(nil)) } label: {
+            UniNavigationLink { StudyHome(page: .tracks(nil)) } label: {
                 Label { Text("专业成长路线") } icon: { ServiceGlyph(.route, size: 21) }
             }
         }
@@ -621,13 +621,13 @@ struct CampusSearchRelated: View {
     var body: some View {
         Section {
             if signedIn {
-                NavigationLink { CampusGate { MarketBrowser(initial: MarketCriteria(text: term)) } } label: {
+                UniNavigationLink { CampusGate { MarketBrowser(initial: MarketCriteria(text: term)) } } label: {
                     Label { Text("搜闲置") } icon: { ServiceGlyph(.market, size: 21) }
                 }
-                NavigationLink { CampusGate { ChannelDirectory(initialQuery: term) } } label: {
+                UniNavigationLink { CampusGate { ChannelDirectory(initialQuery: term) } } label: {
                     Label { Text("找兴趣圈") } icon: { ServiceGlyph(.circles, size: 21) }
                 }
-                NavigationLink { CampusGate { SchoolBulletinsView(term: term) } } label: {
+                UniNavigationLink { CampusGate { SchoolBulletinsView(term: term) } } label: {
                     Label { Text("查校内通知") } icon: { ServiceGlyph(.notice, size: 21) }
                 }
             } else {

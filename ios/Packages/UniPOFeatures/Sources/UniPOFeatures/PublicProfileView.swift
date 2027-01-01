@@ -90,7 +90,7 @@ struct PublicProfileView: View {
                                 }
                             }
                         } label: {
-                            Image(systemName: "ellipsis")
+                            UniBarGlyph(.more)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -98,7 +98,7 @@ struct PublicProfileView: View {
                         .disabled(blockBusy)
                     }
                 }
-                UniTopItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } }
+                UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() } }
             }
             .fullScreenCover(item: $followList) { target in
                 FollowListView(target: target).environment(auth)
@@ -151,10 +151,10 @@ struct PublicProfileView: View {
             .fullScreenCover(isPresented: Binding(
                 get: { auth.loginRequested }, set: { auth.loginRequested = $0 }
             )) { LoginView().environment(auth) }
-            .alert("操作未完成", isPresented: Binding(
+            .uniAlert("操作未完成", isPresented: Binding(
                 get: { actionError != nil }, set: { if !$0 { actionError = nil } }
             )) { Button("知道了", role: .cancel) {} } message: { Text(actionError ?? "") }
-            .confirmationDialog(
+            .uniConfirmationDialog(
                 blockConfirmation?.title ?? "",
                 isPresented: Binding(
                     get: { blockConfirmation != nil },

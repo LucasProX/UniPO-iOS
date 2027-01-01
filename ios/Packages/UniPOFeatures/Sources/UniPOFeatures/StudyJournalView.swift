@@ -99,7 +99,7 @@ struct StudyJournalView: View {
         return Section {
             if done.isEmpty { Text("完成练习时可把作品存到这里。").foregroundStyle(.secondary) }
             ForEach(done) { row in
-                NavigationLink {
+                UniNavigationLink {
                     StudyPracticeView(book:book,key:row.id)
                 } label: {
                     VStack(alignment:.leading,spacing:7) {

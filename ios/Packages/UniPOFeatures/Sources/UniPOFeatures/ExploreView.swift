@@ -4,7 +4,7 @@ import UniPOUI
 
 struct ExploreView: View {
     private enum Page: Hashable {
-        case market, circles, activities, growth, notices, poll, cat, dish, place, campus, letters, scanner, search, tools
+        case market, circles, activities, growth, notices, poll, cat, dish, place, campus, letters, scanner, tools
         case activity(Int64)
         case tool(ToolKind)
 
@@ -23,7 +23,6 @@ struct ExploreView: View {
             case .campus: CampusHubView()
             case .letters: LetterWall()
             case .scanner: CampusScanner()
-            case .search: SearchView(pushed: true)
             case .tools: ToolsHubView(pushed: true)
             case .tool(let kind): ToolsHubView(initial: kind, pushed: true)
             case .activity(let id): ActivityDetailView(activityID: id, showsClose: false)
@@ -35,6 +34,7 @@ struct ExploreView: View {
     @Environment(\.dynamicTypeSize) private var size
     @ScaledMetric(relativeTo: .subheadline) private var fourCharacters: CGFloat = 60
     @State private var page: Page?
+    @State private var searching = false
     @State private var events: [ActivityView] = []
     @State private var recent: [ToolKind] = []
     @State private var loadedScope: String?
@@ -74,10 +74,10 @@ struct ExploreView: View {
                 Text("探索").uniFont(23, weight: .bold).foregroundStyle(UniColor.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button { page = .search } label: {
+                Button { searching = true } label: {
                     ServiceGlyph(.search, size: 22, ink: UniColor.ink)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("搜索校园")
+                }.accessibilityLabel("搜索校园").accessibilityIdentifier("explore.search.open")
                 Button { page = .scanner } label: {
                     ServiceGlyph(.finder, size: 23, ink: UniColor.ink)
                         .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -164,8 +164,13 @@ struct ExploreView: View {
 
     var body: some View {
         dashboard
+            .campusSearchLayer(isPresented: $searching, trailingCenter: 79)
+            .onChange(of: searching) { _, open in
+                if open { PilotJournal.shared.record(.coreOpen, owner: auth.profile?.id) }
+                else { reload += 1 }
+            }
             .task(id: "\(scope):\(reload)") { await load() }
-            .navigationDestination(item: $page) { target in
+            .uniNavigationDestination(item: $page) { target in
                 target.content
                     .environment(auth)
                     .toolbar(.visible, for: .navigationBar)

@@ -146,7 +146,7 @@ struct ProfileDrafts: View {
                 }
             }.environment(auth)
         }
-        .confirmationDialog("从这台设备删除该草稿？",isPresented:Binding(get:{ removal != nil },set:{ if !$0 { removal = nil } }),
+        .uniConfirmationDialog("从这台设备删除该草稿？",isPresented:Binding(get:{ removal != nil },set:{ if !$0 { removal = nil } }),
                             titleVisibility:.visible,presenting:removal) { record in
             Button("删除草稿",role:.destructive) { Task { await remove(record) } }
             Button("取消",role:.cancel) {}

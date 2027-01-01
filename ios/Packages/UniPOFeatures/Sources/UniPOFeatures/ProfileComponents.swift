@@ -86,7 +86,6 @@ struct ProfileBackdrop: View {
 struct ProfileSegmentedControl: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Namespace private var slider
     @Binding private var selection: Int
     private let titles: [String]
     private let counts: [Int]
@@ -122,20 +121,14 @@ struct ProfileSegmentedControl: View {
                     }
                     .foregroundStyle(selection == index ? UniColor.ink : UniColor.secondary)
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .overlay(alignment: .bottom) {
-                        if selection == index {
-                            RoundedRectangle(cornerRadius: 1.5)
-                                .fill(UniColor.link).frame(width: 22, height: 3)
-                                .matchedGeometryEffect(id: "profile-selection", in: slider)
-                        }
-                    }
+                    .uniTabMark(selection == index)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selection == index ? .isSelected : [])
                 .accessibilityIdentifier("profile.tab.\(index)")
             }
-        }
+        }.uniTabRail(width: 22, bottom: 2)
     }
 }
 

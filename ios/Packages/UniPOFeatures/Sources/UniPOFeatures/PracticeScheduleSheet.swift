@@ -137,7 +137,7 @@ struct PracticeScheduleSheet: View {
                     }.disabled(!canSubmit)
                 }
             }
-            .confirmationDialog("未能确认这段时间完全空闲，仍然保存？",isPresented:$confirm,titleVisibility:.visible) {
+            .uniConfirmationDialog("未能确认这段时间完全空闲，仍然保存？",isPresented:$confirm,titleVisibility:.visible) {
                 Button("仍然保存") { save() }
                 Button("取消",role:.cancel) {}
             }

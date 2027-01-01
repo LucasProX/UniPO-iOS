@@ -42,7 +42,7 @@ struct RoomInvite: View {
                     if !term.isEmpty { do { try await Task.sleep(for:.milliseconds(340)) } catch { return } }
                     await load()
                 }
-                .confirmationDialog("邀请「\(selected?.nickname ?? "")」加入\(info.room.title)？",
+                .uniConfirmationDialog("邀请「\(selected?.nickname ?? "")」加入\(info.room.title)？",
                                     isPresented:Binding(get:{ selected != nil },set:{ if !$0 { selected = nil } }),
                                     titleVisibility:.visible,presenting:selected) { person in
                     Button("发出邀请") {
@@ -70,7 +70,7 @@ struct RoomInvite: View {
             if row.canInvite {
                 Button(row.actionTitle) { selected = row }.buttonStyle(UniAction()).disabled(action.busy)
             } else if row.state == "APPLIED" {
-                NavigationLink { RoomPeople(timeline:timeline,initial:.requests) } label: {
+                UniNavigationLink { RoomPeople(timeline:timeline,initial:.requests) } label: {
                     Text(row.actionTitle).foregroundStyle(UniColor.link)
                 }.fixedSize()
             } else {
@@ -140,10 +140,10 @@ struct RoomAnnouncement: View {
                         } footer: { Text("手动确认后，群主和管理员可在回执名单中看到你的确认状态。") }
                         if info.canManage {
                             Section("确认情况") {
-                                NavigationLink { RoomPeople(timeline:timeline,initial:.seen) } label: {
+                                UniNavigationLink { RoomPeople(timeline:timeline,initial:.seen) } label: {
                                     LabeledContent("已确认",value:"\(notice.acknowledgedCount) 人")
                                 }
-                                NavigationLink("未确认") { RoomPeople(timeline:timeline,initial:.unseen) }
+                                UniNavigationLink("未确认") { RoomPeople(timeline:timeline,initial:.unseen) }
                             }
                         }
                     } else { UniFeedback("还没有群公告",systemImage:"megaphone").listRowBackground(Color.clear) }
@@ -200,7 +200,7 @@ private struct RoomNoticeEditor: View {
                     .disabled(text == original || text.utf16.count > 1200 || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
         }
-        .confirmationDialog("清空后群里将不再展示这条公告",isPresented:$clearing,titleVisibility:.visible) {
+        .uniConfirmationDialog("清空后群里将不再展示这条公告",isPresented:$clearing,titleVisibility:.visible) {
             Button("清空公告",role:.destructive) { publish("") }
         }
         .roomStatus(action)

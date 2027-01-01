@@ -225,38 +225,7 @@ struct ChannelFileIcon: View {
     var small = false
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            Canvas { context, size in
-                let w = size.width, h = size.height, fold = w * 0.30
-                var sheet = Path()
-                sheet.move(to: CGPoint(x: 0, y: 0))
-                sheet.addLine(to: CGPoint(x: w - fold, y: 0))
-                sheet.addLine(to: CGPoint(x: w, y: fold))
-                sheet.addLine(to: CGPoint(x: w, y: h))
-                sheet.addLine(to: CGPoint(x: 0, y: h))
-                sheet.closeSubpath()
-                context.fill(sheet, with: .color(UniColor.link.opacity(0.09)))
-                context.stroke(sheet, with: .color(UniColor.link.opacity(0.32)), lineWidth: 1)
-                var corner = Path()
-                corner.move(to: CGPoint(x: w - fold, y: 0))
-                corner.addLine(to: CGPoint(x: w - fold, y: fold))
-                corner.addLine(to: CGPoint(x: w, y: fold))
-                corner.closeSubpath()
-                context.fill(corner, with: .color(UniColor.link.opacity(0.32)))
-                for (line, length) in [0.48, 0.76, 0.62].enumerated() {
-                    let y = h * 0.23 + CGFloat(line) * 5
-                    let rule = CGRect(x: 7, y: y, width: (w - 12) * CGFloat(length), height: 1.5)
-                    context.fill(Path(roundedRect: rule, cornerRadius: 0.75), with: .color(UniColor.link.opacity(0.65)))
-                }
-            }
-            Text(fileExtension.uppercased())
-                .font(.system(size: small ? 10 : 11, weight: .bold, design: .monospaced))
-                .lineLimit(1).minimumScaleFactor(0.72)
-                .foregroundStyle(UniColor.link).padding(.leading, 7).padding(.bottom, 6)
-        }
-        .frame(width: small ? 37 : 45, height: small ? 46 : 55)
-        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .accessibilityHidden(true)
+        CampusDocumentGlyph(format: CampusDocumentFormat(suffix: fileExtension), height: small ? 46 : 53)
     }
 }
 
@@ -322,15 +291,18 @@ struct ChannelFileLink: View {
 
     var body: some View {
         Button { Task { await load() } } label: {
-            HStack(spacing: 12) {
-                ChannelFileIcon(fileExtension:file.fileExtension,small:small)
+            let layout = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                                                 : AnyLayout(HStackLayout(spacing: 12))
+            layout {
+                if !type.isAccessibilitySize { ChannelFileIcon(fileExtension:file.fileExtension,small:small) }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(file.title).font(small ? .subheadline.weight(.semibold) : .headline)
-                        .lineLimit(type.isAccessibilitySize ? nil : 2)
+                        .foregroundStyle(UniColor.ink).lineLimit(type.isAccessibilitySize ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
                     let bytes = RoomDocumentCard.size(file.sizeBytes)
                     if file.titleMatchesFileName {
                         Text(file.fileExtension.uppercased() + "  ·  " + bytes)
-                            .font(.caption).foregroundStyle(UniColor.tertiary)
+                            .font(.caption).foregroundStyle(UniColor.secondary)
                             .accessibilityLabel(file.fileName + "，" + bytes)
                     } else {
                         ViewThatFits(in: .horizontal) {
@@ -339,7 +311,7 @@ struct ChannelFileLink: View {
                                 Text(file.fileName).lineLimit(type.isAccessibilitySize ? nil : 2).truncationMode(.middle)
                                 Text(bytes).monospacedDigit()
                             }
-                        }.font(.caption).foregroundStyle(UniColor.tertiary)
+                        }.font(.caption).foregroundStyle(UniColor.secondary)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if fetching { UniBusy().controlSize(.small) }
@@ -354,7 +326,7 @@ struct ChannelFileLink: View {
                     Image(systemName:small ? "chevron.right" : "doc.text.magnifyingglass")
                         .foregroundStyle(small ? UniColor.secondary : UniColor.link).font(.subheadline)
                 }
-            }.multilineTextAlignment(.leading).contentShape(Rectangle())
+            }.multilineTextAlignment(.leading).frame(minHeight: 46).contentShape(Rectangle())
         }
         .buttonStyle(TactileButton(scale:0.99)).disabled(fetching || scene != .active)
         .animation(still ? nil : UniMotion.feedback,value:fetching)
@@ -418,6 +390,7 @@ struct ChannelFileLink: View {
 
 struct ChannelFileCard: View {
     let file: ChannelFile
+    @Binding var expandedFile: Int64?
     let attach: () -> Void
     let deleted: () -> Void
     @Environment(AuthStore.self) private var auth
@@ -428,59 +401,73 @@ struct ChannelFileCard: View {
     @State private var contact: FileContactRequest?
     @State private var issue: String?
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            ChannelFileLink(file: file, showPreviewLabel: true)
-            if let text = file.description, !text.channelText.isEmpty {
-                Text(text).font(.subheadline).foregroundStyle(UniColor.secondary).lineSpacing(4)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            }
-            HStack(spacing: 4) {
-                UserProfileLink(uid: file.author.uid, name: file.author.nickname) {
-                    HStack(spacing: 7) {
-                        if !size.isAccessibilitySize {
-                            UniAvatar(url: file.author.avatarUrl, name: file.author.nickname, size: 25, shape: .circle)
-                        }
-                        Text(file.author.nickname).font(.footnote.weight(.medium))
-                            .foregroundStyle(UniColor.inkSoft).lineLimit(size.isAccessibilitySize ? nil : 1)
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
+    private var byline: some View {
+        UserProfileLink(uid: file.author.uid, name: file.author.nickname) {
+            HStack(spacing: 7) {
                 if !size.isAccessibilitySize {
-                    Text("· " + RelativeTime.text(from: file.createdAt))
-                        .foregroundStyle(UniColor.tertiary).lineLimit(1)
+                    UniAvatar(url: file.author.avatarUrl, name: file.author.nickname, size: 27, shape: .circle)
+                        .accessibilityHidden(true)
                 }
-                Spacer(minLength: 0)
-                ChannelSaveButton(file:file)
-                UniMenu {
-                    if let action = auth.contactForFile(file) {
-                        UniMenuOption(action.label, systemImage:"bubble.left.and.bubble.right") {
-                            contact = FileContactRequest(scope:auth.circleAccessScope,target:action)
-                        }.disabled(contact != nil)
-                    }
-                    UniMenuOption("附到新话题", systemImage: "paperclip") { attach() }
-                    UniMenuOption("附到校园 PO", systemImage: "square.and.pencil") { attaching = true }
-                    if auth.profile?.id != file.author.id {
-                        UniMenuOption("举报文件", systemImage: "flag") { report = true }
-                    }
-                    if file.canDelete {
-                        UniMenuOption("移除文件", systemImage: "trash", role: .destructive) { remove = true }
-                    }
-                } label: {
-                    Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle())
-                }.accessibilityLabel("文件选项")
-            }.font(.caption)
-            if size.isAccessibilitySize {
-                Text(RelativeTime.text(from: file.createdAt)).font(.footnote).foregroundStyle(UniColor.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(file.author.nickname).font(.footnote.weight(.medium))
+                        .foregroundStyle(UniColor.inkSoft).lineLimit(size.isAccessibilitySize ? nil : 1)
+                    Text(RelativeTime.text(from: file.createdAt))
+                        .font(.caption).foregroundStyle(UniColor.secondary)
+                }
             }
-            Divider()
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .multilineTextAlignment(.leading).contentShape(Rectangle())
         }
+    }
+
+    private var operations: some View {
+        HStack(spacing: 5) {
+            FileInfoToggle(id: file.id, selection: $expandedFile,
+                           identifier: "circle.file.disclosure.\(file.id)")
+            ChannelSaveButton(file:file)
+            UniMenu {
+                if let action = auth.contactForFile(file) {
+                    UniMenuOption(action.label, systemImage:"bubble.left.and.bubble.right") {
+                        contact = FileContactRequest(scope:auth.circleAccessScope,target:action)
+                    }.disabled(contact != nil)
+                }
+                UniMenuOption("附到新话题", systemImage: "paperclip") { attach() }
+                UniMenuOption("附到校园 PO", systemImage: "square.and.pencil") { attaching = true }
+                if auth.profile?.id != file.author.id {
+                    UniMenuOption("举报文件", systemImage: "flag") { report = true }
+                }
+                if file.canDelete {
+                    UniMenuOption("移除文件", systemImage: "trash", role: .destructive) { remove = true }
+                }
+            } label: {
+                Image(systemName:"ellipsis").frame(width:44,height:44).contentShape(Rectangle())
+            }.accessibilityLabel("文件选项")
+        }
+    }
+
+    var body: some View {
+        let format = CampusDocumentFormat(suffix: file.fileExtension)
+        let layout = size >= .xxLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                                     : AnyLayout(HStackLayout(spacing: 7))
+        VStack(alignment: .leading, spacing: 0) {
+            ChannelFileLink(file: file, showPreviewLabel: true)
+            FileFacts(expanded: file.id == expandedFile, tone: format.tone, title: file.fileName,
+                      subtitle: file.description?.channelText, time: ActivityTime.short(file.createdAt),
+                      type: format.title, identifier: "circle.file.details.\(file.id)")
+                .padding(.top, expandedFile == file.id ? 12 : 0)
+            layout {
+                byline
+                operations.layoutPriority(1)
+            }.padding(.top, 8)
+        }
+        .padding(.horizontal, 14).padding(.top, 15).padding(.bottom, 9)
+        .uniInsetCard(format.tone)
         .modifier(FileContactPresenter(file:file,request:$contact))
         .fullScreenCover(isPresented: $report) { FlagForm(kind: .resource, id: file.id).environment(auth) }
         .fullScreenCover(isPresented: $attaching) {
             ComposeSheet(initialAttachment: .resource(file.circleId, file.id)).environment(auth)
         }
-        .confirmationDialog("话题里的附件也会失效，已另存的副本仍会保留。", isPresented: $remove, titleVisibility: .visible) {
+        .uniConfirmationDialog("话题里的附件也会失效，已另存的副本仍会保留。", isPresented: $remove, titleVisibility: .visible) {
             Button("移除文件", role: .destructive) { Task { await erase() } }
             Button("取消", role: .cancel) {}
         }.channelAlert($issue)
@@ -562,7 +549,7 @@ struct ChannelUpload: View {
                     Button("取消") { if changed { discard = true } else { dismiss() } }.disabled(busy)
                 }
             }
-            .confirmationDialog("放弃这份资料？",isPresented:$discard,titleVisibility:.visible) {
+            .uniConfirmationDialog("放弃这份资料？",isPresented:$discard,titleVisibility:.visible) {
                 Button("放弃",role:.destructive) { dismiss() }
                 Button("继续编辑",role:.cancel) {}
             } message: { Text("已填写的标题、说明和笔记不会保存。设备上的原文件不变。") }
