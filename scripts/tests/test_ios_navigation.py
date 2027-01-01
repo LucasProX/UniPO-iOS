@@ -247,6 +247,22 @@ class PagePresentationTests(unittest.TestCase):
                       'tap(app.buttons["清空搜索"])'):
             self.assertIn(check, tested)
 
+    def test_file_disclosure_waits_for_a_current_result_when_the_reader_returns(self):
+        finder = (FEATURES / "RoomFinder.swift").read_text(encoding="utf-8-sig")
+        for check in ("let restoring = lastWindow == windowKey", "list.clear(preservingWindow: restoring)",
+                      "let applied = await list.applyWindow", "if applied, !Task.isCancelled, allowed, owner == requestKey",
+                      "if next == .background { reset() }", ".onChange(of:timeline.seatEpoch)",
+                      "GroupTimeline.denied(error)", "if !ok { reset() }"):
+            self.assertIn(check, finder)
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        check = journey.split("private func checkFileSearchReturn(", 1)[1].split("private func _messagesSearch(", 1)[0]
+        self.assertIn("for submitted in [false, true]", check)
+        self.assertIn("dismissTyping(app, on: file)", check)
+        self.assertIn('field.typeText("\\n")', check)
+        self.assertEqual(check.count("back(app,"), 1)
+        self.assertLess(check.index("require(body)"), check.index("back(app,"))
+        self.assertIn('XCTAssertEqual(field.value as? String, "md")', check.split("back(app,", 1)[1])
+
     def test_new_bulletins_open_the_confirmed_edition_and_protect_unsent_corrections(self):
         source = (FEATURES / "SchoolBulletinViews.swift").read_text(encoding="utf-8-sig")
         editor = source.split("struct BulletinEditor: View", 1)[1]

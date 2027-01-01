@@ -516,7 +516,7 @@ struct ChannelSpace: View {
                 return result
             }
         case 1:
-            await files.reload(clear: clear, more: more, preservingWindow: !clear) { cursor in
+            let applied = await files.applyWindow(clear: clear, more: more, preservingWindow: !clear) { cursor in
                 let result = try await APIClient.shared.channelResources(id, search: text, mode: mode, format: format, cursor: cursor)
                 guard scope == key, !Task.isCancelled else { throw CancellationError() }
                 guard result.items.allSatisfy({ $0.id > 0 && $0.circleId == id }) else {
@@ -527,6 +527,10 @@ struct ChannelSpace: View {
                 }
                 return result
             }
+            if applied, scope == key, !Task.isCancelled, let open = expandedFile,
+               !files.rows.contains(where: { $0.id == open }) {
+                expandedFile = nil
+            }
         default:
             await members.reload(clear: clear, more: more, preservingWindow: !clear) { cursor in
                 let result = try await APIClient.shared.circleMembers(id, cursor: cursor)
@@ -535,9 +539,6 @@ struct ChannelSpace: View {
             }
         }
         guard scope == key, !Task.isCancelled else { return }
-        if tab == 1, let open = expandedFile, !files.rows.contains(where: { $0.id == open }) {
-            expandedFile = nil
-        }
         if (tab == 0 && topics.error != nil) || (tab == 1 && files.error != nil) || (tab == 2 && members.error != nil) {
             await reload()
         }

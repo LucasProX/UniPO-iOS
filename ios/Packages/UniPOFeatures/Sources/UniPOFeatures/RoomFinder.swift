@@ -30,11 +30,13 @@ struct RoomFinder: View {
     @State private var selected: Int64?
     @State private var file: Int64?
     @State private var expandedFile: Int64?
+    @State private var lastWindow: String?
     @State private var ballot: Int64?
     private var allowed: Bool { timeline.detail?.joined == true }
-    private var requestKey: String {
-        "\(timeline.seatEpoch):\(phase == .active):\(mode.rawValue):\(query)"
+    private var windowKey: String {
+        "\(timeline.id):\(timeline.seatEpoch):\(mode.rawValue):\(query)"
     }
+    private var requestKey: String { "\(phase == .active):\(windowKey)" }
     init(timeline: GroupTimeline, initial: RoomFindMode, reply: @escaping (RoomLine) -> Void) {
         self.timeline = timeline
         self.reply = reply
@@ -75,17 +77,21 @@ struct RoomFinder: View {
         .onDisappear { active = false }
         .refreshable { await load() }
         .task(id:requestKey) {
-            guard phase == .active, !Task.isCancelled else { return }
-            list.clear()
+            guard phase == .active, allowed, !Task.isCancelled else { return }
+            let restoring = lastWindow == windowKey
+            lastWindow = windowKey
+            // Returning from preview still reauthorizes every file. Keep the
+            // number of pages, never a cached title, thumbnail or old cursor.
+            list.clear(preservingWindow: restoring)
             if !query.isEmpty { do { try await Task.sleep(for:.milliseconds(320)) } catch { return } }
-            await load()
+            await load(restoring: restoring)
         }
-        .onChange(of: requestKey) { _, _ in expandedFile = nil }
+        .onChange(of: windowKey) { _, _ in expandedFile = nil }
         .onChange(of:allowed) { _,ok in if !ok { reset() } }
         .onChange(of:timeline.seatEpoch) { _,_ in reset() }
         .onChange(of:phase) { _,next in
             if next == .background { reset() }
-            if next == .inactive { expandedFile = nil; list.clear() }
+            if next == .inactive { list.clear(preservingWindow: true) }
         }
         .onChange(of:list.loading) { _,busy in if !busy { revalidateIfNeeded() } }
         .onReceive(NotificationCenter.default.publisher(for:.campusRoomsChanged)) { _ in
@@ -109,6 +115,7 @@ struct RoomFinder: View {
         ballot = nil
         file = nil
         expandedFile = nil
+        lastWindow = nil
         list.clear()
         query = ""
     }
@@ -255,7 +262,7 @@ struct RoomFinder: View {
         guard phase == .active, allowed, !Task.isCancelled else { return }
         let owner = requestKey
         let term = query.trimmingCharacters(in:.whitespacesAndNewlines)
-        await list.reload(more:more,preservingWindow:restoring) { token in
+        let applied = await list.applyWindow(more: more, preservingWindow: restoring) { token in
             guard term.utf16.count <= 60 else { throw ToolIssue("关键词最多 60 字") }
             do {
                 let response = term.isEmpty
@@ -284,7 +291,7 @@ struct RoomFinder: View {
                 throw error
             }
         }
-        if owner == requestKey, let open = expandedFile,
+        if applied, !Task.isCancelled, allowed, owner == requestKey, let open = expandedFile,
            !list.rows.contains(where: { $0.id == open && $0.attachment }) {
             expandedFile = nil
         }

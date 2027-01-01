@@ -1143,8 +1143,11 @@ final class TrialJourneyTests: XCTestCase {
         capture(app,"trial-33-file-preview",anchor:route)
         back(app,title,returningTo:file)
         require(expanded)
+        XCTAssertEqual(reveal.value as? String, "已展开")
+        XCTAssertTrue(app.buttons["文件"].isSelected)
         tap(reveal)
         XCTAssertTrue(expanded.waitForNonExistence(timeout: 6))
+        checkFileSearchReturn(app, file: file, title: title, body: route)
         back(app,"聊天记录",returningTo:notice)
 
         tap(notice)
@@ -1159,6 +1162,40 @@ final class TrialJourneyTests: XCTestCase {
         back(app,"群公告",returningTo:notice)
         XCTAssertTrue(notice.label.contains("待确认"))
         back(app,"群资料",returningTo:info)
+    }
+
+    @MainActor
+    private func checkFileSearchReturn(_ app: XCUIApplication, file: XCUIElement, title: String,
+                                       body: XCUIElement) {
+        let field = app.textFields["搜索消息或文件名"]
+        let keyboard = app.keyboards.firstMatch
+        // The first pass starts with the keyboard open. The second submits the
+        // same query via Search. Each preview must return with a single Back tap.
+        for submitted in [false, true] {
+            tap(field)
+            require(keyboard)
+            if !submitted {
+                field.typeText("md")
+                require(file)
+                XCTAssertTrue(file.label.contains(title))
+                dismissTyping(app, on: file)
+                XCTAssertFalse(app.navigationBars[title].exists)
+            } else {
+                field.typeText("\n")
+                XCTAssertTrue(keyboard.waitForNonExistence(timeout: 8))
+            }
+            require(file)
+            XCTAssertEqual(field.value as? String, "md")
+            tap(file)
+            requirePage(app, title)
+            require(body)
+            back(app, title, returningTo: file)
+            require(field)
+            XCTAssertEqual(field.value as? String, "md")
+            XCTAssertTrue(app.buttons["文件"].isSelected)
+            XCTAssertTrue(file.label.contains(title))
+            XCTAssertTrue(file.isHittable)
+        }
     }
 
     @MainActor

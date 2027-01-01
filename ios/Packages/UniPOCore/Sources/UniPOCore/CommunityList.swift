@@ -39,7 +39,15 @@ public final class CommunityList<Entry: Decodable & Identifiable> {
 
     public func reload(clear: Bool = false, more: Bool = false, preservingWindow: Bool = false,
                        loader: (String?) async throws -> CommunityPage<Entry>) async {
-        if more && (loading || cursor == nil) { return }
+        _ = await applyWindow(clear: clear, more: more, preservingWindow: preservingWindow, loader: loader)
+    }
+
+    /// True only when this read actually replaced or extended the visible rows.
+    /// A superseded task can resume during a new read's empty window. It must
+    /// never decide that a selected item vanished just because its loader ended.
+    public func applyWindow(clear: Bool = false, more: Bool = false, preservingWindow: Bool = false,
+                            loader: (String?) async throws -> CommunityPage<Entry>) async -> Bool {
+        guard !Task.isCancelled, !more || (!loading && cursor != nil) else { return false }
         let request = UUID()
         operation = request
         let depth = preservingWindow && !more ? max(1, min(8, loadedPages)) : 1
@@ -58,7 +66,7 @@ public final class CommunityList<Entry: Decodable & Identifiable> {
             var visited = seenCursors
             repeat {
                 let result = try await loader(next)
-                guard request == operation, !Task.isCancelled else { return }
+                guard request == operation, !Task.isCancelled else { return false }
                 received += result.items
                 count += 1
                 if result.hasMore {
@@ -74,9 +82,11 @@ public final class CommunityList<Entry: Decodable & Identifiable> {
             cursor = next
             loadedPages = (more ? loadedPages : 0) + count
             fetched = true
+            return true
         } catch let issue {
-            guard request == operation, !Task.isCancelled else { return }
+            guard request == operation, !Task.isCancelled else { return false }
             error = (issue as? LocalizedError)?.errorDescription ?? "暂时无法加载，请重试"
+            return false
         }
     }
 }

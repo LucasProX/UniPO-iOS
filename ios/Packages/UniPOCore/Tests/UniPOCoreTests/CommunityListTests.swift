@@ -28,6 +28,41 @@ final class CommunityListTests: XCTestCase {
     }
 
     @MainActor
+    func testReopeningPreviewOnlyReconcilesTheExpansionOnCommittedPages() async {
+        let list = CommunityList<Entry>()
+        var expanded: Int? = 18
+        await list.reload { _ in self.page([20, 19], "p2") }
+        await list.reload(more: true) { _ in self.page([18, 17]) }
+        let stale = await list.applyWindow(preservingWindow: true) { _ in
+            // A view reappears and revokes the old task before its loader returns.
+            list.clear(preservingWindow: true)
+            return self.page([])
+        }
+        XCTAssertFalse(stale)
+        XCTAssertTrue(list.rows.isEmpty)
+        let failed = await list.applyWindow(preservingWindow: true) { _ in throw URLError(.timedOut) }
+        XCTAssertFalse(failed)
+        XCTAssertNotNil(list.error)
+        let applied = await list.applyWindow(preservingWindow: true) { cursor in
+            if let cursor {
+                XCTAssertEqual(cursor, "fresh")
+                return self.page([18, 17])
+            }
+            return self.page([20, 19], "fresh")
+        }
+        XCTAssertTrue(applied)
+        XCTAssertEqual(list.rows.map(\.id), [20, 19, 18, 17])
+        if applied && !list.rows.contains(where: { $0.id == expanded }) { expanded = nil }
+        XCTAssertEqual(expanded, 18)
+        let removed = await list.applyWindow(preservingWindow: true) { _ in self.page([20, 19]) }
+        XCTAssertTrue(removed)
+        if removed && !list.rows.contains(where: { $0.id == expanded }) { expanded = nil }
+        XCTAssertNil(expanded)
+        let noMore = await list.applyWindow(more: true) { _ in XCTFail("No next page"); return self.page([]) }
+        XCTAssertFalse(noMore)
+    }
+
+    @MainActor
     func testPageDeduplicationCursorLoopAndRetry() async {
         let list = CommunityList<Entry>()
         await list.reload { _ in self.page([7, 7, 6], "cursor") }
