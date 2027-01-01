@@ -17,8 +17,7 @@ struct InboxView: View {
     var onThreadChange: (Bool) -> Void = { _ in }
 
     @State private var section: Section = .messages
-    // Only the reader's filter survives a section change. Messages and rooms
-    // still belong to MessagesView and are loaded again when it returns.
+    // Only this viewer's filter survives a visit to a different section.
     @State private var unreadViewer: TeamViewer?
 
     private var showsInbox: Bool {
@@ -34,26 +33,11 @@ struct InboxView: View {
     }
 
     var body: some View {
-        Group {
-            if section == .messages {
-                MessagesView(initialConversationId: initialConversationId, embedded: true,
-                             header: header, unreadViewer: $unreadViewer, onThreadChange: onThreadChange)
-            } else {
-                // Separate roots keep the header and the dock off the detail page.
-                NavigationStack {
-                    VStack(spacing: 0) {
-                        header
-                        if section == .notices {
-                            InteractionNoticesView(badge: showsInbox ? reactions : nil, onPageChange: onThreadChange)
-                        } else {
-                            NotificationsView(badge: showsInbox ? alerts : nil, onPageChange: onThreadChange)
-                        }
-                    }
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar(.hidden, for: .navigationBar)
-                }
-            }
-        }
+        // A section change replaces the list inside one navigation root. Two
+        // interchangeable stacks can miss the new root's appearance callbacks.
+        MessagesView(initialConversationId: initialConversationId, embedded: true,
+                     header: header, section: section, refreshNotices: showsInbox,
+                     unreadViewer: $unreadViewer, onThreadChange: onThreadChange)
         .background(UniColor.surface)
         .fullScreenCover(item:$contacts) { target in
             SchoolSheet { CampusGate { StudentDirectory(target) } }.environment(auth)
@@ -162,7 +146,7 @@ struct InboxHeader: View {
                 }
                 .buttonStyle(TactileButton(scale:0.94))
                 .accessibilityIdentifier("inbox.category." + page.rawValue)
-            .accessibilityLabel(page.rawValue)
+                .accessibilityLabel(page.rawValue)
                 .accessibilityValue(count > 0 ? "\(count) 条未读" : "")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }

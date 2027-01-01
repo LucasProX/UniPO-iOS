@@ -260,6 +260,30 @@ class PagePresentationTests(unittest.TestCase):
         self.assertIn("viewer == TeamViewer(auth)", activation)
         self.assertIn("startup?.cancel()", messages)
 
+    def test_inbox_sections_keep_one_navigation_host_and_revoke_the_previous_list(self):
+        host = (FEATURES / "InboxView.swift").read_text(encoding="utf-8-sig").split("struct InboxHeader:", 1)[0]
+        self.assertNotIn("NavigationStack {", host)
+        self.assertIn("header: header, section: section", host)
+        messages = (FEATURES / "MessagesView.swift").read_text(encoding="utf-8-sig")
+        self.assertIn(".onChange(of: section, initial: true)", messages)
+        self.assertIn("if current == .messages { activateInbox() }", messages)
+        self.assertIn("else if previous == .messages { leaveConversations() }", messages)
+        leave = messages.split("private func leaveConversations()", 1)[1].split("private func restartInbox()", 1)[0]
+        for action in ("stopInbox()", "store.suspend()", "rooms.clear()", "overrideRequestedConversation()"):
+            self.assertIn(action, leave)
+        for entry in ("activateInbox()", "bootstrap()", "reloadRooms(more:"):
+            start = messages.split("private func " + entry, 1)[1].split("else { return", 1)[0]
+            self.assertIn("section == .messages", start[:160])
+        bootstrap = messages.split("private func bootstrap()", 1)[1].split("private func reloadRooms", 1)[0]
+        self.assertNotIn("store.synchronize(with: auth)", bootstrap)
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        section = journey.split("private func checkConversations", 1)[1].split('tap(app.buttons["查看全部会话"])', 1)[0]
+        self.assertIn("for _ in 0..<2", section)
+        self.assertIn("direct.waitForNonExistence", section)
+        self.assertIn("XCTAssertTrue(inbox.isSelected)", section)
+        self.assertIn("require(direct)", section.split("tap(inbox)", 1)[1])
+        self.assertIn("require(group)", section.split("tap(inbox)", 1)[1])
+
     def test_personal_recovery_and_long_text_do_not_hide_the_action(self):
         root = (FEATURES / "RootView.swift").read_text(encoding="utf-8-sig")
         picker = (IOS / "PersonalCampus/Features/TrialPicker.swift").read_text(encoding="utf-8-sig")

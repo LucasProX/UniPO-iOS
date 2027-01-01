@@ -14,8 +14,7 @@ struct MessagesView: View {
     @State private var lookupSelection: (id: Int64, viewer: TeamViewer)?
 
     @State private var store = MessagesStore()
-    // The root and the navigation host can appear in either order. A single
-    // handle owns this visit, including opening a push target or a saved draft.
+    // The navigation host owns startup, including an outstanding deep link.
     @State private var startup: Task<Void, Never>?
     @State private var covers = ChatCovers()
     @State private var rooms = CommunityList<CampusRoom>()
@@ -38,6 +37,8 @@ struct MessagesView: View {
     /// 作为「消息」Tab 嵌入时不显示关闭按钮，也不自己弹登录页（RootView 统一处理）。
     private let embedded: Bool
     private let header: InboxHeader?
+    private let section: InboxView.Section
+    private let refreshNotices: Bool
     private let inboxUnreadViewer: Binding<TeamViewer?>?
     private let onThreadChange: ((Bool) -> Void)?
 
@@ -56,7 +57,9 @@ struct MessagesView: View {
     }
 
     init(initialConversation: ConversationView? = nil, initialConversationId: Int64? = nil, draftID: UUID? = nil,
-         embedded: Bool = false, header: InboxHeader? = nil, unreadViewer: Binding<TeamViewer?>? = nil,
+         embedded: Bool = false, header: InboxHeader? = nil,
+         section: InboxView.Section = .messages, refreshNotices: Bool = false,
+         unreadViewer: Binding<TeamViewer?>? = nil,
          onThreadChange: ((Bool) -> Void)? = nil) {
         let requestedId = initialConversation?.id ?? initialConversationId
         self.initialConversationId = requestedId
@@ -65,8 +68,27 @@ struct MessagesView: View {
         _initialSource = State(initialValue: initialConversation?.draftSource)
         self.embedded = embedded
         self.header = header
+        self.section = section
+        self.refreshNotices = refreshNotices
         self.inboxUnreadViewer = embedded ? unreadViewer : nil
         self.onThreadChange = onThreadChange
+    }
+
+    @ViewBuilder private var sectionContent: some View {
+        if !auth.isAuthenticated || auth.isSessionRecoveryPending {
+            signedOut
+        } else if section == .notices {
+            InteractionNoticesView(badge: refreshNotices ? header?.reactions : nil,
+                                   onPageChange: onThreadChange ?? { _ in })
+        } else if section == .system {
+            NotificationsView(badge: refreshNotices ? header?.alerts : nil,
+                              onPageChange: onThreadChange ?? { _ in })
+        } else if store.hasVerifiedIdentity {
+            list
+        } else {
+            UniLoadingState("正在加载会话…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     var body: some View {
@@ -75,17 +97,9 @@ struct MessagesView: View {
                 if scenePhase == .background { Color(uiColor:.systemBackground) }
                 else {
                     if let header { header }
-                    if !auth.isAuthenticated || auth.isSessionRecoveryPending {
-                        signedOut
-                    } else if store.hasVerifiedIdentity {
-                        list
-                    } else {
-                        UniLoadingState("正在加载会话…")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                    sectionContent
                 }
             }
-            .onAppear { activateInbox() }
             .navigationTitle("消息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(embedded ? .hidden : .automatic, for:.navigationBar)
@@ -153,12 +167,17 @@ struct MessagesView: View {
                 } else { CampusPageUnavailable("会话已切换") }
             }
             .onChange(of:selected?.id != nil || activeRoom != nil, initial:true) { previous, open in
+                guard section == .messages else { return }
                 onThreadChange?(open)
                 if previous && !open && scenePhase == .active {
                     Task { await store.refreshConversationList(); await reloadRooms() }
                 }
             }
             .onAppear { activateInbox() }
+            .onChange(of: section, initial: true) { previous, current in
+                if current == .messages { activateInbox() }
+                else if previous == .messages { leaveConversations() }
+            }
             .onChange(of: initialConversationId) { _, id in
                 guard let id, id != selected?.id else { return }
                 activeRoom = nil
@@ -185,11 +204,17 @@ struct MessagesView: View {
                 replyAnchor = nil
                 sourceFilter = nil
                 reportTarget = nil
-                store.synchronize(with: auth)
                 rooms.clear()
+                guard section == .messages else {
+                    store.suspend()
+                    store = MessagesStore()
+                    return
+                }
+                store.synchronize(with: auth)
                 activateInbox()
             }
             .onCampusBlock(auth) { change in
+                guard section == .messages else { return }
                 if change.blocked {
                     if selected?.peer.uid == change.uid {
                         pendingOpen = nil
@@ -210,28 +235,28 @@ struct MessagesView: View {
                 route = nil
             }
             .onReceive(NotificationCenter.default.publisher(for:.campusFileWithdrawn)) { note in
-                guard let event = note.object as? FileWithdrawal else { return }
+                guard section == .messages, let event = note.object as? FileWithdrawal else { return }
                 store.recordWithdrawal(conversation:event.conversation,message:event.message)
             }
             .onReceive(NotificationCenter.default.publisher(for:.campusDirectReconnected)) { _ in
-                if scenePhase == .active { Task { await store.refreshAttachments() } }
+                if section == .messages, scenePhase == .active { Task { await store.refreshAttachments() } }
             }
             .onReceive(NotificationCenter.default.publisher(for:.campusReceiptsChanged)) { _ in
-                guard scenePhase == .active else { return }
+                guard section == .messages, scenePhase == .active else { return }
                 Task {
                     if selected != nil { await store.refreshReceipts() }
                     else { await store.refreshConversationList() }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for:.campusDirectChanged)) { _ in
-                guard scenePhase == .active else { return }
+                guard section == .messages, scenePhase == .active else { return }
                 Task {
                     if let selected { await store.loadMessages(selected.id) }
                     else { await store.refreshConversationList() }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for:.campusRoomsChanged)) { _ in
-                if scenePhase == .active && selected == nil { Task { await reloadRooms() } }
+                if section == .messages, scenePhase == .active, selected == nil { Task { await reloadRooms() } }
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { restartInbox() }
@@ -284,6 +309,7 @@ struct MessagesView: View {
 
     private var destination: Binding<ConversationOrigin?> {
         Binding(get:{
+            guard section == .messages else { return nil }
             if let activeRoom { return .group(activeRoom) }
             guard store.hasVerifiedIdentity, let selected else { return nil }
             return .direct(selected.id)
@@ -687,15 +713,28 @@ struct MessagesView: View {
         startup = nil
     }
 
+    private func leaveConversations() {
+        stopInbox()
+        overrideRequestedConversation()
+        initialOwner = nil
+        origin = nil
+        activeRoom = nil
+        presentingThread = nil
+        // Revoke in-flight list and room reads, even if the same person
+        // immediately switches back. The filter lives in InboxView.
+        store.suspend()
+        store = MessagesStore()
+        rooms.clear()
+    }
+
     private func restartInbox() {
         stopInbox()
         activateInbox()
     }
 
     private func activateInbox() {
-        guard scenePhase == .active else { return }
-        // Bind before awaiting a cancellable load. Switching away from Notices
-        // creates an empty MessagesStore even though AuthStore is still signed in.
+        guard section == .messages, scenePhase == .active else { return }
+        // Rebind synchronously on each return, before any cancellable read.
         store.synchronize(with: auth)
         guard auth.isAuthenticated, !auth.isSessionRecoveryPending, store.hasVerifiedIdentity else {
             if !auth.isSessionRecoveryPending { overrideRequestedConversation() }
@@ -710,8 +749,8 @@ struct MessagesView: View {
     }
 
     private func bootstrap() async {
-        guard scenePhase == .active, !Task.isCancelled, !auth.isSessionRecoveryPending else { return }
-        store.synchronize(with: auth)
+        guard section == .messages, scenePhase == .active, !Task.isCancelled,
+              !auth.isSessionRecoveryPending, store.hasVerifiedIdentity else { return }
         let viewer = TeamViewer(auth)
         guard viewer.user != nil else {
             if !auth.isSessionRecoveryPending { overrideRequestedConversation() }
@@ -722,7 +761,8 @@ struct MessagesView: View {
         let requested = pendingOpen
         store.refreshDrafts()
         await store.loadConversations(initialConversationID: requested)
-        guard scenePhase == .active, TeamViewer(auth) == viewer, !Task.isCancelled else { return }
+        guard section == .messages, scenePhase == .active, TeamViewer(auth) == viewer,
+              store.hasVerifiedIdentity, !Task.isCancelled else { return }
         if let requested, pendingOpen == requested, selected?.id == requested {
             if initialSource != nil || messageDraft != nil { store.openDraft(source:initialSource,id:messageDraft) }
             messageDraft = nil
@@ -748,12 +788,14 @@ struct MessagesView: View {
             }
             #endif
         }
-        guard scenePhase == .active, TeamViewer(auth) == viewer, !Task.isCancelled else { return }
+        guard section == .messages, scenePhase == .active, TeamViewer(auth) == viewer,
+              store.hasVerifiedIdentity, !Task.isCancelled else { return }
         if selected == nil { await reloadRooms() }
     }
 
     private func reloadRooms(more: Bool = false) async {
-        guard scenePhase == .active, auth.isAuthenticated, auth.profile?.schoolId != nil, selected == nil else {
+        guard section == .messages, scenePhase == .active, auth.isAuthenticated,
+              store.hasVerifiedIdentity, auth.profile?.schoolId != nil, selected == nil else {
             rooms.clear()
             return
         }
