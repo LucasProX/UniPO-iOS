@@ -462,6 +462,10 @@ struct BulletinReader: View {
             }
             if value == .active && !editing && !working { Task { await refresh() } }
         }
+        .onDisappear {
+            generation = UUID()
+            working = false
+        }
         .fullScreenCover(isPresented:$editing) {
             if loadedFor == identity, let current = detail, current.canEdit, let school = auth.profile?.schoolId {
                 let previous = identity
@@ -536,7 +540,7 @@ struct BulletinReader: View {
         .safeAreaInset(edge:.bottom,spacing:0) {
             if active || state == "INFO" || item.following {
                 BulletinActions(item:item,active:active,
-                    follow:{ Task { await update { try await APIClient.shared.followBulletin(id:id,enabled:!item.following) } } },
+                    follow:{ Task { _ = await update { try await APIClient.shared.followBulletin(id:id,enabled:!item.following) } } },
                     record:{ save(item,completed:!item.checkedEdition) })
                     .disabled(working)
             }
@@ -567,20 +571,30 @@ struct BulletinReader: View {
         Section("向编辑纠错") {
             TextField("说明问题和出处，请勿填写个人资料",text:$note,axis:.vertical)
             Button(item.reported ? "已提交，可更新反馈" : "提交反馈") {
+                let submitted = note
+                let owner = identity
+                let previous = generation
                 Task {
-                    await update { try await APIClient.shared.correctBulletin(item,message:note) }
-                    if failure == nil { note = "" }
+                    guard owner == identity, loadedFor == owner, generation == previous,
+                          detail?.current.id == item.id, detail?.current.version == item.version,
+                          note == submitted else { return }
+                    let accepted = await update {
+                        try await APIClient.shared.correctBulletin(item,message:submitted)
+                    }
+                    guard let accepted, generation == accepted, owner == identity,
+                          note == submitted else { return }
+                    note = ""
                 }
             }.disabled(note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || note.utf16.count > 400)
         }
     }
 
     private func save(_ item:SchoolBulletin,completed:Bool) {
-        Task { await update { try await APIClient.shared.recordBulletin(item,completed:completed) } }
+        Task { _ = await update { try await APIClient.shared.recordBulletin(item,completed:completed) } }
     }
 
     private func refresh() async {
-        await update(changed:false) { try await APIClient.shared.bulletin(id:id) }
+        _ = await update(changed:false) { try await APIClient.shared.bulletin(id:id) }
     }
 
     private func accept(_ result:BulletinDetail,changed:Bool) {
@@ -604,8 +618,10 @@ struct BulletinReader: View {
         if changed { NotificationCenter.default.post(name:.unipoBulletinChanged,object:nil) }
     }
 
-    private func update(changed:Bool = true,_ action:() async throws -> BulletinDetail) async {
-        guard !working, phase == .active else { return }
+    // Only the accepted response owns its submitted text. An ignored, stale or
+    // cancelled operation must never be interpreted as success by the editor.
+    private func update(changed:Bool = true,_ action:() async throws -> BulletinDetail) async -> UUID? {
+        guard !working, phase == .active, !Task.isCancelled else { return nil }
         let job = UUID()
         generation = job
         working = true
@@ -614,13 +630,16 @@ struct BulletinReader: View {
         defer { if generation == job { working = false } }
         do {
             let result = try await action()
-            guard generation == job, identity == owner, !Task.isCancelled else { return }
+            guard generation == job, identity == owner, !Task.isCancelled else { return nil }
+            guard result.current.id == id else { throw ToolIssue("通知已变化，请刷新核对") }
             accept(result,changed:changed)
+            return job
         } catch {
-            guard generation == job, identity == owner, !Task.isCancelled else { return }
+            guard generation == job, identity == owner, !Task.isCancelled else { return nil }
             detail = nil
             editing = false
             failure = error.localizedDescription
+            return nil
         }
     }
 }

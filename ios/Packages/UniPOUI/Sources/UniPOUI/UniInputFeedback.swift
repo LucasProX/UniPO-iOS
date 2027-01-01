@@ -88,3 +88,43 @@ public struct UniAmountStatus: View {
         .allowsHitTesting(false)
     }
 }
+
+/// One tick per verified slot, including any already attached to a restored draft.
+/// The full track only acknowledges the photos. Publishing has its own receipt.
+public struct UniPhotoTransfer: View {
+    private let ready: Int
+    private let total: Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var size
+
+    public init(ready: Int, total: Int) {
+        self.total = max(0, total)
+        self.ready = min(max(0, ready), max(0, total))
+    }
+
+    public var body: some View {
+        if total > 0 {
+            HStack(spacing: 10) {
+                Image(systemName: ready == total ? "checkmark.circle.fill" : "icloud.and.arrow.up")
+                    .font(.system(size: 17, weight: .medium))
+                    .frame(width: 24, height: 24)
+                    .contentTransition(.opacity)
+                Text("照片就绪").font(.footnote.weight(.medium))
+                if !size.isAccessibilitySize {
+                    UniMeter(value: Double(ready), total: Double(total))
+                        .frame(maxWidth: 136).tint(UniColor.ink)
+                }
+                Spacer(minLength: 2)
+                Text("\(ready) / \(total)").font(.footnote.monospacedDigit())
+                    .contentTransition(reduced ? .identity : .numericText(value: Double(ready)))
+            }
+            .foregroundStyle(UniColor.ink)
+            .animation(reduced ? nil : UniMotion.transition, value: ready)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("照片就绪")
+            .accessibilityValue(Text("\(ready) 张，共 \(total) 张"))
+            .accessibilityIdentifier("photos.upload.progress")
+            .allowsHitTesting(false)
+        }
+    }
+}

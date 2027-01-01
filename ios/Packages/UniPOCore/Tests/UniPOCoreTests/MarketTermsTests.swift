@@ -162,6 +162,31 @@ final class MarketTermsTests: XCTestCase {
         XCTAssertTrue(item("RESERVED", mine:true).saleNotice("LISTED").contains("结束原来的安排"))
     }
 
+    func testDeletionHintOnlyRestrictsAndNeverReplacesTheConfirmedListing() throws {
+        func returned(_ entry: MarketItem, hint: Bool) throws -> MarketItem {
+            let before = try JSONEncoder().encode(entry)
+            var row = try XCTUnwrap(JSONSerialization.jsonObject(with: before) as? [String:Any])
+            row["canDelete"] = hint
+            return try JSONDecoder().decode(MarketItem.self, from: JSONSerialization.data(withJSONObject: row))
+        }
+        let closed = item("SOLD", mine: true)
+        XCTAssertNil(closed.canDelete)
+        XCTAssertTrue(closed.permitsRemoval(of: closed, by: 9))
+        let held = try returned(closed, hint: false)
+        let released = try returned(closed, hint: true)
+        XCTAssertFalse(held.canManageListing(as: 9, target: "DELETE"))
+        XCTAssertFalse(held.permitsRemoval(of: closed, by: 9))
+        XCTAssertFalse(released.permitsRemoval(of: held, by: 9))
+        XCTAssertTrue(released.permitsRemoval(of: closed, by: 9))
+        XCTAssertFalse(released.permitsRemoval(of: closed, by: 10))
+        XCTAssertFalse(released.permitsRemoval(of: item("SOLD", mine: true, version: 4), by: 9))
+        XCTAssertFalse(released.permitsRemoval(of: item("SOLD", mine: true, id: 7), by: 9))
+        XCTAssertFalse(released.permitsRemoval(of: item("LISTED", mine: true), by: 9))
+        for value in [item("SOLD"), item("RESERVED",mine:true), item("REMOVED",mine:true)] {
+            XCTAssertFalse(try returned(value, hint:true).canManageListing(as: 9, target:"DELETE"))
+        }
+    }
+
     func testEditAndStatusEffectsAreDistinct() {
         XCTAssertTrue(item("LISTED").editNotice(price:46000).contains("更新后的物品信息"))
         XCTAssertTrue(item("LISTED").editNotice(price:0).contains("免费送"))

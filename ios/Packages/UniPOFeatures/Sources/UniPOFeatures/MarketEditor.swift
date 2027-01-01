@@ -19,6 +19,7 @@ struct MarketEditor: View {
     @State private var lastAskingPrice: String?
     @State private var selection = [PhotosPickerItem]()
     @State private var busy = false
+    @State private var sendingPhotos = false
     @State private var prompt = false
     @State private var confirming = false
     @State private var discard = false
@@ -197,6 +198,10 @@ struct MarketEditor: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
+                if sendingPhotos && active {
+                    UniPhotoTransfer(ready: draft.images.filter { $0.uploaded != nil }.count,
+                                     total: draft.images.count)
+                }
                 if let error {
                     Text(error).foregroundStyle(UniColor.danger).font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
@@ -331,6 +336,7 @@ struct MarketEditor: View {
     private func closeForIdentityChange() {
         guard page != nil else { return }
         page = nil
+        sendingPhotos = false
         draft = MarketDraft(nil)
         baseline = nil
         lastAskingPrice = nil
@@ -436,13 +442,15 @@ struct MarketEditor: View {
         guard !busy, canSubmit, let ticket = page, let value = CampusMoney.cents(draft.price) else { return }
         busy = true
         error = nil
-        defer { if ticket.isActive(page,in:auth) { busy = false } }
+        sendingPhotos = draft.images.contains { $0.uploaded == nil }
+        defer { if ticket.isActive(page,in:auth) { busy = false; sendingPhotos = false } }
         do {
             var current = draft
             for n in current.images.indices where current.images[n].uploaded == nil {
                 guard let bytes = current.images[n].jpeg else { throw URLError(.cannotDecodeContentData) }
                 let image = try await APIClient.shared.uploadImage(data:bytes,purpose:"market",expectedRevision:ticket.revision)
                 guard ticket.isActive(page,in:auth) else { return }
+                guard image.id > 0 else { throw URLError(.cannotParseResponse) }
                 current.images[n].uploaded = image.id
                 draft = current
             }

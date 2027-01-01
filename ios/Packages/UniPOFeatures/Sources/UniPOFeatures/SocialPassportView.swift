@@ -14,6 +14,10 @@ struct SocialPassportView: View {
     @State private var saving=false
     @State private var signing = false
     @State private var checkReceipt = 0
+    // The check-in response has no calendar date or total days. While a fresh
+    // passport is unavailable this receipt can describe only that one write.
+    @State private var confirmedCheck: (uid: String, previousDay: String, gained: Int)?
+    @State private var readDay = StudyClock.day(Date())
     @State private var reward=0
     @State private var opened: CheckPin?
     @State private var revision=0
@@ -21,17 +25,19 @@ struct SocialPassportView: View {
     @State private var display=false
     @State private var owner: TeamViewer?
     private var currentBook: SocialPassport? {
-        guard owner == TeamViewer(auth), auth.isAuthenticated, value?.card.uid == auth.profile?.publicUid else { return nil }
+        guard owner == TeamViewer(auth), auth.isAuthenticated, value?.card.uid == auth.profile?.publicUid,
+              readDay == StudyClock.day(Date()), signing || confirmedCheck == nil else { return nil }
         return value
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:13) {
-                if let issue {
+                if let issue, confirmedCheck == nil {
                     Button { Task { await load() } } label: {
                         Label(issue, systemImage:"arrow.clockwise").font(.footnote)
                     }
+                    .disabled(saving)
                 }
                 if let value = currentBook {
                     PassportHeader(book:value,reward:reward)
@@ -39,6 +45,9 @@ struct SocialPassportView: View {
                     daily(value)
                     gallery(value)
                     settings(value)
+                } else if let receipt = confirmedCheck, owner == TeamViewer(auth), auth.isAuthenticated,
+                          receipt.uid == auth.profile?.publicUid {
+                    receiptSummary(gained: receipt.gained)
                 } else if issue == nil { UniBusy().frame(maxWidth:.infinity).padding(60) }
             }.padding(.horizontal,16).frame(maxWidth:680).frame(maxWidth:.infinity)
         }
@@ -78,6 +87,7 @@ struct SocialPassportView: View {
         }
         .refreshable { await load() }
         .task(id:TeamViewer(auth)) {
+            guard !Task.isCancelled else { return }
             let viewer = TeamViewer(auth)
             if owner != viewer {
                 reward = owner == nil ? initialReward : 0
@@ -85,12 +95,39 @@ struct SocialPassportView: View {
                 owner=viewer
                 signing = false
                 checkReceipt = 0
+                confirmedCheck = nil
                 value=nil; issue=nil; calendar=false; display=false; opened=nil; saving=false
             }
-            if !saving { await load() }
+            await load()
         }
-        .onChange(of:phase) { _, new in if new == .active && !saving { Task { await load() } } }
-        .sensoryFeedback(.success,trigger:reward) { a,b in b>0 && a != b }
+        .onChange(of:phase) { _, new in
+            if new == .active { Task { await load() } }
+            else { revision += 1 }
+        }
+        .task(id: phase) { await watchDayChange() }
+        .sensoryFeedback(.success,trigger:checkReceipt) { old, new in new > old && phase == .active }
+    }
+
+    private func receiptSummary(gained: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("签到已记录", systemImage: "checkmark.circle.fill")
+                .font(.headline).foregroundStyle(UniColor.ink)
+            if gained > 0 {
+                Text("本次 +\(gained) 经验").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(UniColor.warmLabel).monospacedDigit()
+            }
+            if saving {
+                UniBusy("正在更新名片")
+            } else {
+                Text("刷新名片后查看签到日历和连续天数。")
+                    .font(.footnote).foregroundStyle(UniColor.secondary)
+                Button { Task { await load() } } label: {
+                    Label("刷新名片", systemImage: "arrow.clockwise").frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("passport.retry")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(16).uniInsetCard(.sun, radius: 21)
     }
 
     private func unavailable(_ close: @escaping () -> Void) -> some View {
@@ -105,7 +142,7 @@ struct SocialPassportView: View {
         let large = typeSize >= .xxLarge
         let layout = large ? AnyLayout(VStackLayout(alignment:.leading,spacing:12))
                            : AnyLayout(HStackLayout(spacing:12))
-        let gained = book.days.first { $0.date == book.today }?.xp ?? reward
+        let gained = book.days.first { $0.date == book.today }?.xp ?? 0
         return VStack(spacing:10) {
             layout {
                 HStack(spacing:10) {
@@ -314,40 +351,89 @@ struct SocialPassportView: View {
         return UniSelectionField("校园认证", selection: selected, [(Int64(0), "不展示")] + credentials)
     }
 
-    @MainActor private func load() async {
-        guard owner == TeamViewer(auth), auth.isAuthenticated, let uid=auth.profile?.publicUid else {
+    @MainActor private func watchDayChange() async {
+        guard phase == .active else { return }
+        while !Task.isCancelled, let day = StudyClock.calendar.dateInterval(of: .day, for: Date()) {
+            do { try await Task.sleep(for: .seconds(max(0.2, day.end.timeIntervalSinceNow + 0.2))) }
+            catch { return }
+            guard !Task.isCancelled, phase == .active else { return }
+            if readDay != StudyClock.day(Date()) { await load() }
+        }
+    }
+
+    @MainActor private func load(afterWrite: Bool = false) async {
+        let viewer = TeamViewer(auth)
+        guard owner == viewer, phase == .active, !Task.isCancelled, !saving || afterWrite else { return }
+        guard auth.isAuthenticated, let uid=auth.profile?.publicUid else {
             value=nil; issue="请先登录，再查看名片。"; return
         }
         revision+=1
         let stamp=revision
+        let requestedDay = StudyClock.day(Date())
         do {
-            let result=try await APIClient.shared.socialPassport()
-            guard stamp==revision, owner == TeamViewer(auth), uid==auth.profile?.publicUid, !Task.isCancelled else { return }
-            guard result.card.uid==uid else { throw URLError(.cannotParseResponse) }
+            var result = try await APIClient.shared.socialPassport()
+            guard stamp == revision, viewer == TeamViewer(auth), owner == viewer,
+                  uid == auth.profile?.publicUid, !Task.isCancelled else { return }
+            if requestedDay != StudyClock.day(Date()) && result.today == requestedDay {
+                result = try await APIClient.shared.socialPassport()
+                guard stamp == revision, viewer == TeamViewer(auth), owner == viewer,
+                      uid == auth.profile?.publicUid, !Task.isCancelled else { return }
+            }
+            let now = StudyClock.day(Date())
+            guard result.card.uid == uid, StudyClock.date(result.today) != nil,
+                  readDay == now || result.today != readDay else {
+                throw URLError(.cannotParseResponse)
+            }
+            if let value, value.today == result.today, value.checkedInToday, !result.checkedInToday {
+                throw URLError(.cannotParseResponse)
+            }
+            if let receipt = confirmedCheck {
+                guard receipt.uid == uid, result.today > receipt.previousDay ||
+                        (result.today == receipt.previousDay && result.checkedInToday) else {
+                    throw URLError(.cannotParseResponse)
+                }
+                let sameDay = result.today == receipt.previousDay
+                reward = sameDay && signing ? receipt.gained : 0
+                if sameDay && signing { checkReceipt += 1 }
+                confirmedCheck = nil
+            } else if !result.checkedInToday || (value != nil && value?.today != result.today) {
+                reward = 0
+            }
+            readDay = now
             issue=nil
             withAnimation(reduce ? nil : UniMotion.transition) { value=result }
         } catch {
-            if stamp==revision, !Task.isCancelled { issue=error.localizedDescription }
+            guard stamp == revision, viewer == TeamViewer(auth), owner == viewer,
+                  uid == auth.profile?.publicUid, !Task.isCancelled else { return }
+            if confirmedCheck != nil || teamNeedsReview(error) { value = nil }
+            issue = error.localizedDescription
         }
     }
     @MainActor private func check() async {
         let viewer=TeamViewer(auth)
-        guard !saving, viewer == owner, phase == .active, currentBook?.checkedInToday == false,
-              let uid=auth.profile?.publicUid else { return }
+        guard !saving, confirmedCheck == nil, viewer == owner, phase == .active,
+              let book = currentBook, !book.checkedInToday, let profile = auth.profile else { return }
+        let uid = profile.publicUid
+        revision += 1
+        issue = nil
         signing = true
         saving = true
         defer { if owner == viewer { saving = false; signing = false } }
         do {
             let result=try await APIClient.shared.dailyCheck()
             guard viewer == TeamViewer(auth), owner == viewer, uid==auth.profile?.publicUid else { return }
-            guard uid == result.profile.publicUid, result.checkedInToday, result.profile.id == viewer.user else {
+            guard uid == result.profile.publicUid, result.checkedInToday, result.profile.id == viewer.user,
+                  result.profile.schoolId == viewer.school, result.xpGained >= 0 else {
                 throw URLError(.cannotParseResponse)
             }
-            auth.applyProfile(result.profile)
-            checkReceipt += 1
-            reward=result.xpGained
-            await load()
-        } catch { if owner == viewer && viewer == TeamViewer(auth) { issue=error.localizedDescription } }
+            if auth.profile == profile { auth.applyProfile(result.profile) }
+            confirmedCheck = (uid, book.today, result.xpGained)
+            await load(afterWrite: true)
+        } catch {
+            guard owner == viewer, viewer == TeamViewer(auth), uid == auth.profile?.publicUid else { return }
+            if readDay != StudyClock.day(Date()) { await load(afterWrite: true) }
+            if owner == viewer && viewer == TeamViewer(auth) { issue=error.localizedDescription }
+        }
     }
     private func update(_ book:SocialPassport,_ edit:(inout SocialPassport.Display)->Void) {
         let viewer=TeamViewer(auth)
@@ -370,11 +456,13 @@ struct SocialPassportView: View {
                 let updated=try await APIClient.shared.saveDisplay(choice)
                 guard viewer == TeamViewer(auth), owner == viewer else { return }
                 guard updated.card.uid==auth.profile?.publicUid else { throw URLError(.cannotParseResponse) }
+                if readDay != StudyClock.day(Date()) { await load(afterWrite: true); return }
+                if updated.today != book.today || !updated.checkedInToday { reward = 0 }
                 issue=nil; revision+=1
                 withAnimation(reduce ? nil : UniMotion.transition) { value=updated }
             } catch {
                 guard viewer == TeamViewer(auth), owner == viewer else { return }
-                await load()
+                await load(afterWrite: true)
                 if owner == viewer && viewer == TeamViewer(auth) { issue=error.localizedDescription }
             }
         }

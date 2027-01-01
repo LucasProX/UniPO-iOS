@@ -503,7 +503,23 @@ struct MarketProduct: View {
         work {
             guard self.item?.version == item.version, self.item?.id == item.id else { return }
             if action == .delete {
-                try await APIClient.shared.deleteMarketItem(item.id, version:item.version, expectedRevision:auth.authenticationRevision)
+                let revision = auth.authenticationRevision
+                let latest = try await APIClient.shared.marketItem(item.id, expectedRevision: revision)
+                guard !Task.isCancelled, phase == .active, identity == visitor, presentation == lifetime,
+                      readFor == visitor, self.item?.id == item.id, self.item?.version == item.version else { return }
+                guard latest.permitsRemoval(of: item, by: auth.profile?.id) else {
+                    problem = latest.canDelete == false ? "这件闲置暂时无法删除。" : "商品已更新，请重新核对后再操作。"
+                    reload += 1
+                    return
+                }
+                do {
+                    try await APIClient.shared.deleteMarketItem(item.id, version: item.version, expectedRevision: revision)
+                } catch APIError.server(_, _, 409) {
+                    guard phase == .active, identity == visitor, presentation == lifetime, readFor == visitor else { return }
+                    problem = item.status == "SOLD" ? "这件闲置暂时无法删除。" : "商品已更新，请重新核对后再操作。"
+                    reload += 1
+                    return
+                }
                 guard phase == .active, identity == visitor, presentation == lifetime, readFor == visitor,
                       self.item?.id == item.id, self.item?.version == item.version else { return }
                 NotificationCenter.default.post(name: .marketChanged, object: id)

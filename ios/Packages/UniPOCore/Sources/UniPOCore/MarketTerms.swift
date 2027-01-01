@@ -121,7 +121,7 @@ public extension MarketItem {
     }
 
     func canDelete(viewer: Int64?, checked: Bool, deal: MarketMeeting?) -> Bool {
-        guard mine, seller.id == viewer, seller.id > 0 else { return false }
+        guard mine, seller.id == viewer, seller.id > 0, canDelete != false else { return false }
         if editable { return true }
         guard status == "SOLD", checked else { return false }
         guard let deal else { return true } // Marked sold without a campus handover.
@@ -141,9 +141,14 @@ public extension MarketItem {
         case "LISTED": return status == "OFFLINE" || status == "RESERVED"
         case "OFFLINE": return status == "LISTED"
         case "SOLD": return status == "LISTED" || status == "OFFLINE" || status == "RESERVED"
-        case "DELETE": return editable || status == "SOLD"
+        case "DELETE": return canDelete != false && (editable || status == "SOLD")
         default: return false
         }
+    }
+
+    func permitsRemoval(of confirmed: MarketItem, by viewer: Int64?) -> Bool {
+        id == confirmed.id && version == confirmed.version && status == confirmed.status &&
+        confirmed.canManageListing(as: viewer, target: "DELETE") && canManageListing(as: viewer, target: "DELETE")
     }
 
     func saleNotice(_ target: String) -> String {

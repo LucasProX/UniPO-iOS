@@ -5,6 +5,28 @@ import XCTest
 final class TrialCommunityTests: XCTestCase {
     private struct Cards: Decodable { let items: [StudentPlate] }
 
+    func testFollowAcknowledgesBothMethodsAndProfileReportsActualRelationship() throws {
+        let c = TrialCampus(directory: nil)
+        let session = try c.activate(1)
+        let user = "users/QY102"
+        let path = user + "/follow"
+        let original: PublicUserProfile = try request(c, session, user)
+        XCTAssertTrue(original.following)
+        XCTAssertThrowsError(try request(c, session, path, "GET") as Bool)
+        XCTAssertThrowsError(try request(c, session, "users/QY101/follow", "POST") as Bool)
+        for method in ["DELETE", "DELETE", "POST", "POST"] {
+            let accepted: Bool = try request(c, session, path, method)
+            XCTAssertTrue(accepted)
+            let updated: PublicUserProfile = try request(c, session, user)
+            XCTAssertEqual(updated.following, method == "POST")
+            XCTAssertEqual(updated.followedBy, original.followedBy)
+            XCTAssertEqual(updated.stats.followers, original.stats.followers - (method == "DELETE" ? 1 : 0))
+        }
+        let _: BlockStatusView = try request(c, session, user + "/block", "POST")
+        XCTAssertThrowsError(try request(c, session, path, "POST") as Bool)
+        XCTAssertFalse(c.follows(1, 2))
+    }
+
     func testPrivateGradeAndLevelSurviveUpgradeWithoutRemovingOwnerValues() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:dir) }
@@ -490,9 +512,232 @@ final class TrialCommunityTests: XCTestCase {
         let again = try c.activate(2)
         XCTAssertThrowsError(try request(c, again, "messages/conversations", "POST", source) as ConversationView)
         let saved: CommunityPage<MarketMeeting> = try request(c, again, "market/meetings")
-        XCTAssertEqual(saved.items.first?.status,"REQUESTED")
+        XCTAssertEqual(saved.items.first?.status,"CANCELLED")
+        XCTAssertEqual(saved.items.first?.id,805)
         let summary: ExchangeSummary = try request(c, again, "market/summary")
         XCTAssertEqual([summary.needsReply,summary.toMeet,summary.toReceive],[0,0,0])
+    }
+
+    private func legacyMarketRow(_ c: TrialCampus, _ status: String, id: Int64 = 805,
+                                 buyer: Int64 = 2) -> TrialRow {
+        ["id":id, "itemId":802, "sellerId":1, "buyerId":buyer, "title":"高数上下册，附错题笔记",
+         "priceCents":1800, "listingCents":1800, "status":status, "proposedBySeller":false,
+         "revision":1, "place":"北区一食堂门口", "meetAt":c.iso(-86400)]
+    }
+
+    func testReservedSaleSettlesHistoryAndNeverInventsAReceipt() throws {
+        let c = TrialCampus(directory:nil)
+        let seller = try c.activate(1)
+        c.change("trialItems",id:802) { $0["status"] = "RESERVED" }
+        c.state["trialMeetings"] = [legacyMarketRow(c,"ACCEPTED"),legacyMarketRow(c,"REQUESTED",id:806,buyer:3)]
+        let sold: MarketItem = try request(c,seller,"market/items/802/status","PUT",["status":"SOLD","version":1])
+        XCTAssertEqual(sold.canDelete,false)
+        XCTAssertEqual(c.trFind("trialMeetings",805)?.trText("status"),"COMPLETED")
+        XCTAssertEqual(c.trFind("trialMeetings",806)?.trText("status"),"CANCELLED")
+        XCTAssertNil(c.trFind("trialMeetings",805)?["receivedAt"])
+        let buyer = try c.activate(2)
+        let listing: MarketItem = try request(c,buyer,"market/items/802")
+        XCTAssertEqual(listing.canDelete,false)
+        let chat: MessagePage = try request(c,buyer,"messages/conversations/881/messages/page")
+        let source = try XCTUnwrap(chat.items.first { $0.id == 891 }?.source)
+        XCTAssertEqual(MediaURL.localID(source.thumbnailUrl),502)
+        let photo = try XCTUnwrap(URL(string:"/api/media/502/content",relativeTo:TrialEnvironment.localURL)?.absoluteURL)
+        XCTAssertEqual(try c.download(photo,token:buyer.token).0,try TrialMedia.scene("book").0)
+        let other = try c.activate(3)
+        XCTAssertThrowsError(try request(c,other,"market/items/802") as MarketItem)
+        XCTAssertThrowsError(try c.download(photo,token:other.token))
+        c.state["blocks"] = [["from":2,"to":1]]
+        let owner = try c.activate(1)
+        let visible: CommunityPage<MarketMeeting> = try request(c,owner,"market/meetings")
+        XCTAssertFalse(visible.items.contains { $0.id == 805 })
+        let copy: MarketItem = try request(c,owner,"market/items/802")
+        XCTAssertEqual(copy.canDelete,false)
+        let version = ["version":String(sold.version)]
+        XCTAssertThrowsError(try request(c,owner,"market/items/802","DELETE",[:],version) as Bool)
+        c.state["blocks"] = [TrialRow]()
+        c.change("trialMeetings",id:805) { $0["receivedAt"] = c.iso() }
+        let complete: MarketItem = try request(c,owner,"market/items/802")
+        XCTAssertEqual(complete.canDelete,true)
+        let removed: Bool = try request(c,owner,"market/items/802","DELETE",[:],version)
+        XCTAssertTrue(removed)
+        XCTAssertThrowsError(try request(c,owner,"market/items/802") as MarketItem)
+        let mine: CommunityPage<MarketItem> = try request(c,owner,"market/items","GET",[:],["mode":"mine"])
+        XCTAssertFalse(mine.items.contains { $0.id == 802 })
+        let history: CommunityPage<MarketMeeting> = try request(c,owner,"market/meetings")
+        XCTAssertEqual(history.items.first { $0.id == 805 }?.status,"COMPLETED")
+        XCTAssertNotNil(history.items.first { $0.id == 805 }?.receivedAt)
+    }
+
+    func testReservedRelistRequiresOneMatchingRecordAndRetainsHistory() throws {
+        let c = TrialCampus(directory:nil)
+        let seller = try c.activate(1)
+        c.change("trialItems",id:802) { $0["status"] = "RESERVED" }
+        let current: MarketItem = try request(c,seller,"market/items/802")
+        XCTAssertEqual(current.canDelete,false)
+        let input: TrialRow = ["status":"LISTED","version":1]
+        XCTAssertThrowsError(try request(c,seller,"market/items/802/status","PUT",input) as MarketItem)
+        c.state["trialMeetings"] = [legacyMarketRow(c,"ACCEPTED"),legacyMarketRow(c,"ACCEPTED",id:806,buyer:3)]
+        XCTAssertThrowsError(try request(c,seller,"market/items/802/status","PUT",input) as MarketItem)
+        XCTAssertEqual(c.trFind("trialItems",802)?.trNum("version"),1)
+        c.change("trialMeetings",id:806) { $0["status"] = "DECLINED" }
+        c.state["blocks"] = [["from":1,"to":2]]
+        let relisted: MarketItem = try request(c,seller,"market/items/802/status","PUT",input)
+        XCTAssertEqual(relisted.status,"LISTED")
+        XCTAssertEqual(relisted.canDelete,true)
+        XCTAssertEqual(c.trFind("trialMeetings",805)?.trText("status"),"CANCELLED")
+        XCTAssertEqual(c.trFind("trialMeetings",806)?.trText("status"),"DECLINED")
+        XCTAssertEqual(c.rows("trialMeetings").count,2)
+    }
+
+    func testInactiveItemRechecksFavoritesAndBothPhotoSizes() throws {
+        let c = TrialCampus(directory:nil)
+        let buyer = try c.activate(2)
+        let path = "messages/conversations/881/messages/page"
+        let listed: MessagePage = try request(c,buyer,path)
+        let source = try XCTUnwrap(listed.items.first { $0.id == 891 }?.source)
+        XCTAssertEqual(source.itemNote,"轻微使用 · 教材书籍")
+        XCTAssertEqual(source.thumbnailUrl,"/api/media/502/content?size=360")
+        let full = try XCTUnwrap(URL(string:"/api/media/502/content",relativeTo:TrialEnvironment.localURL)?.absoluteURL)
+        let thumb = try XCTUnwrap(URL(string:try XCTUnwrap(source.thumbnailUrl),relativeTo:TrialEnvironment.localURL)?.absoluteURL)
+        XCTAssertThrowsError(try c.download(full,token:nil))
+        XCTAssertThrowsError(try c.download(thumb,token:nil))
+        let owner = try c.activate(1)
+        let _: MarketItem = try request(c,owner,"market/items/802/status","PUT",["status":"OFFLINE","version":1])
+        let student = try c.activate(2)
+        XCTAssertThrowsError(try request(c,student,"market/items/802") as MarketItem) {
+            XCTAssertTrue(MarketItem.lostAccess($0))
+        }
+        let history: MessagePage = try request(c,student,path)
+        let prior = try XCTUnwrap(history.items.first { $0.id == 891 }?.source)
+        XCTAssertEqual(prior.title,source.title)
+        XCTAssertEqual(prior.priceCents,source.priceCents)
+        XCTAssertNil(prior.thumbnailUrl)
+        XCTAssertNil(prior.itemNote)
+        let saved = try c.activate(5)
+        let offline: MarketItem = try request(c,saved,"market/items/802")
+        XCTAssertTrue(offline.favorite)
+        XCTAssertThrowsError(try c.download(full,token:saved.token))
+        XCTAssertThrowsError(try c.download(thumb,token:saved.token))
+        let seller = try c.activate(1)
+        let sold: MarketItem = try request(c,seller,"market/items/802/status","PUT",["status":"SOLD","version":offline.version])
+        XCTAssertEqual(sold.canDelete,true)
+        let favorite = try c.activate(5)
+        XCTAssertNoThrow(try c.download(full,token:favorite.token))
+        XCTAssertNoThrow(try c.download(thumb,token:favorite.token))
+        let _: MarketItem = try request(c,favorite,"market/items/802/favorite","PUT",[:],["enabled":"false"])
+        XCTAssertThrowsError(try c.download(full,token:favorite.token))
+        XCTAssertThrowsError(try c.download(thumb,token:favorite.token))
+        XCTAssertThrowsError(try request(c,favorite,"market/items/802") as MarketItem)
+    }
+
+    func testTrialListingChecksSourceAtCreationAndAgainAtSend() throws {
+        let c = TrialCampus(directory:nil)
+        let owner = try c.activate(1)
+        let outgoing: TrialRow = ["peerUid":"QY102","sourceType":"MARKET","sourceId":802]
+        XCTAssertThrowsError(try request(c,owner,"messages/conversations","POST",outgoing) as ConversationView)
+        c.state["trialMeetings"] = [legacyMarketRow(c,"REQUESTED")]
+        let existing: ConversationView = try request(c,owner,"messages/conversations","POST",outgoing)
+        XCTAssertEqual(existing.draftSource?.id,802)
+        let buyer = try c.activate(2)
+        let source: TrialRow = ["peerUid":"QY101","sourceType":"MARKET","sourceId":802]
+        let thread: ConversationView = try request(c,buyer,"messages/conversations","POST",source)
+        let message: TrialRow = ["sourceType":"MARKET","sourceId":802,"expectedSourcePriceCents":1800,
+                                 "clientMessageId":"old-price","content":"请问现在多少钱？"]
+        let path = "messages/conversations/\(thread.id)/messages"
+        let seller = try c.activate(1)
+        let draft: TrialRow = ["title":"高数上下册修订版","priceCents":1700,"description":"错题本也附上",
+                               "category":"教材书籍","condition":"轻微使用","imageIds":[502],
+                               "handover":"校内面交","location":"校内","version":1]
+        let edited: MarketItem = try request(c,seller,"market/items/802","PUT",draft)
+        XCTAssertEqual(c.trFind("trialMeetings",805)?.trText("status"),"CANCELLED")
+        let again = try c.activate(2)
+        XCTAssertThrowsError(try request(c,again,path,"POST",message) as MessageView)
+        let renewed: ConversationView = try request(c,again,"messages/conversations","POST",source)
+        XCTAssertEqual(renewed.draftSource?.priceCents,1700)
+        let sellerAgain = try c.activate(1)
+        let _: MarketItem = try request(c,sellerAgain,"market/items/802/status","PUT",["status":"SOLD","version":edited.version])
+        let after = try c.activate(2)
+        var current = message
+        current["expectedSourcePriceCents"] = 1700
+        XCTAssertThrowsError(try request(c,after,path,"POST",current) as MessageView)
+        XCTAssertThrowsError(try request(c,after,"messages/conversations","POST",source) as ConversationView)
+        let history: MessagePage = try request(c,after,path + "/page")
+        let prior = try XCTUnwrap(history.items.first { $0.id == 891 }?.source)
+        XCTAssertEqual(prior.priceCents,1800)
+        XCTAssertEqual(prior.title,"高数上下册，附错题笔记")
+        XCTAssertNil(prior.thumbnailUrl)
+    }
+
+    func testTrialMarketUploadPhotosAndWatchDoNotLeakAcrossBlockOrSchool() throws {
+        let c = TrialCampus(directory:nil)
+        let owner = try c.activate(1)
+        let bytes = Data([255,216,255,224,0,1,255,217])
+        let photo: UploadResponse = try request(c,owner,"media/upload","POST",["data":bytes],["purpose":"market"])
+        let create: TrialRow = ["title":"教材练习册","priceCents":1300,"category":"教材书籍","description":"单册",
+                                "condition":"轻微使用","handover":"校内面交","location":"校内",
+                                "expectedSchoolId":1,"imageIds":[photo.id]]
+        let item: MarketItem = try request(c,owner,"market/items","POST",create)
+        XCTAssertEqual(item.canDelete,true)
+        let student = try c.activate(2)
+        let original = try XCTUnwrap(URL(string:c.trMediaPath(photo.id),relativeTo:TrialEnvironment.localURL)?.absoluteURL)
+        let thumb = try XCTUnwrap(URL(string:c.trMediaPath(photo.id) + "?size=360",relativeTo:TrialEnvironment.localURL)?.absoluteURL)
+        XCTAssertEqual(try c.download(original,token:student.token).0,bytes)
+        XCTAssertEqual(try c.download(thumb,token:student.token).0,bytes)
+        let watch: MarketWatch = try request(c,student,"market/watches","POST",["itemId":item.id,"maxCents":1100])
+        XCTAssertEqual(watch.itemTitle,item.title)
+        let source: TrialRow = ["peerUid":"QY101","sourceType":"MARKET","sourceId":item.id]
+        let chat: ConversationView = try request(c,student,"messages/conversations","POST",source)
+        XCTAssertEqual(MediaURL.localID(chat.draftSource?.thumbnailUrl),photo.id)
+        c.state["blocks"] = [["from":1,"to":2]]
+        XCTAssertThrowsError(try c.download(original,token:student.token))
+        XCTAssertThrowsError(try c.download(thumb,token:student.token))
+        XCTAssertThrowsError(try request(c,student,"messages/conversations","POST",source) as ConversationView)
+        let board: MarketWatchBoard = try request(c,student,"market/watches")
+        XCTAssertNil(board.items.first?.itemTitle)
+        c.state["blocks"] = [TrialRow]()
+        c.change("people",id:1) { $0["schoolId"] = 2 }
+        let listing: CommunityPage<MarketItem> = try request(c,student,"market/items")
+        XCTAssertFalse(listing.items.contains { $0.id == item.id || $0.id == 802 })
+        XCTAssertThrowsError(try request(c,student,"market/items/\(item.id)") as MarketItem)
+        XCTAssertThrowsError(try c.download(original,token:student.token))
+        XCTAssertThrowsError(try c.download(thumb,token:student.token))
+        c.change("people",id:1) { $0["schoolId"] = 1 }
+        let seller = try c.activate(1)
+        let _: MarketItem = try request(c,seller,"market/items/\(item.id)/status","PUT",["version":item.version,"status":"SOLD"])
+        let participant = try c.activate(2)
+        XCTAssertThrowsError(try c.download(thumb,token:participant.token))
+        let originalRow = try XCTUnwrap(c.trFind("trialItems",item.id))
+        XCTAssertEqual(originalRow.trIDs("imageIds"),[photo.id])
+    }
+
+    func testLegacyNotificationsAndParticipationDoNotGrantPrivateCovers() throws {
+        let c = TrialCampus(directory:nil)
+        let buyer = try c.activate(2)
+        c.change("trialItems",id:802) { $0["status"] = "SOLD" }
+        c.state["trialMeetings"] = [legacyMarketRow(c,"REQUESTED")]
+        let legacy: TrialRow = ["id":897,"userId":2,"category":"SYSTEM","type":"MARKET_MEET",
+                                "title":"旧版时间确认","body":"旧版地点","read":false,
+                                "target":"unipo://market/802/meetings","createdAt":c.iso()]
+        c.trPut("trialNotifications",legacy)
+        let page: AppNotificationPage = try request(c,buyer,"notifications")
+        let notice = try XCTUnwrap(page.items.first { $0.id == 897 })
+        XCTAssertEqual(notice.destination,.market(802))
+        XCTAssertEqual(notice.title,"闲置状态更新")
+        XCTAssertFalse(notice.body.contains("旧版"))
+        let item: MarketItem = try request(c,buyer,"market/items/802")
+        XCTAssertEqual(item.status,"SOLD")
+        XCTAssertThrowsError(try c.photo(502,authenticated:true))
+        let history: MessagePage = try request(c,buyer,"messages/conversations/881/messages/page")
+        XCTAssertNil(history.items.first { $0.id == 891 }?.source?.thumbnailUrl)
+        let source: TrialRow = ["peerUid":"QY101","sourceType":"MARKET","sourceId":802]
+        XCTAssertThrowsError(try request(c,buyer,"messages/conversations","POST",source) as ConversationView)
+        c.change("trialMeetings",id:805) { $0["status"] = "CANCELLED" }
+        let updated: AppNotificationPage = try request(c,buyer,"notifications")
+        let inaccessible = try XCTUnwrap(updated.items.first { $0.id == 897 })
+        XCTAssertNil(inaccessible.destination)
+        XCTAssertEqual(inaccessible.type,"MARKET")
+        XCTAssertFalse(inaccessible.body.contains("旧版"))
+        XCTAssertThrowsError(try request(c,buyer,"market/items/802") as MarketItem)
     }
 
     func testImageRequiresCorrectPurposeAndCurrentMembership() throws {

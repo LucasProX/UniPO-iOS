@@ -128,6 +128,8 @@ private struct UniDatePage: View {
     @State private var panel: DatePanel
     @State private var gridTime = false
     @State private var invalidLocalTime = false
+    @State private var wheelDrags: Set<UUID> = []
+    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -157,6 +159,8 @@ private struct UniDatePage: View {
     }
 
     private var valid: Bool { allowed && original == selection && window.bounds.contains(draft) }
+    private var usingWheel: Bool { panel != .day && !gridTime && phase == .active }
+    private var mayFinish: Bool { valid && !invalidLocalTime && phase == .active && wheelDrags.isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -168,14 +172,15 @@ private struct UniDatePage: View {
                     VStack(alignment: .leading, spacing: 15) {
                         heading.id("start")
                         if panel == .day {
-                        UniMonthCalendar(selection: $draft, window: window,
-                                         preserveTime: parts.contains(.hourAndMinute),
-                                         invalidTime: $invalidLocalTime)
+                            UniMonthCalendar(selection: $draft, window: window,
+                                             preserveTime: parts.contains(.hourAndMinute),
+                                             invalidTime: $invalidLocalTime)
                         } else {
                             if gridTime {
                                 digits
                             } else {
-                                UniTimeWheel(draft: $draft, window: window, invalidTime: $invalidLocalTime)
+                                UniTimeWheel(draft: $draft, window: window, invalidTime: $invalidLocalTime,
+                                             drags: $wheelDrags)
                             }
                             Button {
                                 withAnimation(reduced ? nil : UniMotion.change) {
@@ -204,6 +209,12 @@ private struct UniDatePage: View {
             }
         }
         .background(UniColor.surface)
+        // A wheel may still be decelerating during a panel transition. Retire
+        // both gestures before any late delegate event can write the draft.
+        .onChange(of: usingWheel) { _, visible in
+            if !visible { wheelDrags.removeAll() }
+        }
+        .onDisappear { wheelDrags.removeAll() }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if modal {
@@ -211,10 +222,10 @@ private struct UniDatePage: View {
             }
             UniTopItem(placement: .confirmationAction) {
                 Button("完成") {
-                    guard valid, !invalidLocalTime else { return }
+                    guard mayFinish else { return }
                     selection = draft
                     dismiss()
-                }.disabled(!valid || invalidLocalTime)
+                }.disabled(!mayFinish)
             }
         }
     }

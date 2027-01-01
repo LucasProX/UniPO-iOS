@@ -856,14 +856,14 @@ extension TrialCampus {
         var card: TrialRow = ["url": url]
         switch target {
         case .market(let id):
-            guard let item = trFind("trialItems", id), !blocked(item.trNum("sellerId")),
+            guard let item = trFind("trialItems", id), trMarketVisibleSeller(item),
                   ["LISTED", "RESERVED"].contains(item.trText("status")) else { return nil }
             card["kind"] = "MARKET"
             card["title"] = item["title"]
             card["detail"] = [item.trText("condition"), item.trText("handover")].joined(separator: " · ")
             card["priceCents"] = item["priceCents"]
             card["state"] = item["status"]
-            if let first = item.trIDs("imageIds").first { card["coverUrl"] = trMediaPath(first) }
+            if let first = trMarketCover(item) { card["coverUrl"] = trMediaPath(first) }
         case .channel(let id):
             guard let group = trFind("trialCircles", id), !blocked(group.trNum("ownerId")) else { return nil }
             card["kind"] = "CIRCLE"
@@ -912,8 +912,10 @@ extension TrialCampus {
         switch purpose {
         case "market":
             return rows("trialItems").contains { item in
-                item.trIDs("imageIds").contains(id) && !blocked(item.trNum("sellerId")) &&
-                    ["LISTED", "RESERVED"].contains(item.trText("status"))
+                guard trMarketVisibleSeller(item), item.trText("status") != "DELETED",
+                      item.trIDs("imageIds").contains(id) else { return false }
+                let owner = item.trNum("sellerId")
+                return (owner == who || trMarketCoverAllowed(item)) && trMarketImage(id, owner:owner)
             }
         case "circle":
             return rows("trialTopics").contains { topic in
@@ -939,14 +941,121 @@ extension TrialCampus {
 // MARK: - Marketplace
 
 extension TrialCampus {
+    /// Older fixtures predate schoolId. They were created in the original trial school.
+    private func trMarketVisibleSeller(_ item: TrialRow) -> Bool {
+        let school: Int64 = item["schoolId"] == nil ? 1 : item.trNum("schoolId")
+        guard item.trNum() > 0, school > 0, let seller = trialVisibleStudent(item.trNum("sellerId")) else { return false }
+        return seller.trNum("schoolId") == school
+    }
+
+    private func trMarketImage(_ image: Int64, owner: Int64) -> Bool {
+        // The four original photos belong only to their seeded sellers. Never
+        // treat a different demo scene or a circle/private upload as a product.
+        if (501...504).contains(image) {
+            let sellers: [Int64] = [6,1,7,3]
+            return sellers[Int(image - 501)] == owner
+        }
+        guard image > 0, let upload = trFind("photos", image) else { return false }
+        return upload.trNum("owner") == owner && upload.trText("purpose") == "market"
+    }
+
+    private func trMarketParticipation(_ item: TrialRow, buyer: Int64) -> [TrialRow] {
+        guard buyer > 0, buyer != item.trNum("sellerId") else { return [] }
+        return rows("trialMeetings").filter { row in
+            row.trNum("itemId") == item.trNum() && row.trNum("sellerId") == item.trNum("sellerId") &&
+            row.trNum("buyerId") == buyer && ["REQUESTED","ACCEPTED","COMPLETED"].contains(row.trText("status"))
+        }
+    }
+
+    func trMarketReadable(_ item: TrialRow) -> Bool {
+        guard trMarketVisibleSeller(item), item.trText("status") != "DELETED" else { return false }
+        if item.trNum("sellerId") == who { return true }
+        let status = item.trText("status")
+        if ["LISTED","RESERVED"].contains(status) { return true }
+        if !["OFFLINE","SOLD"].contains(status) { return false }
+        if item.trIDs("saved").contains(who) { return true }
+        return status == "SOLD" && !trMarketParticipation(item, buyer:who).isEmpty
+    }
+
+    // A saved, offline description does not grant photo access. A sold cover
+    // needs a completed purchase, ownership or a current favorite.
+    private func trMarketCoverAllowed(_ item: TrialRow) -> Bool {
+        let status = item.trText("status")
+        if ["LISTED","RESERVED"].contains(status) { return true }
+        guard status == "SOLD" else { return false }
+        if item.trNum("sellerId") == who || item.trIDs("saved").contains(who) { return true }
+        return trMarketParticipation(item,buyer:who).contains { $0.trText("status") == "COMPLETED" }
+    }
+
+    func trMarketCover(_ item: TrialRow) -> Int64? {
+        guard trMarketVisibleSeller(item), trMarketCoverAllowed(item),
+              let first = item.trIDs("imageIds").first, trMarketImage(first,owner:item.trNum("sellerId"))
+        else { return nil }
+        return first
+    }
+
+    /// Check a fresh draft and its eventual send separately. A seller cannot
+    /// attach an unsolicited listing to an unrelated student's conversation.
+    func trMarketCanAttach(_ item: TrialRow, peer: Int64) -> Bool {
+        guard peer != who, trialVisibleStudent(peer) != nil, trMarketVisibleSeller(item) else { return false }
+        let seller = item.trNum("sellerId")
+        guard seller == who || seller == peer else { return false }
+        let status = item.trText("status")
+        if seller == peer && status == "LISTED" { return true }
+        let history = trMarketParticipation(item,buyer:seller == who ? peer : who)
+        let state = history.max { $0.trNum() < $1.trNum() }?.trText("status")
+        switch status {
+        case "LISTED": return state == "REQUESTED" || state == "ACCEPTED"
+        case "RESERVED": return state == "ACCEPTED"
+        case "SOLD": return state == "COMPLETED"
+        default: return false
+        }
+    }
+
+    private func trMarketCanDelete(_ item: TrialRow) -> Bool {
+        let status = item.trText("status")
+        guard who == item.trNum("sellerId"), trMarketVisibleSeller(item) else { return false }
+        if status == "LISTED" || status == "OFFLINE" { return true }
+        guard status == "SOLD" else { return false }
+        // A buyer disappearing from the visible roster is not a receipt.
+        return !rows("trialMeetings").contains { row in
+            row.trNum("itemId") == item.trNum() && row.trText("status") == "COMPLETED" &&
+                ActivityTime.parse(row.trText("receivedAt")) == nil
+        }
+    }
+
+    /// Close only still-live rows when the seller changes the listing. Never
+    /// manufacture an offer, a buyer's receipt, an appointment or a reminder.
+    private func trSettleMarketHistory(_ item: TrialRow, target: String) throws {
+        var records = rows("trialMeetings")
+        let related = records.indices.filter { records[$0].trNum("itemId") == item.trNum() }
+        guard !related.isEmpty || item.trText("status") == "RESERVED" else { return }
+        let stamp = iso()
+        if item.trText("status") == "RESERVED" {
+            let confirmed = related.filter { records[$0].trText("status") == "ACCEPTED" }
+            guard confirmed.count == 1, let index = confirmed.first,
+                  records[index].trNum("sellerId") == item.trNum("sellerId"),
+                  records[index].trNum("buyerId") > 0, records[index].trNum("buyerId") != item.trNum("sellerId")
+            else { throw deny("这件物品的旧记录不完整，请核对后再操作") }
+            records[index]["status"] = target == "SOLD" ? "COMPLETED" : "CANCELLED"
+            records[index]["updatedAt"] = stamp
+        }
+        for index in related where records[index].trText("status") == "REQUESTED" {
+            records[index]["status"] = "CANCELLED"
+            records[index]["updatedAt"] = stamp
+        }
+        state["trialMeetings"] = records
+    }
+
     func trialItemView(_ row: TrialRow) -> TrialRow {
         var value = row
         let saved = row.trIDs("saved")
         value["favorite"] = saved.contains(who)
         value["favoriteCount"] = saved.count
         value["mine"] = row.trNum("sellerId") == who
+        value["canDelete"] = trMarketCanDelete(row)
         value["seller"] = person(row.trNum("sellerId"))
-        value["photos"] = trPhotos(row.trIDs("imageIds"))
+        value["photos"] = trPhotos(row.trIDs("imageIds").filter { trMarketImage($0,owner:row.trNum("sellerId")) })
         value["saved"] = nil
         return value
     }
@@ -962,10 +1071,16 @@ extension TrialCampus {
         return result
     }
     private func trialMeetingList() -> [TrialRow] {
-        rows("trialMeetings").filter {
-            let buyer = $0.trNum("buyerId"), seller = $0.trNum("sellerId")
-            return (buyer == who && !blocked(seller)) || (seller == who && !blocked(buyer))
-        }
+        rows("trialMeetings").filter { row in
+            let buyer = row.trNum("buyerId"), seller = row.trNum("sellerId")
+            guard buyer != seller, buyer == who || seller == who, trialVisibleStudent(buyer) != nil,
+                  let item = trFind("trialItems",row.trNum("itemId")), item.trNum("sellerId") == seller,
+                  trMarketVisibleSeller(item) else { return false }
+            let status = item.trText("status")
+            return !["DELETED","REMOVED"].contains(status) ||
+                ["CANCELLED","DECLINED"].contains(row.trText("status")) ||
+                (status == "DELETED" && row.trText("status") == "COMPLETED")
+        }.sorted { $0.trNum() > $1.trNum() }
     }
     private func trMeetMode(_ row: TrialRow, _ mode: String) -> Bool {
         let selling = row.trNum("sellerId") == who, status = row.trText("status")
@@ -980,7 +1095,12 @@ extension TrialCampus {
         }
     }
     private func trialMarket(_ r: TrialRequest) throws -> Any {
-        let items = rows("trialItems").filter { !blocked($0.trNum("sellerId")) }
+        guard trialVisibleStudent(who) != nil else { throw deny("请切换回当前学校后查看闲置") }
+        let items = rows("trialItems").filter {
+            trMarketVisibleSeller($0) && $0.trText("status") != "DELETED" &&
+                ($0.trText("status") != "REMOVED" || $0.trNum("sellerId") == who)
+        }
+        let missing = APIError.server(code:"NOT_FOUND", message:"这件闲置已不可见", status:404)
         let q = r.query, b = r.body
         switch r.trPart(1) {
         case "summary":
@@ -988,7 +1108,9 @@ extension TrialCampus {
                 items.filter { $0.trNum("sellerId") == who && $0.trText("status") == status }.count
             }
             return ["listed": count("LISTED"), "reserved": count("RESERVED"), "offline": count("OFFLINE"),
-                    "sold": count("SOLD"), "favorites": items.filter { $0.trIDs("saved").contains(who) }.count,
+                    "sold": count("SOLD"), "favorites": items.filter {
+                        $0.trText("status") != "REMOVED" && $0.trIDs("saved").contains(who)
+                    }.count,
                     "needsReply": 0, "toMeet": 0, "toReceive": 0]
         case "meetings":
             if r.method == "GET" {
@@ -1005,7 +1127,9 @@ extension TrialCampus {
             var list = items.filter { row in
                 let owner = row.trNum("sellerId"), status = row.trText("status")
                 if r.trMode == "mine" { if owner != who { return false } }
-                else if r.trMode == "favorites" { if !row.trIDs("saved").contains(who) { return false } }
+                else if r.trMode == "favorites" {
+                    if status == "REMOVED" || !row.trIDs("saved").contains(who) { return false }
+                }
                 else if !["LISTED", "RESERVED"].contains(status) { return false }
                 if let seller = q["sellerId"], String(owner) != seller { return false }
                 for key in ["category", "condition", "status"] {
@@ -1024,12 +1148,17 @@ extension TrialCampus {
         let new = r.parts.count == 2 && r.method == "POST"
         var item: TrialRow
         if new {
-            item = ["id": nextID(), "sellerId": who, "createdAt": iso(), "status": "LISTED", "version": 0]
+            item = ["id":nextID(), "sellerId":who, "schoolId":person(who).trNum("schoolId"),
+                    "createdAt":iso(), "status":"LISTED", "version":0]
         } else if let record = items.first(where: { $0.trNum() == r.trID(2) }) { item = record }
-        else { throw deny("这件闲置已不可见") }
-        let id = item.trNum(), seller = item.trNum("sellerId"), status = item.trText("status")
-        if r.method == "GET" { return trialItemView(item) }
+        else { throw missing }
+        let seller = item.trNum("sellerId"), status = item.trText("status")
+        if r.method == "GET" {
+            guard r.parts.count == 3, trMarketReadable(item) else { throw missing }
+            return trialItemView(item)
+        }
         if r.trPart(3) == "favorite" {
+            guard trMarketReadable(item) else { throw missing }
             try trCheck(seller != who && (!r.trOn || ["LISTED", "RESERVED"].contains(status)), "这件物品暂时不能收藏")
             item.trToggle("saved", who, r.trOn)
             trPut("trialItems", item)
@@ -1039,19 +1168,28 @@ extension TrialCampus {
         try trCheck(seller == who, "仅卖家可以修改商品")
         if !new { try trVersion(item, r.method == "DELETE" ? r.trQuery("version") : b.trNum("version")) }
         if r.method == "DELETE" {
-            try trCheck(status != "RESERVED", "请先下架物品")
-            state["trialItems"] = rows("trialItems").filter { $0.trNum() != id }
+            try trCheck(trMarketCanDelete(item), "这件物品的旧记录尚未完成，暂时无法删除")
+            try trSettleMarketHistory(item, target:"DELETED")
+            // Keep the historical item key so completed receipts still resolve.
+            item["status"] = "DELETED"
+            item["updatedAt"] = iso()
+            item["version"] = item.trNum("version") + 1
+            trPut("trialItems",item)
             return true
         }
         if r.trPart(3) == "status" {
             let target = b.trText("status")
-            try trCheck(status != "SOLD" && ["LISTED", "OFFLINE", "SOLD"].contains(target), "已售物品不能重新上架")
+            try trCheck(["LISTED","OFFLINE","SOLD"].contains(target) && status != "REMOVED", "请选择有效的商品状态")
+            if target == status { return trialItemView(item) }
+            try trCheck(["LISTED","OFFLINE","RESERVED"].contains(status), "已售物品不能重新上架")
+            try trSettleMarketHistory(item, target:target)
             item["status"] = target
             if target == "LISTED" { item["arrival"] = "RELIST" }
         } else {
             try trCheck(["LISTED", "OFFLINE"].contains(status), "当前状态不能修改商品")
             try trCheck(!b.trText("title").isEmpty && (0...10_000_000).contains(b.trNum("priceCents")), "请核对商品名称和金额")
             try trCheckPhotos(b.trIDs("imageIds"), purpose: "market", keeping: item.trIDs("imageIds"))
+            if !new { try trSettleMarketHistory(item, target:status) }
             if !new && b.trNum("priceCents") < item.trNum("priceCents") {
                 item["arrival"] = "DROP"
                 item["previousCents"] = item["priceCents"]
@@ -1089,12 +1227,19 @@ extension TrialCampus {
             let list = hits(row)
             row["unread"] = list.filter { $0.trYes("unread") }.count
             row["through"] = list.map { $0.trNum("sequence") }.max() ?? 0
-            row["itemTitle"] = trFind("trialItems", watch.trNum("itemId"))?["title"]
+            row["itemTitle"] = items.first {
+                $0.trNum() == watch.trNum("itemId") && $0.trNum("sellerId") != who && $0.trText("status") == "LISTED"
+            }?["title"]
             return row
         }
         if r.parts.count == 2 {
             if r.method == "GET" { return ["items": mine.map(view), "capacity": 12] as TrialRow }
             try trCheck(mine.count < 12, "最多保留 12 个找物提醒")
+            if let target = r.body["itemId"], !(target is NSNull) {
+                try trCheck(items.contains {
+                    $0.trNum() == r.body.trNum("itemId") && $0.trNum("sellerId") != who && $0.trText("status") == "LISTED"
+                }, "物品已不可见，暂时不能添加降价提醒")
+            }
             var row: TrialRow = ["id": nextID(), "ownerId": who, "seen": items.map { $0.trNum("sequence") }.max() ?? 0]
             for key in ["q", "category", "condition"] { row[key] = r.body.trText(key) }
             row.trCopy(r.body, ["itemId", "maxCents"])

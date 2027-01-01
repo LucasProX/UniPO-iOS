@@ -155,7 +155,6 @@ struct LostItemStatus: View {
     let busy: Bool
     let go: (String) -> Void
     @Environment(\.dynamicTypeSize) private var size
-    @State private var match = false
     private var lost: Bool { wall.kind == "LOST" }
     private var stacked: Bool { size >= .xxLarge }
 
@@ -177,9 +176,6 @@ struct LostItemStatus: View {
         .padding(17)
         .frame(maxWidth: .infinity, alignment: .leading)
         .uniInsetCard(wall.insetTone, radius: 24)
-        .fullScreenCover(isPresented: $match) {
-            SchoolSheet { CampusGate { HelpDesk(kind: lost ? "FOUND" : "LOST", category: wall.category ?? "") } }
-        }
     }
 
     private var heading: some View {
@@ -257,7 +253,12 @@ struct LostItemStatus: View {
     }
 
     private var related: some View {
-        Button { match = true } label: {
+        UniNavigationLink {
+            CampusGate {
+                HelpDesk(kind: lost ? "FOUND" : "LOST", category: wall.category ?? "")
+            }
+            .toolbar(.hidden, for: .tabBar)
+        } label: {
             HStack(spacing: 4) {
                 Text(lost ? "看看同类招领" : "看看同类寻物")
                 Image(systemName: "chevron.forward").font(.caption2.weight(.semibold))

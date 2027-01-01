@@ -155,7 +155,9 @@ class PagePresentationTests(unittest.TestCase):
         chrome = (ui / "UniNavigation.swift").read_text(encoding="utf-8-sig")
         for marker in (".navigationBarBackButtonHidden(true)", "UniBarButton(.back)", "UniBarGlyph(kind)",
                        "interactivePopGestureRecognizer", "interactiveContentPopGestureRecognizer",
-                       "gestureRecognizerShouldBegin", "guard !protected", "restore()"):
+                       "gestureRecognizerShouldBegin", "guard !protected", "restore()",
+                       "gesture.isEnabled = !protected", "pan.isEnabled = false",
+                       "reconcile()", "invalidate()", "resumeContentPan()"):
             self.assertIn(marker, chrome)
         for path, code in app_sources():
             if path.name == "UniNavigation.swift":
@@ -171,10 +173,27 @@ class PagePresentationTests(unittest.TestCase):
                        "accessibilityAction(.escape)", ".fullScreenCover(item:$route"):
             self.assertIn(marker, panel)
         trial = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
-        for action in ("wall.item.chat", "search.compact.open", "market.layout", "inbox.actions.close",
+        for action in ("post.unsent.back", "wall.item.related", "wall.item.chat", "search.compact.open", "market.layout", "inbox.actions.close",
                        "circle.file.disclosure.832", "group.history.disclosure", "time.minute",
                        "study.route.step.", "passport.daily", "unipo.dialog", "unipo.menu", "edgeBack(app)"):
             self.assertIn(action, trial)
+
+    def test_the_clock_and_the_writer_wait_for_real_values(self):
+        ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"
+        date = (ui / "UniDateField.swift").read_text(encoding="utf-8-sig")
+        wheel = (ui / "UniTimeWheel.swift").read_text(encoding="utf-8-sig")
+        for fragment in ("wheelDrags.isEmpty", "guard mayFinish else", ".disabled(!mayFinish)"):
+            self.assertIn(fragment, date)
+        tap = wheel.split("@objc func picked(", 1)[1]
+        self.assertLess(tap.index("source.onSelect("), tap.index("setContentOffset("))
+        self.assertIn("source.drags.contains(id)", wheel)
+        for page in ("ComposeSheet", "ChannelComposer", "MarketEditor"):
+            writer = (FEATURES / (page + ".swift")).read_text(encoding="utf-8-sig")
+            self.assertIn("UniPhotoTransfer(", writer)
+            self.assertRegex(writer, r"uploadImage\([^)]*expectedRevision:")
+        transfer = (ui / "UniInputFeedback.swift").read_text(encoding="utf-8-sig").split("public struct UniPhotoTransfer:", 1)[1]
+        self.assertIn("value: Double(ready), total: Double(total)", transfer)
+        self.assertNotRegex(transfer, r"repeatForever|Timer\.|Task\.sleep")
 
     def test_content_controls_keep_accessible_custom_surfaces(self):
         ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"

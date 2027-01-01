@@ -80,6 +80,7 @@ struct ChannelComposer: View {
     @State private var ready = false
     @State private var canManage = false
     @State private var busy = false
+    @State private var sendingPhotos = false
     @State private var finished = false
     @State private var discard = false
     @State private var storageWarning: String?
@@ -174,6 +175,13 @@ struct ChannelComposer: View {
             }.padding(18)
         }
         .disabled(busy).scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if visible && sendingPhotos {
+                UniPhotoTransfer(ready: draft.pictures.filter { $0.uploaded != nil }.count,
+                                 total: draft.pictures.count)
+                    .padding(.horizontal, 18).padding(.vertical, 9).background(UniColor.surface)
+            }
+        }
         .background(UniColor.surface).tint(UniColor.link)
         .navigationTitle(parentID == nil ? "发话题" : "参与讨论").navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -523,15 +531,18 @@ struct ChannelComposer: View {
         guard valid, let scope = draftScope, let editor else { return }
         let identity = auth.circleAccessScope
         var pending = draft
+        let revision = auth.authenticationRevision
         busy = true
-        defer { busy = false }
+        sendingPhotos = pending.pictures.contains { $0.uploaded == nil }
+        defer { busy = false; sendingPhotos = false }
         do {
             try await write(pending,using:editor)
             guard visible, identity == auth.circleAccessScope, pending == draft else { return }
             for n in pending.pictures.indices where pending.pictures[n].uploaded == nil {
                 guard visible, identity == auth.circleAccessScope, pending == draft else { return }
-                let media = try await APIClient.shared.uploadImage(data:pending.pictures[n].bytes, purpose:"circle")
+                let media = try await APIClient.shared.uploadImage(data:pending.pictures[n].bytes, purpose:"circle", expectedRevision:revision)
                 guard currentDraft, identity == auth.circleAccessScope, pending == draft else { return }
+                guard media.id > 0 else { throw URLError(.cannotParseResponse) }
                 pending.pictures[n].uploaded = media.id
                 draft = pending
             }

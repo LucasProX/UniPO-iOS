@@ -3,6 +3,93 @@ import XCTest
 @testable import UniPOCore
 
 final class TrialPostReferenceTests: XCTestCase {
+    private func joinPickup(_ campus: TrialCampus, _ student: Int64, joined: Bool = true) throws -> WallTeam {
+        let viewer = try campus.activate(student)
+        let query = [URLQueryItem(name:"joined",value:String(joined))]
+        return try campus.perform(.init("wall/105/team","PUT",query),token:viewer.token)
+    }
+
+    private func pickupInquiry(_ campus: TrialCampus, _ session: AuthSession, to peer: Int64,
+                               post: Int64 = 105) throws -> ConversationView {
+        let request: TrialRow = ["peerUid":campus.person(peer).localText("uid"),"sourceType":"POST","sourceId":post]
+        return try campus.perform(.init("messages/conversations","POST",[],request),token:session.token)
+    }
+
+    func testMeetupHostMayContactActiveMembersAndWaitlistButDepartureInvalidatesTheDraft() throws {
+        let campus = TrialCampus(directory:nil)
+        let visitor = try campus.activate(1)
+        let inbound = try pickupInquiry(campus,visitor,to:3)
+        XCTAssertEqual(inbound.draftSource?.intent,.post(105))
+        let organizer = try campus.activate(3)
+        XCTAssertThrowsError(try pickupInquiry(campus,organizer,to:1))
+        XCTAssertEqual(try joinPickup(campus,1).membership,"GOING")
+        XCTAssertEqual(try joinPickup(campus,2).membership,"GOING")
+        XCTAssertEqual(try joinPickup(campus,6).membership,"WAITING")
+        let attendee = try campus.activate(1)
+        XCTAssertThrowsError(try pickupInquiry(campus,attendee,to:6))
+        let host = try campus.activate(3)
+        XCTAssertEqual(try pickupInquiry(campus,host,to:1).id,inbound.id)
+        let waiting = try pickupInquiry(campus,host,to:6)
+        XCTAssertEqual(waiting.peer.id,6)
+        XCTAssertEqual(waiting.draftSource?.postKind,"BUDDY")
+        let path = "messages/conversations/\(waiting.id)/messages"
+        let body: TrialRow = ["content":"有人退出时会站内通知。","sourceType":"POST","sourceId":105]
+        let sent: MessageView = try campus.perform(.init(path,"POST",[],body),token:host.token)
+        XCTAssertEqual(sent.source?.intent,.post(105))
+
+        XCTAssertEqual(try joinPickup(campus,6,joined:false).membership,"NONE")
+        let again = try campus.activate(3)
+        XCTAssertThrowsError(try pickupInquiry(campus,again,to:6))
+        XCTAssertThrowsError(try campus.perform(.init(path,"POST",[],body),token:again.token,as:MessageView.self))
+        for user in [Int64(3),6] {
+            let session = try campus.activate(user)
+            let old: MessagePage = try campus.perform(.init(path + "/page"),token:session.token)
+            XCTAssertEqual(old.items.map(\.id),[sent.id])
+            XCTAssertEqual(old.items.first?.source?.intent,.post(105))
+        }
+    }
+
+    func testMeetupContactRequiresCurrentVisibilityAndCannotReuseAnUnrelatedRoster() throws {
+        let campus = TrialCampus(directory:nil)
+        let team = try joinPickup(campus,2)
+        let host = try campus.activate(3)
+        let chat = try pickupInquiry(campus,host,to:2)
+        let path = "messages/conversations/\(chat.id)/messages"
+        let body: TrialRow = ["content":"东区篮球场见","sourceType":"POST","sourceId":105]
+        let sent: MessageView = try campus.perform(.init(path,"POST",[],body),token:host.token)
+        // Post 110 has the same author and student 1 is in the same major.
+        // A stale roster cannot turn an ordinary question into a meetup.
+        campus.state["wall-team:110"] = [["id":1,"state":"GOING"]] as [TrialRow]
+        XCTAssertThrowsError(try pickupInquiry(campus,host,to:1,post:110))
+        campus.change("wall-team:105",id:2) { $0["state"] = "LEFT" }
+        XCTAssertThrowsError(try pickupInquiry(campus,host,to:2))
+        campus.change("wall-team:105",id:2) { $0["state"] = nil }
+        campus.state["blocks"] = [["from":2,"to":3]]
+        XCTAssertThrowsError(try pickupInquiry(campus,host,to:2))
+        XCTAssertThrowsError(try campus.perform(.init(path + "/page"),token:host.token,as:MessagePage.self))
+        campus.state["blocks"] = [TrialRow]()
+        campus.change("people",id:2) { $0["schoolId"] = 2 }
+        XCTAssertThrowsError(try pickupInquiry(campus,host,to:2))
+        campus.change("people",id:2) { $0["schoolId"] = 1 }
+        campus.change("posts",id:105) { $0["board"] = "major" }
+        XCTAssertThrowsError(try pickupInquiry(campus,host,to:2))
+        let hidden: MessagePage = try campus.perform(.init(path + "/page"),token:host.token)
+        XCTAssertEqual(hidden.items.first?.id,sent.id)
+        XCTAssertNil(hidden.items.first?.source)
+        campus.change("posts",id:105) { $0["board"] = "school" }
+        let cancelled: WallCard = try campus.perform(.init("wall/105","PUT",[],
+            ["action":"CANCEL","version":team.wall.version]),token:host.token)
+        XCTAssertEqual(cancelled.state,"CANCELLED")
+        XCTAssertThrowsError(try pickupInquiry(campus,host,to:2))
+        XCTAssertThrowsError(try campus.perform(.init(path,"POST",[],body),token:host.token,as:MessageView.self))
+        let old: MessagePage = try campus.perform(.init(path + "/page"),token:host.token)
+        XCTAssertEqual(old.items.first?.source?.intent,.post(105))
+        campus.change("posts",id:105) { $0["status"] = "deleted" }
+        let deleted: MessagePage = try campus.perform(.init(path + "/page"),token:host.token)
+        XCTAssertEqual(deleted.items.first?.content,sent.content)
+        XCTAssertNil(deleted.items.first?.source)
+    }
+
     private func beforeAlbum(_ directory: URL) -> TrialCampus {
         let campus = TrialCampus(directory:directory)
         campus.state["photoEdition2"] = nil

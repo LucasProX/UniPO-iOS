@@ -112,7 +112,14 @@ extension TrialCampus {
     }
 
     func photo(_ id:Int64, authenticated:Bool) throws -> (Data,String) {
-        if let name = TrialMedia.demoName(id) { return try TrialMedia.scene(name) }
+        if let name = TrialMedia.demoName(id) {
+            if (501...504).contains(id) {
+                guard authenticated, trialMayViewPhoto(id,purpose:"market") else {
+                    throw deny("这张商品照片已不可见")
+                }
+            }
+            return try TrialMedia.scene(name)
+        }
         guard let item = rows("photos").first(where:{$0.localID() == id}) else { throw URLError(.fileDoesNotExist) }
         let purpose = item.localText("purpose")
         guard purpose != "circle_cover" else { throw URLError(.fileDoesNotExist) }

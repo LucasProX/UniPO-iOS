@@ -43,6 +43,16 @@ struct PostDetailView: View {
     @State private var copiedComment: SocialCopy?
     @State private var startedConversation: ConversationView?
     @State private var conversationOwnerID: Int64?
+    @State private var chatRequest: ChatRequest?
+    private struct ChatRequest {
+        let id = UUID()
+        let owner: String
+        let userID: Int64
+        let postID: Int64
+        let author: String
+        let wallVersion: Int?
+        let peer: String
+    }
     @State private var commentError: String?
     @State private var commentRequestID: UUID?
     private var commentIntentKey: String { editor.intent }
@@ -103,7 +113,12 @@ struct PostDetailView: View {
     }
 
     private var presentation: some View {
-        observedDetail
+        let request = chatRequest
+        return observedDetail
+            .task(id: request?.id) {
+                if let request { await openChat(request) }
+            }
+            .onDisappear { chatRequest = nil }
             .fullScreenCover(item: $startedConversation) { conversation in
                 MessagesView(initialConversation: conversation)
                     .environment(auth)
@@ -148,6 +163,7 @@ struct PostDetailView: View {
                     UniBarButton(pushed ? .back : .close) {
                         if editor.unsavedInput { confirmClose = true } else { dismiss() }
                     }
+                    .accessibilityIdentifier(pushed ? "post.unsent.back" : "post.detail.close")
                     .disabled(isSending)
                 }
             }
@@ -177,7 +193,7 @@ struct PostDetailView: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("更多操作")
-                .disabled(isDeleting || !currentDetail)
+                .disabled(isDeleting || !currentDetail || chatRequest != nil)
             }
         }
     }
@@ -253,6 +269,7 @@ struct PostDetailView: View {
                 await loadComments()
             }
             .onChange(of: phase) { _, next in
+                if next != .active { chatRequest = nil }
                 if next == .background { concealDetail() }
             }
             .onCampusBlock(auth) { change in
@@ -268,7 +285,9 @@ struct PostDetailView: View {
                 handleChannelChange(event)
             }
             .onReceive(NotificationCenter.default.publisher(for: .unipoPostDeleted)) { event in
-                guard let id = event.object as? Int64, post.attachment?.target == .post(id) else { return }
+                guard let id = event.object as? Int64 else { return }
+                if id == post.id { chatRequest = nil }
+                guard post.attachment?.target == .post(id) else { return }
                 concealDetail()
                 retryDetail += 1
             }
@@ -295,6 +314,7 @@ struct PostDetailView: View {
     }
 
     private func resetDetailIdentity() {
+        chatRequest = nil
         changingRecipient = nil
         confirmClose = false
         if let conversationOwnerID, auth.profile?.id != conversationOwnerID, !auth.isSessionRecoveryPending {
@@ -438,14 +458,18 @@ struct PostDetailView: View {
                 sourceMark.fixedSize(horizontal: true, vertical: false)
             }
             if !isMine && !isPending && StudentPlate.visibleUID(post.author.uid) {
-                Button { Task { await startChat() } } label: {
-                    Image(systemName: "paperplane")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(UniColor.link)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                Button { startChat() } label: {
+                    Group {
+                        if chatRequest != nil { UniBusy() }
+                        else { Image(systemName: "paperplane").font(.system(size: 18, weight: .medium)) }
+                    }
+                    .foregroundStyle(UniColor.link)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .buttonStyle(TactileButton())
+                .buttonStyle(TactileButton(preserveBusyLabel: true))
+                .disabled(chatRequest != nil)
                 .accessibilityLabel("私信作者")
+                .accessibilityValue(chatRequest == nil ? "" : "正在打开私信")
             }
         }
         .padding(.top, 6).padding(.bottom, 11)
@@ -1024,8 +1048,9 @@ struct PostDetailView: View {
     private func statusPanel(_ wall: WallCard) -> some View {
         if wall.kind == "BUDDY" {
             MeetupTicket(post: post, card: wall, changed: updateStatus) { peer in
-                Task { await startChat(peer: peer) }
+                startChat(peer: peer)
             }
+            .disabled(chatRequest != nil)
         } else if wall.kind == "QUESTION" {
             AnswerStatus(wall: wall, mine: isMine,
                          accepted: discussion.find(wall.answerId)?.comment.author.nickname, busy: deciding) { action in
@@ -1036,9 +1061,10 @@ struct PostDetailView: View {
             }
         } else {
             LostItemStatus(wall: wall, mine: isMine, busy: deciding) { action in
-                if action == "CHAT" { Task { await startChat() } }
+                if action == "CHAT" { startChat() }
                 else { wallAction = WallChoice(action: action, version: wall.version) }
             }
+            .disabled(chatRequest != nil)
         }
     }
 
@@ -1049,6 +1075,7 @@ struct PostDetailView: View {
     }
 
     private func concealDetail() {
+        chatRequest = nil
         changingRecipient = nil
         confirmClose = false
         reading.cancel()
@@ -1104,6 +1131,7 @@ struct PostDetailView: View {
             if previous != fresh { NotificationCenter.default.post(name: .unipoPostUpdated, object: fresh) }
         } catch {
             guard verifying == request, scope == identityKey, !Task.isCancelled else { return }
+            chatRequest = nil
             verifiedFor = nil
             commentsLoadID = nil
             discussion.clear()
@@ -1129,26 +1157,51 @@ struct PostDetailView: View {
         }
     }
 
-    private func startChat(peer: String? = nil) async {
+    // The author, lost item and meetup roster all open the same presentation.
+    // Reserve it synchronously, before another button can enqueue a second request.
+    private func startChat(peer: String? = nil) {
+        guard chatRequest == nil, startedConversation == nil, currentDetail,
+              phase == .active, post.status == "published" else { return }
         guard let userID = auth.profile?.id else {
             auth.requireLogin()
             return
         }
-        let revision = auth.authenticationRevision
         let uid = peer ?? post.author.uid
         guard StudentPlate.visibleUID(uid) else { return }
         if uid == auth.profile?.publicUid {
             errorMessage = "这是你自己发的帖子"
             return
         }
+        chatRequest = ChatRequest(owner: identityKey, userID: userID, postID: post.id,
+                                  author: post.author.uid, wallVersion: post.wall?.version, peer: uid)
+    }
+
+    private func canOpenChat(_ request: ChatRequest) -> Bool {
+        guard !Task.isCancelled, chatRequest?.id == request.id, startedConversation == nil,
+              canRecord, identityKey == request.owner, auth.profile?.id == request.userID,
+              post.id == request.postID, post.author.uid == request.author,
+              post.wall?.version == request.wallVersion else { return false }
+        return viewing == nil && shareItem == nil && reportTarget == nil && !isEditing &&
+            !auth.loginRequested && !confirmClose && !confirmingDelete && changingRecipient == nil &&
+            deletingComment == nil && wallAction == nil && errorMessage == nil
+    }
+
+    private func openChat(_ request: ChatRequest) async {
+        defer { if chatRequest?.id == request.id { chatRequest = nil } }
+        guard canOpenChat(request) else { return }
+        let source = SourceIntent.post(request.postID)
         do {
-            let conversation = try await APIClient.shared.createConversation(peerUid: uid, source: .post(post.id))
-            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
-            conversationOwnerID = userID
+            let conversation = try await APIClient.shared.createConversation(peerUid: request.peer, source: source)
+            guard canOpenChat(request) else { return }
+            guard conversation.id > 0, conversation.peer.uid == request.peer,
+                  conversation.draftSource?.intent == source else {
+                throw ToolIssue("私信对象或来源已变化，请重新打开这条 PO")
+            }
+            conversationOwnerID = request.userID
             startedConversation = conversation
         } catch {
-            guard isCurrentIdentity(userID: userID, revision: revision) else { return }
-            errorMessage = (error as? LocalizedError)?.errorDescription
+            guard canOpenChat(request) else { return }
+            errorMessage = (error as? LocalizedError)?.errorDescription ?? "暂时无法发起私信，请稍后重试"
         }
     }
 

@@ -221,20 +221,23 @@ private struct UniEdgeReturn: UIViewControllerRepresentable {
 
     func updateUIViewController(_ observer: Observer, context: Context) {
         observer.protected = protected
-        observer.installIfVisible()
+        observer.reconcile()
     }
 
     static func dismantleUIViewController(_ observer: Observer, coordinator: ()) {
-        observer.restore()
+        observer.invalidate()
     }
 
     final class Observer: UIViewController, UIGestureRecognizerDelegate {
         var protected = false
         private weak var edge: UIGestureRecognizer?
         private weak var original: (any UIGestureRecognizerDelegate)?
-        private weak var pausedContentPan: UIGestureRecognizer?
+        private weak var contentPan: UIGestureRecognizer?
+        private var contentWasEnabled = false
         private var originallyEnabled = false
         private var visible = false
+        private var retired = false
+        private var installQueued = false
 
         override func loadView() {
             view = UIView(frame: .zero)
@@ -245,7 +248,33 @@ private struct UniEdgeReturn: UIViewControllerRepresentable {
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             visible = true
+            reconcile()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            if visible { installIfVisible() }
+        }
+
+        func reconcile() {
+            guard !retired else { return }
             installIfVisible()
+            // SwiftUI can reapply the navigation item after updating the
+            // representable (for example, replacing Back with a draft action).
+            // Coalesce updates and recheck once after that transaction.
+            guard !installQueued else { return }
+            installQueued = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.installQueued = false
+                self.installIfVisible()
+            }
+        }
+
+        func invalidate() {
+            retired = true
+            visible = false
+            restore()
         }
 
         override func viewWillDisappear(_ animated: Bool) {
@@ -266,45 +295,60 @@ private struct UniEdgeReturn: UIViewControllerRepresentable {
                 if current === top { return true }
                 ancestor = current.parent
             }
-            return false
+            guard let loaded = viewIfLoaded, let topView = top.viewIfLoaded else { return false }
+            return loaded.isDescendant(of: topView)
         }
 
         func installIfVisible() {
-            guard visible, let stack = navigationController, ownsTopPage(stack) else { return }
-            guard let gesture = stack.interactivePopGestureRecognizer,
-                  gesture.state == .possible else { return }
-            if gesture.delegate !== self {
-                (gesture.delegate as? Observer)?.restore()
-                edge = gesture
-                original = gesture.delegate
-                originallyEnabled = gesture.isEnabled
-                gesture.delegate = self
-            }
-            if !gesture.isEnabled { gesture.isEnabled = true }
-            // The separate iOS 26 content pan remains system-managed. Pause
-            // it only when the current editor would also refuse an edge pop.
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *), protected,
-               let pan = stack.interactiveContentPopGestureRecognizer {
-                if pan.isEnabled {
-                    pausedContentPan = pan
-                    pan.isEnabled = false
+            guard !retired, visible, viewIfLoaded?.window != nil,
+                  let stack = navigationController, ownsTopPage(stack) else { return }
+
+            // These are independent recognizers. A disabled edge recognizer is
+            // not a reason to skip protecting the full-width pan (and vice versa).
+            if let gesture = stack.interactivePopGestureRecognizer,
+               gesture.state != .began, gesture.state != .changed {
+                if gesture.delegate !== self {
+                    (gesture.delegate as? Observer)?.restore()
+                    if edge !== gesture {
+                        edge = gesture
+                        originallyEnabled = gesture.isEnabled
+                    }
+                    original = gesture.delegate
+                    gesture.delegate = self
                 }
+                // A toolbar update may replace the delegate. A protected page
+                // explicitly suspends recognition as well as vetoing begin.
+                if gesture.isEnabled == protected { gesture.isEnabled = !protected }
+            }
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *), protected, let pan = stack.interactiveContentPopGestureRecognizer {
+                if contentPan !== pan {
+                    resumeContentPan()
+                    contentPan = pan
+                    contentWasEnabled = pan.isEnabled
+                } else if pan.isEnabled {
+                    contentWasEnabled = true
+                }
+                if pan.isEnabled { pan.isEnabled = false }
             } else { resumeContentPan() }
             #endif
         }
 
         private func resumeContentPan() {
-            pausedContentPan?.isEnabled = true
-            pausedContentPan = nil
+            if let pan = contentPan, contentWasEnabled { pan.isEnabled = true }
+            contentPan = nil
+            contentWasEnabled = false
         }
 
         func restore() {
             resumeContentPan()
-            guard let edge, edge.delegate === self else { return }
-            edge.delegate = original
-            if edge.state == .possible { edge.isEnabled = originallyEnabled }
-            self.edge = nil
+            if let gesture = edge, gesture.delegate === self {
+                gesture.delegate = original
+                if gesture.state != .began && gesture.state != .changed {
+                    gesture.isEnabled = originallyEnabled
+                }
+            }
+            edge = nil
             original = nil
         }
 

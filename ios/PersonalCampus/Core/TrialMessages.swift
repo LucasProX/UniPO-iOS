@@ -105,16 +105,32 @@ extension TrialCampus {
             let actor = view.removeValue(forKey:"actorId") as? NSNumber
             if row.trNum() == 894, row.trNum("userId") == 1, ["MARKET", "MARKET_MEET"].contains(row.trText("type")) {
                 view["type"] = "MARKET"
-                view["target"] = "unipo://market/802"
                 view["title"] = "有人咨询了你的闲置"
+                view["target"] = nil
+                view["body"] = "打开闲置咨询，查看相关私信。"
+                if let item = trFind("trialItems",802), item.trNum("sellerId") == who, trMarketReadable(item) {
+                    view["target"] = "unipo://market/802"
+                    view["body"] = item["title"]
+                }
                 if let actor, let buyer = trialVisibleStudent(actor.int64Value) {
                     view["title"] = buyer.trText("nickname") + " 咨询了你的闲置"
                 }
-            } else if let url = URL(string:row.trText("target")), case .meetings(let id)? = CampusLink(url:url) {
-                view["type"] = "MARKET"
-                view["target"] = "unipo://market/\(id)"
-                view["title"] = "闲置状态更新"
-                view["body"] = "打开物品，查看当前状态。"
+            } else {
+                let destination = URL(string:row.trText("target")).flatMap { CampusLink(url:$0) }
+                var itemID: Int64?
+                if case .meetings(let id)? = destination { itemID = id }
+                if row.trText("type") == "MARKET_MEET" || itemID != nil {
+                    if case .market(let id)? = destination { itemID = id }
+                    view["type"] = "MARKET"
+                    view["title"] = "闲置状态更新"
+                    if let itemID, let item = trFind("trialItems",itemID), trMarketReadable(item) {
+                        view["target"] = "unipo://market/\(itemID)"
+                        view["body"] = "打开物品，查看当前状态。"
+                    } else {
+                        view["target"] = nil
+                        view["body"] = "原物品已不可见，可以查看相关私信。"
+                    }
+                }
             }
             return view
         }
@@ -150,23 +166,50 @@ extension TrialCampus {
 
     /// Re-evaluate the listing and both memberships on every read. Retain the
     /// original price seen by the sender when the seller edits a live listing.
-    private func trialSource(_ type: String, _ id: Int64, peer: Int64, draft: Bool) -> TrialRow? {
+    private func trialSource(_ type: String, _ id: Int64, peer: Int64, draft: Bool,
+                             snapshot: TrialRow? = nil) -> TrialRow? {
         var result: TrialRow = ["type": type, "id": id]
         switch type {
         case "MARKET":
-            guard let listing = trFind("trialItems", id), [who, peer].contains(listing.trNum("sellerId")),
-                  ["LISTED", "RESERVED", "SOLD"].contains(listing.trText("status")) else { return nil }
-            if draft && listing.trText("status") != "LISTED" { return nil }
-            result["title"] = listing["title"]
-            result["priceCents"] = listing["priceCents"]
-            result["itemNote"] = listing.trText("condition") + " · " + listing.trText("location")
-            if let image = listing.trIDs("imageIds").first { result["thumbnailUrl"] = trMediaPath(image) }
+            guard id > 0, peer != who, trialVisibleStudent(peer) != nil else { return nil }
+            let listing = trFind("trialItems",id)
+            if draft {
+                guard let listing, trMarketCanAttach(listing,peer:peer) else { return nil }
+                result["title"] = listing["title"]
+                result["priceCents"] = listing["priceCents"]
+            } else {
+                // A historical title and price explain what was discussed.
+                // Never reuse a photo URL or a location captured in a message.
+                guard let snapshot, snapshot.trNum() == id, snapshot.trText("type") == type,
+                      !snapshot.trText("title").isEmpty else { return nil }
+                if let listing, ![who,peer].contains(listing.trNum("sellerId")) { return nil }
+                result["title"] = snapshot["title"]
+                result["priceCents"] = snapshot["priceCents"]
+            }
+            if let listing, let image = trMarketCover(listing) {
+                result["thumbnailUrl"] = trMediaPath(image) + "?size=360"
+                result["itemNote"] = [listing.trText("condition"),listing.trText("category")]
+                    .filter { !$0.isEmpty }.joined(separator:" · ")
+            }
         case "POST":
-            guard let post = trFind("posts", id), post.trText("status") == "published",
-                  draft ? post.trNum("authorId") == peer : [who, peer].contains(post.trNum("authorId")) else { return nil }
+            guard id > 0, peer != who, let target = trialVisibleStudent(peer),
+                  let post = trFind("posts", id), post.trText("status") == "published",
+                  [who, peer].contains(post.trNum("authorId")) else { return nil }
+            if post["schoolId"] != nil, post.trNum("schoolId") != target.trNum("schoolId") { return nil }
             for key in ["college", "major"] where post.trText("board") == key {
                 let field = key + "Id"
-                if person(who).trNum(field) != person(peer).trNum(field) { return nil }
+                guard target.trNum(field) > 0, person(who).trNum(field) == target.trNum(field) else { return nil }
+            }
+            if draft, post.trNum("authorId") == who {
+                // TrialReplies stores the active roster in order: GOING up to
+                // capacity, then WAITING. Leaving removes the row. Both draft
+                // creation and sending must recheck it, but past messages
+                // retain their source while the post is visible to the pair.
+                let wall = post.trMap("wall")
+                guard wall.trText("kind") == "BUDDY", wall.trText("state") == "OPEN",
+                      let member = trFind("wall-team:\(id)",peer),
+                      member["state"] == nil || ["GOING","WAITING"].contains(member.trText("state"))
+                else { return nil }
             }
             result["title"] = post.trText("title").isEmpty ? String(post.trText("content").prefix(64)) : post.trText("title")
             result["postKind"] = post.trMap("wall")["kind"] ?? post["lane"]
@@ -193,12 +236,7 @@ extension TrialCampus {
         let source = raw.trMap("source")
         if !source.isEmpty {
             let peer = raw.trNum("senderId") == who ? raw.trNum("receiverId") : raw.trNum("senderId")
-            var visible = trialSource(source.trText("type"), source.trNum(), peer: peer, draft: false)
-            if source.trText("type") == "MARKET" {
-                if source["title"] != nil { visible?["title"] = source["title"] }
-                if source["priceCents"] != nil { visible?["priceCents"] = source["priceCents"] }
-            }
-            row["source"] = visible
+            row["source"] = trialSource(source.trText("type"),source.trNum(),peer:peer,draft:false,snapshot:source)
         }
         return row
     }
@@ -305,7 +343,12 @@ extension TrialCampus {
                source.trNum("priceCents") != body.trNum("expectedSourcePriceCents") {
                 throw APIError.server(code: "SOURCE_PRICE_CHANGED", message: "商品价格已更新，请核对后重发", status: 409)
             }
-            line["source"] = source
+            var snapshot = source
+            if source.trText("type") == "MARKET" {
+                snapshot["thumbnailUrl"] = nil
+                snapshot["itemNote"] = nil
+            }
+            line["source"] = snapshot
         }
         if file {
             let upload = try trialUpload(body)

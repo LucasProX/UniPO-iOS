@@ -70,6 +70,8 @@ public struct MarketItem: Codable, Hashable, Identifiable {
     public let favoriteCount: Int
     public let favorite, mine: Bool
     public let createdAt, updatedAt: String
+    // Omitted by earlier servers. This may restrict a seller action, never grant one.
+    public private(set) var canDelete: Bool? = nil
     public var active: Bool { status == "LISTED" || status == "RESERVED" }
     public var editable: Bool { mine && ["LISTED", "OFFLINE"].contains(status) }
     public var stateName: String {

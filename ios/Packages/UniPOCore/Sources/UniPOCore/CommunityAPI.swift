@@ -54,8 +54,11 @@ extension APIClient {
         return try await request(path: "market/items", query: parameters(filters, cursor: cursor))
     }
 
-    public func marketItem(_ id: Int64) async throws -> MarketItem {
-        try await request(path: "market/items/\(id)")
+    public func marketItem(_ id: Int64, expectedRevision: UInt64? = nil) async throws -> MarketItem {
+        guard id > 0 else { throw APIError.invalidURL }
+        let item: MarketItem = try await request(path: "market/items/\(id)", expectedRevision: expectedRevision)
+        guard item.id == id else { throw URLError(.cannotParseResponse) }
+        return item
     }
 
     public func exchangeSummary() async throws -> ExchangeSummary {

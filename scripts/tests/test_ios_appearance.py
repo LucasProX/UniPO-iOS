@@ -82,12 +82,27 @@ class IOSAppearanceTests(unittest.TestCase):
                 self.assertLessEqual(max(rgb) - min(rgb), 6, (role, color))
         self.assertEqual(self.colors["actionFill"], ("242426", "F4F4F5"))
         self.assertEqual(self.colors["sentBubble"], ("F0F0F2", "333338"))
+        self.assertUses(source("ChatReply"),
+                        "armed ? UniColor.actionInk : UniColor.secondary",
+                        "armed ? UniColor.actionFill : UniColor.paper")
         for path in PACKAGES.glob("UniPO*/Sources/*/*.swift"):
             contents = path.read_text(encoding="utf-8")
             values = {v.upper() for v in re.findall(r"(?:0x|#)([a-fA-F0-9]{6})(?![a-fA-F0-9])", contents)}
             for rgb in re.findall(r"\b(?:UI)?Color\(\s*red:\s*([0-9.]+),\s*green:\s*([0-9.]+),\s*blue:\s*([0-9.]+)", contents):
                 values.add("".join(f"{round(float(v) * 255):02X}" for v in rgb))
             self.assertFalse(forbidden & values, path.name)
+
+    def test_passport_backdrop_is_neutral_even_when_wearing_a_coloured_pin(self):
+        backdrop = source("PassportArtwork").split("struct PassportHeader:", 1)[0]
+        self.assertNotIn("passport_", backdrop)
+        self.assertNotIn("Image(", backdrop)
+        pigments = re.findall(HEX, backdrop)
+        self.assertTrue(pigments)
+        for value in pigments:
+            rgb = bytes.fromhex(value)
+            self.assertLessEqual(max(rgb) - min(rgb), 8, value)
+            self.assertContrast(WHITE, value, 7)
+            self.assertContrast(WHITE, composite(WHITE, value, 0.11), 4.5)
 
     def test_enabled_buttons_include_tint_over_both_actual_surfaces(self):
         interaction = source("Interaction", "UniPOUI")

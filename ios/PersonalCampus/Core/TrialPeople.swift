@@ -378,9 +378,11 @@ extension TrialCampus {
         let incoming = rows("blocks").contains { $0.localID("from") == id && $0.localID("to") == who }
         switch action {
         case "follow":
-            guard id != who, !blocked(id) else { throw deny("暂时不能关注该同学") }
+            guard r.parts.count == 3, r.method == "POST" || r.method == "DELETE",
+                  id != who, !blocked(id) else { throw deny("暂时不能关注该同学") }
             setFollow(who,id,r.method == "POST")
-            return r.method == "POST"
+            // The endpoint acknowledges the write. Read the relationship on the profile.
+            return true
         case "block":
             guard id != who else { throw deny("不能屏蔽自己") }
             var entries = rows("blocks").filter { !($0.localID("from") == who && $0.localID("to") == id) }

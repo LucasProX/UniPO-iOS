@@ -48,6 +48,8 @@ struct ComposeSheet: View {
     @State private var legacySubmissionTags: [String]?
     @State private var isUploading = false
     @State private var uploadRequestID: UUID?
+    @State private var batchTotal = 0
+    @State private var batchReady = 0
     @State private var submitRequestID: UUID?
     @State private var submissionKey = UUID().uuidString
     @State private var submittedDraft: ComposeDraft?
@@ -292,7 +294,8 @@ struct ComposeSheet: View {
             }
             .onChange(of: pickerItems) { _, items in
                 guard !items.isEmpty else { return }
-                Task { await upload(items) }
+                let key = identityKey
+                Task { if key == identityKey { await upload(items) } }
             }
             .onChange(of: identityKey) { _, _ in
                 if draftOwner != auth.profile?.id || draftSchool != auth.profile?.schoolId {
@@ -302,6 +305,9 @@ struct ComposeSheet: View {
                     } else { dismiss() }
                 }
                 uploadRequestID = nil
+                batchReady = 0
+                batchTotal = 0
+                pickerItems = []
                 submitRequestID = nil
                 isUploading = false
                 isSubmitting = false
@@ -436,6 +442,10 @@ struct ComposeSheet: View {
                 }
 
                 attachmentPreview
+                if isUploading {
+                    UniPhotoTransfer(ready: batchReady, total: batchTotal)
+                        .padding(.horizontal, 3)
+                }
                 if !imageURLs.isEmpty || isUploading { imageStrip }
 
                 if let errorMessage {
@@ -708,15 +718,18 @@ struct ComposeSheet: View {
             ])
         }
         guard let data = image.pngData() else { return }
+        batchReady = 0
+        batchTotal = 1
         uploadRequestID = requestID
         isUploading = true
         defer {
             if uploadRequestID == requestID { isUploading = false; uploadRequestID = nil }
         }
         do {
-            let result = try await APIClient.shared.uploadImage(data: data, filename: "test.png", mimeType: "image/png")
+            let result = try await APIClient.shared.uploadImage(data: data, filename: "test.png", mimeType: "image/png", expectedRevision: revision)
             guard isCurrentIdentity(userID: userID, revision: revision), uploadRequestID == requestID else { return }
             imageURLs.append(result.url)
+            batchReady = 1
         } catch {
             guard isCurrentIdentity(userID: userID, revision: revision), uploadRequestID == requestID else { return }
             errorMessage = (error as? LocalizedError)?.errorDescription ?? "图片上传失败"
@@ -731,27 +744,35 @@ struct ComposeSheet: View {
         let revision = auth.authenticationRevision
         let requestID = UUID()
         uploadRequestID = requestID
+        batchReady = 0
+        batchTotal = min(items.count, max(0, maxImages - imageURLs.count))
         isUploading = true
         errorMessage = nil
         defer {
-            if uploadRequestID == requestID { isUploading = false; uploadRequestID = nil }
-            pickerItems = []
+            if uploadRequestID == requestID {
+                isUploading = false
+                uploadRequestID = nil
+                pickerItems = []
+            }
         }
         var failed = 0
-        for item in items {
-            guard imageURLs.count < maxImages else { break }
+        for item in items.prefix(batchTotal) {
+            guard !Task.isCancelled, uploadRequestID == requestID, imageURLs.count < maxImages else { break }
             do {
                 guard let data = try await item.loadTransferable(type: Data.self),
                       let jpeg = Self.normalizedJPEG(data) else { failed += 1; continue }
                 guard isCurrentIdentity(userID: userID, revision: revision), uploadRequestID == requestID else { return }
-                let result = try await APIClient.shared.uploadImage(data: jpeg)
+                let result = try await APIClient.shared.uploadImage(data: jpeg, expectedRevision: revision)
                 guard isCurrentIdentity(userID: userID, revision: revision), uploadRequestID == requestID else { return }
                 if !imageURLs.contains(result.url) { imageURLs.append(result.url) }
+                batchReady += 1
             } catch {
                 guard isCurrentIdentity(userID: userID, revision: revision), uploadRequestID == requestID else { return }
                 failed += 1
             }
         }
+        guard !Task.isCancelled, uploadRequestID == requestID,
+              isCurrentIdentity(userID: userID, revision: revision) else { return }
         if failed > 0 { errorMessage = "有 \(failed) 张图片上传失败，可以重新添加" }
     }
 

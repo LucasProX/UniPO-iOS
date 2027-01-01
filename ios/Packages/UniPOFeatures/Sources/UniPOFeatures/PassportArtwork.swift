@@ -8,30 +8,42 @@ struct PassPaper: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var charged=false
 
-    var art:String {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    // Keep the medal itself in full colour. The card uses ink and a soft
+    // reflected light; changing medals shifts the reflection without tinting it.
+    private var light: UnitPoint {
         switch pin {
-        case "BUD","AURORA": return "passport_forest"
-        case "WEEK","DAWN","ORBIT": return "passport_dusk"
-        case "LUNA": return "passport_moon"
-        case "PEAK": return "passport_peak"
-        default: return "passport_coast"
+        case "BUD", "AURORA": return UnitPoint(x: 0.87, y: 0.26)
+        case "WEEK", "DAWN", "ORBIT": return UnitPoint(x: 0.75, y: 0.12)
+        case "LUNA": return UnitPoint(x: 0.88, y: 0.62)
+        case "PEAK": return UnitPoint(x: 0.66, y: 0.40)
+        default: return UnitPoint(x: 0.9, y: 0.45)
         }
     }
 
-    var body:some View {
-        Image(art).resizable().scaledToFill().id(art).transition(.opacity)
-            .animation(reduced ? nil:UniMotion.transition,value:art)
+    var body: some View {
+        LinearGradient(colors: [Color(hex: 0x1A1919), Color(hex: 0x2B2A29), Color(hex: 0x1F1E1E)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
             .overlay {
-                if reward>0 && !reduced {
-                    GeometryReader { frame in
-                        LinearGradient(colors:[.clear,.white.opacity(0.17),.clear],startPoint:.leading,endPoint:.trailing)
-                            .frame(width:frame.size.width*0.43,height:frame.size.height*1.6)
-                            .rotationEffect(.degrees(20))
-                            .offset(x:frame.size.width*(charged ? 1.2 : -0.78),y:-frame.size.height*0.3)
-                            .onAppear { withAnimation(UniMotion.transition.delay(0.12)) { charged=true } }
+                if contrast != .increased {
+                    RadialGradient(colors: [Color(hex: 0x46433F), .clear], center: light,
+                                   startRadius: 6, endRadius: 168)
+                        .animation(reduced ? nil : UniMotion.transition, value: pin)
+                    if reward > 0 && !reduced {
+                        GeometryReader { frame in
+                            LinearGradient(colors: [.clear, .white.opacity(0.11), .clear],
+                                           startPoint: .leading, endPoint: .trailing)
+                                .frame(width: frame.size.width * 0.43, height: frame.size.height * 1.6)
+                                .rotationEffect(.degrees(20))
+                                .offset(x: frame.size.width * (charged ? 1.2 : -0.78), y: -frame.size.height * 0.3)
+                                .onAppear { withAnimation(UniMotion.expand.delay(0.12)) { charged = true } }
+                                .onDisappear { charged = false }
+                        }
                     }
                 }
-            }.accessibilityHidden(true)
+            }
+            .accessibilityHidden(true)
     }
 }
 

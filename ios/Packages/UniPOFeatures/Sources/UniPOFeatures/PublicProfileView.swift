@@ -15,6 +15,9 @@ struct PublicProfileView: View {
     @State private var loadError: String?
     @State private var actionError: String?
     @State private var followBusy = false
+    // Only the requested direction is confirmed by a successful write. Counts
+    // and the other student's relationship come from the next profile read.
+    @State private var confirmedFollowing: Bool?
     @State private var messageBusy = false
     @State private var blockBusy = false
     @State private var followRequestID: UUID?
@@ -26,8 +29,13 @@ struct PublicProfileView: View {
     @State private var selectedPost: PostView?
     @State private var conversation: ConversationView?
     @State private var generation = 0
-    @State private var previousViewer: TeamViewer?
+    private struct ProfileScope: Hashable {
+        let viewer: TeamViewer
+        let uid: String
+    }
+    @State private var boundScope: ProfileScope?
     private var viewer: TeamViewer { TeamViewer(auth) }
+    private var scope: ProfileScope { ProfileScope(viewer: viewer, uid: uid) }
     /// 对方的主页称号（F15），随成长卡一起读。
     @State private var title: AchievementBadgeView?
 
@@ -35,7 +43,7 @@ struct PublicProfileView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 18) {
-                    if scenePhase == .background || viewer != previousViewer {
+                    if scenePhase == .background || boundScope != scope {
                         Color.clear
                     } else if let value {
                         header(value)
@@ -75,7 +83,7 @@ struct PublicProfileView: View {
             .navigationTitle("个人主页")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let value, !value.mine {
+                if let value, boundScope == scope, !value.mine {
                     UniTopItem(placement: .topBarTrailing) {
                         UniMenu {
                             UniMenuOption("举报", systemImage: "exclamationmark.bubble") {
@@ -96,7 +104,7 @@ struct PublicProfileView: View {
                                 .contentShape(Rectangle())
                         }
                         .accessibilityLabel("更多用户操作")
-                        .disabled(blockBusy)
+                        .disabled(blockBusy || followBusy)
                     }
                 }
                 UniTopItem(placement: .topBarTrailing) { UniBarButton(.close) { dismiss() } }
@@ -108,25 +116,19 @@ struct PublicProfileView: View {
                 if let value { ReportSheet(uid: value.profile.publicUid, name: value.profile.nickname) }
                 else { CampusPageUnavailable("暂时无法查看该用户") }
             }
-            .task(id: viewer) {
-                if let previousViewer, previousViewer != viewer {
-                    selectedPost = nil
-                    conversation = nil
-                    followList = nil
+            .task(id: scope) {
+                guard !Task.isCancelled else { return }
+                if boundScope != scope {
+                    clearRestrictedContent()
+                    boundScope = scope
                     reporting = false
+                    blockBusy = false
+                    blockRequestID = nil
+                    blockConfirmation = nil
+                    actionError = nil
+                    loadError = nil
+                    value = nil
                 }
-                previousViewer = viewer
-                title = nil
-                followBusy = false
-                messageBusy = false
-                blockBusy = false
-                followRequestID = nil
-                messageRequestID = nil
-                blockRequestID = nil
-                blockConfirmation = nil
-                actionError = nil
-                value = nil
-                posts = []
                 await load()
             }
             .onChange(of: scenePhase) { _, phase in
@@ -143,6 +145,7 @@ struct PublicProfileView: View {
             .onReceive(NotificationCenter.default.publisher(for: .unipoRelationshipsChanged)) { note in
                 if let event = note.object as? CampusBlockChange,
                    event.blocked, event.uid == uid, event.revision == auth.authenticationRevision {
+                    value = nil
                     clearRestrictedContent()
                 }
                 if !followBusy && !blockBusy { Task { await load() } }
@@ -211,7 +214,8 @@ struct PublicProfileView: View {
                         statistic(value.stats.following, "关注").contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     Button { followList = FollowListTarget(uid: value.profile.publicUid, kind: .followers) } label: {
-                        statistic(value.stats.followers, "粉丝").contentShape(Rectangle())
+                        statistic(confirmedFollowing == nil ? value.stats.followers : nil, "粉丝")
+                            .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     statistic(value.stats.posts, "作品")
                 }
@@ -220,14 +224,17 @@ struct PublicProfileView: View {
                 .disabled(blockBusy)
             }
             if !value.mine && !value.isBlockedEitherWay {
+                let following = confirmedFollowing ?? value.following
+                let relationship = FollowRelationship(following: following,
+                    followedBy: confirmedFollowing == nil && value.followedBy == true)
                 actions {
-                    Button { Task { await toggleFollow() } } label: {
-                        SocialFollowLabel(title: value.relationship.title, following: value.following,
+                    Button { Task { await toggleFollow(from: following) } } label: {
+                        SocialFollowLabel(title: relationship.title, following: following,
                                           busy: followBusy, wide: true)
                     }
                     .buttonStyle(TactileButton(scale: 0.97, preserveBusyLabel: true))
                     .disabled(followBusy || blockBusy || value.isBlockedEitherWay || user.statusIsUnavailable)
-                    .accessibilityLabel(value.relationship.title)
+                    .accessibilityLabel(relationship.title)
                     .accessibilityIdentifier("profile.follow")
                     Button { Task { await startMessage() } } label: {
                         HStack(spacing: 7) {
@@ -247,11 +254,16 @@ struct PublicProfileView: View {
         .background { ProfileBackdrop(url: value.isBlockedEitherWay ? nil : user.backgroundUrl) }
     }
 
-    private func statistic(_ count: Int, _ title: String) -> some View {
+    private func statistic(_ count: Int?, _ title: String) -> some View {
         VStack(spacing: 3) {
-            Text("\(count)").uniFont(20, weight: .bold).monospacedDigit().foregroundStyle(UniColor.ink)
-                .contentTransition(reduced ? .identity : .numericText(value: Double(count)))
-                .animation(reduced ? nil : UniMotion.change, value: count)
+            if let count {
+                Text("\(count)").uniFont(20, weight: .bold).monospacedDigit().foregroundStyle(UniColor.ink)
+                    .contentTransition(reduced ? .identity : .numericText(value: Double(count)))
+                    .animation(reduced ? nil : UniMotion.change, value: count)
+            } else {
+                Text("—").uniFont(20, weight: .bold).foregroundStyle(UniColor.secondary)
+                    .accessibilityLabel("等待刷新")
+            }
             Text(title).uniFont(10, weight: .semibold).foregroundStyle(UniColor.secondary)
         }.frame(maxWidth: .infinity)
     }
@@ -270,6 +282,7 @@ struct PublicProfileView: View {
 
     private func clearRestrictedContent() {
         generation += 1
+        confirmedFollowing = nil
         messageRequestID = nil
         messageBusy = false
         followRequestID = nil
@@ -282,7 +295,7 @@ struct PublicProfileView: View {
     }
 
     private func recheckPosts() {
-        guard previousViewer == viewer, value?.isBlockedEitherWay == false,
+        guard boundScope == scope, value?.isBlockedEitherWay == false,
               posts.contains(where: { $0.attachment?.requiresPreviewRefresh == true }) else { return }
         generation += 1
         for index in posts.indices where posts[index].attachment?.requiresPreviewRefresh == true {
@@ -292,7 +305,7 @@ struct PublicProfileView: View {
     }
 
     @MainActor private func load() async {
-        guard scenePhase == .active, !Task.isCancelled else { return }
+        guard scenePhase == .active, !Task.isCancelled, boundScope == scope else { return }
         generation += 1
         let currentGeneration = generation
         let owner = viewer
@@ -304,6 +317,7 @@ struct PublicProfileView: View {
             guard !Task.isCancelled, generation == currentGeneration, owner == viewer else { return }
             guard result.profile.publicUid == uid else { throw URLError(.cannotParseResponse) }
             value = result
+            confirmedFollowing = nil
             if result.isBlockedEitherWay { loading = false; clearRestrictedContent() }
             else {
                 let loaded = try await APIClient.shared.publicPosts(uid: uid)
@@ -313,13 +327,20 @@ struct PublicProfileView: View {
         } catch {
             guard !Task.isCancelled, generation == currentGeneration, owner == viewer else { return }
             if teamNeedsReview(error) { value = nil; loading = false; clearRestrictedContent() }
-            loadError = (error as? LocalizedError)?.errorDescription ?? "主页加载失败"
+            if let confirmedFollowing {
+                loadError = confirmedFollowing ? "已关注，粉丝数等待刷新" : "已取消关注，粉丝数等待刷新"
+            } else {
+                loadError = (error as? LocalizedError)?.errorDescription ?? "主页加载失败"
+            }
         }
     }
 
-    private func toggleFollow() async {
+    @MainActor private func toggleFollow(from following: Bool) async {
         guard auth.isAuthenticated else { auth.requireLogin(); return }
-        guard let value, previousViewer == viewer, !value.mine, !followBusy, !blockBusy, !value.isBlockedEitherWay else { return }
+        guard let current = value, boundScope == scope, scenePhase == .active,
+              !current.mine, !followBusy, !blockBusy, !current.isBlockedEitherWay,
+              current.profile.publicUid == uid, !current.profile.statusIsUnavailable,
+              (confirmedFollowing ?? current.following) == following else { return }
         let owner = viewer
         let requestID = UUID()
         followRequestID = requestID
@@ -331,11 +352,16 @@ struct PublicProfileView: View {
             }
         }
         do {
-            _ = try await APIClient.shared.setFollowing(uid: uid, following: !value.following)
-            guard owner == viewer, followRequestID == requestID else { return }
-            await load()
-            guard owner == viewer, followRequestID == requestID else { return }
+            let accepted = try await APIClient.shared.setFollowing(uid: uid, following: !following)
+            guard owner == viewer, boundScope == scope, followRequestID == requestID,
+                  value?.profile.id == current.profile.id, value?.isBlockedEitherWay == false else { return }
+            guard accepted else { throw URLError(.cannotParseResponse) }
+            // A pull-to-refresh started before this write cannot roll it back.
+            generation += 1
+            loading = false
+            confirmedFollowing = !following
             NotificationCenter.default.post(name: .unipoRelationshipsChanged, object: nil)
+            await load()
         } catch {
             guard owner == viewer, followRequestID == requestID else { return }
             actionError = (error as? LocalizedError)?.errorDescription ?? "关注状态更新失败"
@@ -344,7 +370,7 @@ struct PublicProfileView: View {
 
     private func startMessage() async {
         guard auth.isAuthenticated else { auth.requireLogin(); return }
-        guard !messageBusy, !blockBusy, scenePhase == .active, previousViewer == viewer,
+        guard !messageBusy, !blockBusy, scenePhase == .active, boundScope == scope,
               let value, !value.mine, !value.isBlockedEitherWay else { return }
         let owner = viewer
         let requestID = UUID()
@@ -370,7 +396,7 @@ struct PublicProfileView: View {
 
     private func requestBlockChange(blocked: Bool) {
         guard auth.isAuthenticated else { auth.requireLogin(); return }
-        guard let value, !value.mine, value.canManageBlock, !blockBusy else { return }
+        guard let value, !value.mine, value.canManageBlock, !blockBusy, !followBusy else { return }
         guard blocked ? (!value.blocked && !value.blockedBy) : value.blocked else { return }
         blockConfirmation = BlockConfirmation(blocked: blocked)
     }
@@ -378,7 +404,7 @@ struct PublicProfileView: View {
     private func changeBlock(blocked: Bool) async {
         guard auth.isAuthenticated, let current = value, !current.mine, current.canManageBlock, !blockBusy else { return }
         guard blocked ? (!current.blocked && !current.blockedBy) : current.blocked else { return }
-        guard previousViewer == viewer else { return }
+        guard boundScope == scope, !followBusy else { return }
         let owner = viewer
         let requestID = UUID()
         blockRequestID = requestID

@@ -80,12 +80,12 @@ struct ChatReplyGesture: ViewModifier {
                 .background(alignment:.trailing) {
                     Image(systemName:"arrowshape.turn.up.left.fill")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(armed ? Color.white : Color.secondary)
+                        .foregroundStyle(armed ? UniColor.actionInk : UniColor.secondary)
                         .frame(width:34,height:34)
-                        .background(armed ? UniColor.blue : Color.secondary.opacity(0.12),in:Circle())
+                        .background(armed ? UniColor.actionFill : UniColor.paper,in:Circle())
                         .scaleEffect(reduced ? 1 : 0.6 + min(1,distance/threshold)*0.4)
                         .opacity(Double(min(1,distance/threshold)))
-                        .padding(.trailing,7).accessibilityHidden(true)
+                        .padding(.trailing,7).accessibilityHidden(true).allowsHitTesting(false)
                 }
                 .animation(reduced || distance > 0 ? nil : UniMotion.transition,value:distance)
                 .sensoryFeedback(.selection,trigger:armed) { old,new in !old && new }

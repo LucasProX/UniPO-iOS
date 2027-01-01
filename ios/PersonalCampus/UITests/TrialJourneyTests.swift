@@ -268,14 +268,22 @@ final class TrialJourneyTests: XCTestCase {
         require(text)
         require(app.buttons["wall.item.related"])
         capture(app, "trial-68-lost", anchor: app.buttons["wall.item.chat"])
+        tap(app.buttons["wall.item.related"])
+        requirePage(app, "校园互助")
+        back(app, "校园互助", returningTo: app.buttons["wall.item.chat"])
+        require(text)
         // A swipe cannot discard a draft. A cancelled confirmation must
         // preserve it; explicitly discarding it must then return just once.
         let input = app.descendants(matching: .any).matching(identifier: "comment.input").firstMatch
         tap(input)
         input.typeText("123")
-        let backButton = app.navigationBars["PO 详情"].buttons["返回"]
+        let detail = app.navigationBars["PO 详情"]
+        let backButton = detail.buttons["post.unsent.back"]
         require(backButton)
+        XCTAssertTrue((input.value as? String)?.contains("123") == true)
+        XCTAssertTrue(detail.buttons["BackButton"].waitForNonExistence(timeout: 6))
         edgeBack(app)
+        require(detail)
         require(input)
         XCTAssertTrue((input.value as? String)?.contains("123") == true)
         tap(backButton)
@@ -322,13 +330,24 @@ final class TrialJourneyTests: XCTestCase {
         let hour = all.matching(identifier: "time.hour").firstMatch
         require(hour)
         require(minute)
-        let before = minute.value as? String ?? ""
-        XCTAssertNotNil(Int(before))
-        let dy: CGFloat = (Int(before) ?? 0) >= 30 ? 0.30 : 0.70
+        guard let before = Int(minute.value as? String ?? "") else {
+            XCTFail("分钟滚轮缺少读数")
+            return
+        }
+        let dy: CGFloat = before >= 30 ? 0.10 : 0.90
+        let expected = String(format: "%02d", before + (before >= 30 ? -2 : 2))
         minute.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: dy)).tap()
-        let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before), object: minute)
+        let advanced = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: minute)
         XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 8), .completed)
+        let done = app.navigationBars["截止时间"].buttons["完成"]
+        requireEnabled(done)
+        XCTAssertEqual(minute.value as? String, expected)
         capture(app, "trial-71-time-wheel", anchor: minute)
+        let start = minute.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: before >= 30 ? 0.25 : 0.75))
+        let end = minute.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: before >= 30 ? 0.75 : 0.25))
+        start.press(forDuration: 0.12, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.05)
+        requireEnabled(done)
+        XCTAssertNotEqual(minute.value as? String, expected)
         // Swiping back must preserve the original poll deadline and make no submission.
         edgeBack(app)
         XCTAssertTrue(hour.waitForNonExistence(timeout: 8))
@@ -557,7 +576,9 @@ final class TrialJourneyTests: XCTestCase {
         XCTAssertTrue(used.isSelected)
         XCTAssertEqual(summary.label, "已载入 4 件 · 1 件符合")
         let gift = app.switches.matching(identifier: "market.filter.gift").firstMatch
-        tap(gift)
+        requireEnabled(gift)
+        XCTAssertTrue(gift.isHittable)
+        gift.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.50)).tap()
         XCTAssertEqual(summary.label, "已载入 4 件 · 0 件符合")
         tap(app.buttons["market.filter.condition.不限"])
         XCTAssertEqual(summary.label, "已载入 4 件 · 1 件符合")
@@ -1031,7 +1052,8 @@ final class TrialJourneyTests: XCTestCase {
         require(submit)
         XCTAssertFalse(draft.isEnabled || submit.isEnabled)
         capture(app, "trial-67-write-sale", anchor: gift)
-        tap(gift)
+        XCTAssertTrue(gift.isHittable)
+        gift.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.50)).tap()
         requireEnabled(draft)
         XCTAssertFalse(submit.isEnabled)
         tap(app.buttons["market.editor.cancel"])
