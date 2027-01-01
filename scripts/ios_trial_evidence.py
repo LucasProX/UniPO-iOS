@@ -134,6 +134,25 @@ def progress(lines):
     return "prepare"
 
 
+def boot_for_journey(created: str):
+    """Wait for only the simulator verified by fresh_iphone, before any XCTest launch."""
+    require(re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", created),
+            "Expected a dedicated simulator UDID")
+    # Cold starts on hosted Macs can already take three minutes. Keep the boot
+    # deadline separate from XCTest timeouts and never retry an app interaction.
+    timeout = 6 * 60
+    start = time.monotonic()
+    print("UniPO-Trial-Boot starting", flush=True)
+    try:
+        subprocess.run(["xcrun", "simctl", "bootstatus", created, "-b"],
+                       check=True, timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise TimeoutError(f"Simulator boot exceeded {timeout}s before XCTest launch") from None
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(f"Simulator boot failed before XCTest launch (exit {exc.returncode})") from None
+    print(f"UniPO-Trial-Boot ready in {time.monotonic() - start:.1f}s", flush=True)
+
+
 def run_journey(command, project, log, *, timeout=39 * 60):
     start = time.monotonic()
     with log.open("xb") as stream, subprocess.Popen(
@@ -191,11 +210,7 @@ def run(output: Path):
         print(f"UniPO-Trial-Device {runtime} {device}", flush=True)
         result = path / "Journey.xcresult"
         with fresh_iphone(runtime, device) as created:
-            # Give the newly verified simulator time to finish first boot
-            # during compilation, before XCTest starts its app launch timer.
-            subprocess.run(["xcrun", "simctl", "bootstatus", created, "-b"],
-                           check=True, timeout=180, stdout=subprocess.DEVNULL)
-            print("UniPO-Trial-Boot ready", flush=True)
+            boot_for_journey(created)
             log = path / "simulator.log"
             status = run_journey(["xcodebuild", "test", "-project", "UniPO.xcodeproj", "-scheme", "UniPO",
                             "-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + created,
