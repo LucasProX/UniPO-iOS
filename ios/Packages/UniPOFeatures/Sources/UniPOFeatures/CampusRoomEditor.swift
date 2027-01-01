@@ -173,7 +173,7 @@ struct RoomEntrance: View {
             VStack(spacing:14) {
                 RoomIcon(theme:room.theme,size:98,avatarURL:room.avatarUrl)
                 Text(room.title).font(.title2.bold()).multilineTextAlignment(.center)
-                Text("\(room.memberCount) 人 · 群号 \(room.id)").font(.subheadline).foregroundStyle(.secondary)
+                Text("\(room.memberCount) 人 · 群号 \(String(room.id))").font(.subheadline).foregroundStyle(.secondary)
                 if let about = room.about, !about.isEmpty { Text(about).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,8) }
                 Divider().padding(.vertical,8)
                 Group {

@@ -24,7 +24,7 @@ struct FlagForm: View {
                     UniFeedback {
                         Label("已收到你的举报", systemImage: "checkmark.shield")
                     } description: {
-                        Text("记录编号 \(receipt.id)。可在「闲置与圈子」查看进度。")
+                        Text("记录编号 \(String(receipt.id))。可在「闲置与圈子」查看进度。")
                     } actions: {
                         UniNavigationLink("查看处理记录") { CommunityReceiptView(id: receipt.id) }.buttonStyle(UniAction())
                     }
@@ -156,7 +156,7 @@ struct CommunityReviews: View {
                 Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.secondary)
             }
             Text(body).font(.body).lineLimit(3).multilineTextAlignment(.leading)
-            Text("#\(id)  ·  \(MessageTimeline.label(stamp))").font(.caption).foregroundStyle(.secondary)
+            Text("#\(String(id))  ·  \(MessageTimeline.label(stamp))").font(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 14).contentShape(Rectangle())
     }
 

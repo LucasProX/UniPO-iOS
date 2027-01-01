@@ -411,7 +411,7 @@ struct ReportCaseDetailView: View {
             }
         }
         .privacySensitive()
-        .navigationTitle("处理单 #\(caseID)")
+        .navigationTitle("处理单 #\(String(caseID))")
         .navigationBarTitleDisplayMode(.inline)
         .task(id:scope) {
             guard phase == .active else {

@@ -177,7 +177,7 @@ struct CampusRoomInfo: View {
                 VStack(alignment:.leading,spacing:6) {
                     Text(verbatim:room.title).font(.title3.weight(.semibold))
                         .foregroundStyle(UniColor.ink).accessibilityAddTraits(.isHeader)
-                    Text("群号 \(room.id) · \(room.discoverable ? "申请加入" : "仅限邀请")")
+                    Text("群号 \(String(room.id)) · \(room.discoverable ? "申请加入" : "仅限邀请")")
                         .font(.subheadline).foregroundStyle(UniColor.secondary).textSelection(.enabled)
                 }
             }

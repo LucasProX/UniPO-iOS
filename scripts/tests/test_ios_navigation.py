@@ -247,6 +247,18 @@ class PagePresentationTests(unittest.TestCase):
                       'tap(app.buttons["清空搜索"])'):
             self.assertIn(check, tested)
 
+    def test_case_and_chat_identifiers_are_not_localized_as_counts(self):
+        # A SwiftUI LocalizedStringKey prints 41904 as 41,904 in some regions.
+        for name, stem in [("ModerationViews", "caseID"), ("CommunityReviews", "receipt.id"),
+                           ("CommunityReviews", "id"), ("CampusRoomEditor", "room.id"),
+                           ("CampusRoomInfo", "room.id")]:
+            code = (FEATURES / f"{name}.swift").read_text(encoding="utf-8-sig")
+            self.assertIn("\\(String(" + stem + "))", code)
+            self.assertNotRegex(code, r'(?:处理单 #|记录编号 |群号 |Text\(\x22#)\\\(' + re.escape(stem) + r'\)')
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        self.assertIn('let details = "处理单 #41904"', journey)
+        self.assertIn("require(app.navigationBars[details])", journey)
+
     def test_file_disclosure_waits_for_a_current_result_when_the_reader_returns(self):
         finder = (FEATURES / "RoomFinder.swift").read_text(encoding="utf-8-sig")
         for check in ("let restoring = lastWindow == windowKey", "list.clear(preservingWindow: restoring)",
