@@ -191,6 +191,11 @@ def run(output: Path):
         print(f"UniPO-Trial-Device {runtime} {device}", flush=True)
         result = path / "Journey.xcresult"
         with fresh_iphone(runtime, device) as created:
+            # Give the newly verified simulator time to finish first boot
+            # during compilation, before XCTest starts its app launch timer.
+            subprocess.run(["xcrun", "simctl", "bootstatus", created, "-b"],
+                           check=True, timeout=180, stdout=subprocess.DEVNULL)
+            print("UniPO-Trial-Boot ready", flush=True)
             log = path / "simulator.log"
             status = run_journey(["xcodebuild", "test", "-project", "UniPO.xcodeproj", "-scheme", "UniPO",
                             "-configuration", "Debug", "-destination", "platform=iOS Simulator,id=" + created,

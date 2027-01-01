@@ -19,7 +19,7 @@
 
 普通推送不会编译或上传真机包。提交说明以 `[motion] ` 开头时，单独录制交互并保留 `UniPO-iPhone-Motion`，不会生成截图集或 IPA。
 
-只有明确需要真机安装包时，仓库所有者才在「Run workflow」选 `main` 分支，勾选 `build_ipa`，在 `confirm_main` 中输入小写 `main`。同次模拟器测试通过后，工作流会另行编译、验包并保存 `UniPO-iPhone-Unsigned`。它是未签名的 Debug 包，需要自行签装。
+只有明确需要真机安装包时，仓库所有者才在「Run workflow」选 `main` 分支，勾选 `build_ipa`，在 `confirm_main` 中输入小写 `main`。工作流先用 iPhoneOS 编译、验包并保存 `UniPO-iPhone-Unsigned`，再执行完整的模拟器测试。模拟器测试通过后才会保存截图。设备制品只证明编译与验包成功，完整验收还要查看同次作业的测试结果。未签名的 Debug 包需要自行签装。
 
 ## 本地准备
 
