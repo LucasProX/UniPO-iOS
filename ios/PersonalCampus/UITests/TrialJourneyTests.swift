@@ -483,8 +483,17 @@ final class TrialJourneyTests: XCTestCase {
         // their filter. Removing it must reload both direct and group rows.
         tap(app.buttons["只看未读"])
         require(app.buttons["查看全部会话"])
-        tap(app.buttons["inbox.category.通知"])
-        tap(app.buttons["inbox.category.会话"])
+        for category in ["通知", "赞和评论"] {
+            let tab = app.buttons["inbox.category." + category]
+            tap(tab)
+            XCTAssertTrue(tab.isSelected)
+            tap(app.buttons["inbox.category.会话"])
+            XCTAssertFalse(app.staticTexts["登录后查看私信"].exists)
+            XCTAssertFalse(app.buttons["去登录"].exists)
+            require(app.buttons["查看全部会话"])
+            require(direct)
+            require(group)
+        }
         tap(app.buttons["查看全部会话"])
         require(app.buttons["只看未读"])
         require(group)

@@ -14,6 +14,9 @@ struct MessagesView: View {
     @State private var lookupSelection: (id: Int64, viewer: TeamViewer)?
 
     @State private var store = MessagesStore()
+    // The root and the navigation host can appear in either order. A single
+    // handle owns this visit, including opening a push target or a saved draft.
+    @State private var startup: Task<Void, Never>?
     @State private var covers = ChatCovers()
     @State private var rooms = CommunityList<CampusRoom>()
     @State private var localUnreadViewer: TeamViewer?
@@ -72,10 +75,17 @@ struct MessagesView: View {
                 if scenePhase == .background { Color(uiColor:.systemBackground) }
                 else {
                     if let header { header }
-                    if !auth.isAuthenticated || !store.hasVerifiedIdentity { signedOut }
-                    else { list }
+                    if !auth.isAuthenticated || auth.isSessionRecoveryPending {
+                        signedOut
+                    } else if store.hasVerifiedIdentity {
+                        list
+                    } else {
+                        UniLoadingState("正在加载会话…")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
+            .onAppear { activateInbox() }
             .navigationTitle("消息")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(embedded ? .hidden : .automatic, for:.navigationBar)
@@ -148,7 +158,7 @@ struct MessagesView: View {
                     Task { await store.refreshConversationList(); await reloadRooms() }
                 }
             }
-            .task(id: identityKey) { await bootstrap() }
+            .onAppear { activateInbox() }
             .onChange(of: initialConversationId) { _, id in
                 guard let id, id != selected?.id else { return }
                 activeRoom = nil
@@ -159,9 +169,10 @@ struct MessagesView: View {
                 messageDraft = nil
                 initialOwner = TeamViewer(auth)
                 pendingOpen = id
-                Task { await bootstrap() }
+                restartInbox()
             }
             .onChange(of: identityKey) { _, _ in
+                stopInbox()
                 localUnreadViewer = nil
                 origin = nil
                 lookupSelection = nil
@@ -176,6 +187,7 @@ struct MessagesView: View {
                 reportTarget = nil
                 store.synchronize(with: auth)
                 rooms.clear()
+                activateInbox()
             }
             .onCampusBlock(auth) { change in
                 if change.blocked {
@@ -222,8 +234,9 @@ struct MessagesView: View {
                 if scenePhase == .active && selected == nil { Task { await reloadRooms() } }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await bootstrap() } }
+                if phase == .active { restartInbox() }
                 else if phase == .background {
+                    stopInbox()
                     origin = nil
                     lookupSelection = nil
                     presentingThread = nil
@@ -238,6 +251,7 @@ struct MessagesView: View {
                 }
             }
             .onDisappear {
+                stopInbox()
                 store.flushDraft()
             }
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -668,8 +682,35 @@ struct MessagesView: View {
         lookupSelection = nil
     }
 
+    private func stopInbox() {
+        startup?.cancel()
+        startup = nil
+    }
+
+    private func restartInbox() {
+        stopInbox()
+        activateInbox()
+    }
+
+    private func activateInbox() {
+        guard scenePhase == .active else { return }
+        // Bind before awaiting a cancellable load. Switching away from Notices
+        // creates an empty MessagesStore even though AuthStore is still signed in.
+        store.synchronize(with: auth)
+        guard auth.isAuthenticated, !auth.isSessionRecoveryPending, store.hasVerifiedIdentity else {
+            if !auth.isSessionRecoveryPending { overrideRequestedConversation() }
+            return
+        }
+        guard startup == nil else { return }
+        let viewer = TeamViewer(auth)
+        startup = Task { @MainActor in
+            guard !Task.isCancelled, viewer == TeamViewer(auth) else { return }
+            await bootstrap()
+        }
+    }
+
     private func bootstrap() async {
-        guard scenePhase == .active, !Task.isCancelled else { return }
+        guard scenePhase == .active, !Task.isCancelled, !auth.isSessionRecoveryPending else { return }
         store.synchronize(with: auth)
         let viewer = TeamViewer(auth)
         guard viewer.user != nil else {

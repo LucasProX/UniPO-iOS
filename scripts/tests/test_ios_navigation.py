@@ -249,6 +249,16 @@ class PagePresentationTests(unittest.TestCase):
         self.assertIn('app.buttons["查看全文"]', journey)
         self.assertIn('app.buttons["inbox.category.会话"]', journey)
         self.assertIn('app.buttons["查看全部会话"]', journey)
+        self.assertIn('for category in ["通知", "赞和评论"]', journey)
+        self.assertIn('XCTAssertFalse(app.staticTexts["登录后查看私信"].exists)', journey)
+        messages = (FEATURES / "MessagesView.swift").read_text(encoding="utf-8-sig")
+        self.assertNotIn("!auth.isAuthenticated || !store.hasVerifiedIdentity", messages)
+        self.assertIn("else if store.hasVerifiedIdentity", messages)
+        activation = messages.split("private func activateInbox()", 1)[1].split("private func bootstrap()", 1)[0]
+        self.assertLess(activation.index("store.synchronize(with: auth)"), activation.index("startup = Task"))
+        self.assertIn("guard startup == nil", activation)
+        self.assertIn("viewer == TeamViewer(auth)", activation)
+        self.assertIn("startup?.cancel()", messages)
 
     def test_personal_recovery_and_long_text_do_not_hide_the_action(self):
         root = (FEATURES / "RootView.swift").read_text(encoding="utf-8-sig")
