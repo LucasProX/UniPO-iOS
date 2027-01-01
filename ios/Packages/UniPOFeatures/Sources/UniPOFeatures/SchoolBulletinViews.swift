@@ -425,7 +425,10 @@ struct BulletinReader: View {
     @State private var detail: BulletinDetail?
     @State private var working = false
     @State private var editing = false
-    @State private var note = ""
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var feedback = BulletinFeedbackDraft()
+    @State private var feedbackJob: UUID?
+    @State private var feedbackReceipt = 0
     @State private var discardCorrection = false
     @FocusState private var writingCorrection: Bool
     @State private var failure: String?
@@ -433,10 +436,14 @@ struct BulletinReader: View {
     @State private var generation = UUID()
     @State private var classAtDeadline = false
     @State private var localAlertIssue: String?
-    private var identity: String { "\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0)" }
+    private var identity: String { "\(id):\(auth.authenticationRevision):\(auth.profile?.id ?? 0):\(auth.profile?.schoolId ?? 0)" }
 
     private var hasCorrection: Bool {
-        loadedFor == identity && !note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        loadedFor == identity && feedback.belongs(to:id,owner:identity)
+    }
+
+    private var canResume: Bool {
+        hasCorrection && detail != nil && detail?.current.state != "WITHDRAWN"
     }
 
     var body: some View {
@@ -461,16 +468,16 @@ struct BulletinReader: View {
             .uniConfirmationDialog("放弃这条纠错反馈？",isPresented:$discardCorrection,titleVisibility:.visible) {
                 Button("放弃反馈并返回",role:.destructive) {
                     guard discardCorrection, hasCorrection, !working, phase == .active else { return }
-                    note = ""
+                    feedback = BulletinFeedbackDraft()
                     dismiss()
                 }
-                Button("继续填写",role:.cancel) {
-                    if hasCorrection, !working, phase == .active { writingCorrection = true }
+                Button(canResume ? "继续填写" : "留在此页",role:.cancel) {
+                    if canResume, !working, phase == .active { writingCorrection = true }
                 }
             } message: {
                 Text("反馈还没有提交，返回后不会保留这段文字。")
             }
-            .onChange(of:note) { _,_ in discardCorrection = false }
+            .onChange(of:feedback) { _,_ in discardCorrection = false }
     }
 
     private var page: some View {
@@ -481,14 +488,24 @@ struct BulletinReader: View {
                     reader(detail,at:max(clock.date,Date()))
                 }
             } else if let failure {
-                UniErrorState(failure) { Task { await refresh() } }
+                if hasCorrection {
+                    UniDirectory(.reading) {
+                        readOnlyCorrection(failure)
+                        Button("重新加载通知") { Task { await refresh() } }.frame(minHeight:44)
+                    }
+                } else {
+                    UniErrorState(failure) { Task { await refresh() } }
+                }
             } else { UniBusy() }
         }
         .navigationTitle("通知详情").navigationBarTitleDisplayMode(.inline)
         .task(id:identity) {
             if loadedFor != identity {
                 discardCorrection = false
-                note = ""
+                feedback = BulletinFeedbackDraft()
+                feedbackJob = nil
+                feedbackReceipt = 0
+                writingCorrection = false
                 editing = false
                 detail = nil
                 failure = nil
@@ -501,7 +518,10 @@ struct BulletinReader: View {
             if value != .active { discardCorrection = false }
             if value == .background {
                 generation = UUID()
-                working = false; editing = false; detail = nil; note = ""; failure = nil
+                working = false; editing = false; detail = nil; failure = nil
+                feedback = BulletinFeedbackDraft()
+                feedbackJob = nil
+                writingCorrection = false
             }
             if value == .active && !editing && !working { Task { await refresh() } }
         }
@@ -509,6 +529,7 @@ struct BulletinReader: View {
             discardCorrection = false
             generation = UUID()
             working = false
+            feedbackJob = nil
         }
         .fullScreenCover(isPresented:$editing) {
             if loadedFor == identity, let current = detail, current.canEdit, let school = auth.profile?.schoolId {
@@ -558,7 +579,11 @@ struct BulletinReader: View {
                 }
             }
             if let localAlertIssue { Text(localAlertIssue).font(.footnote).foregroundStyle(UniColor.secondary) }
-            if state != "WITHDRAWN" { correction(item) }
+            if state != "WITHDRAWN" {
+                correction(item)
+            } else if hasCorrection {
+                readOnlyCorrection("通知已撤回，反馈无法提交。你仍可复制下面的文字。")
+            }
             if record.canEdit {
                 Section("编辑复核") {
                     ForEach(record.feedback.indices,id:\.self) { index in Text(record.feedback[index]) }
@@ -589,7 +614,9 @@ struct BulletinReader: View {
                     .disabled(working)
             }
         }
-        .overlay(alignment:.top) { if working { UniBusy().padding(8).background(UniColor.surface,in:Capsule()) } }
+        .overlay(alignment:.top) {
+            if working && feedbackJob == nil { UniBusy().padding(8).background(UniColor.surface,in:Capsule()) }
+        }
     }
 
     private func personalRecord(_ item:SchoolBulletin,active:Bool,recorded:Int) -> some View {
@@ -611,27 +638,99 @@ struct BulletinReader: View {
         }
     }
 
+    private func readOnlyCorrection(_ reason:String) -> some View {
+        Section("未提交的反馈") {
+            VStack(alignment:.leading,spacing:10) {
+                Text(reason).font(.subheadline).foregroundStyle(UniColor.inkSoft)
+                Text(verbatim:feedback.message).textSelection(.enabled)
+                    .foregroundStyle(UniColor.ink)
+            }
+            .frame(maxWidth:.infinity,alignment:.leading).padding(15)
+            .uniInsetCard(.neutral)
+        }
+    }
+
+    private func showing(_ item:SchoolBulletin, owner:String) -> Bool {
+        owner == identity && loadedFor == owner && phase == .active && !working
+            && detail?.current.id == item.id && detail?.current.version == item.version
+            && detail?.current.state != "WITHDRAWN"
+    }
+
     private func correction(_ item:SchoolBulletin) -> some View {
-        Section("向编辑纠错") {
-            TextField("说明问题和出处，请勿填写个人资料",text:$note,axis:.vertical)
+        let owner = identity
+        let text = Binding<String>(get:{
+            owner == identity && loadedFor == owner ? feedback.message : ""
+        }, set:{ value in
+            guard showing(item,owner:owner) else { return }
+            feedback.write(value,on:item,owner:owner)
+        })
+        return Section("向编辑纠错") {
+            TextField("说明问题和出处，请勿填写个人资料",text:text,axis:.vertical)
                 .focused($writingCorrection)
                 .accessibilityIdentifier("bulletin.correction.input")
-            Button(item.reported ? "已提交，可更新反馈" : "提交反馈") {
-                let submitted = note
-                let owner = identity
-                let previous = generation
-                Task {
-                    guard owner == identity, loadedFor == owner, generation == previous,
-                          detail?.current.id == item.id, detail?.current.version == item.version,
-                          note == submitted else { return }
-                    let accepted = await update {
-                        try await APIClient.shared.correctBulletin(item,message:submitted)
+            if let version = feedback.version, version != item.version {
+                VStack(alignment:.leading,spacing:6) {
+                    Text("反馈写于第 \(version) 版，当前是第 \(item.version) 版。请先核对修订内容。")
+                        .font(.subheadline).foregroundStyle(UniColor.inkSoft)
+                    if version < item.version {
+                        Button("已核对第 \(item.version) 版") {
+                            guard showing(item,owner:owner) else { return }
+                            feedback.confirmEdition(item,owner:owner)
+                        }
+                        .frame(minHeight:44).buttonStyle(.plain).font(.subheadline.bold())
+                        .accessibilityIdentifier("bulletin.correction.review")
+                    } else {
+                        Button("重新加载通知") { Task { await refresh() } }
+                            .frame(minHeight:44).buttonStyle(.plain)
                     }
-                    guard let accepted, generation == accepted, owner == identity,
-                          note == submitted else { return }
-                    note = ""
                 }
-            }.disabled(note.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || note.utf16.count > 400)
+                .padding(14).uniInsetCard(.sun)
+            }
+            feedbackActions(item,owner:owner)
+        }
+    }
+
+    private func feedbackActions(_ item:SchoolBulletin,owner:String) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment:.leading,spacing:10))
+            : AnyLayout(HStackLayout(spacing:12))
+        let title = item.reported ? (hasCorrection ? "更新反馈" : "已提交") : "提交反馈"
+        let ready = feedback.canSubmit(item,owner:owner)
+        return layout {
+            UniWritingMeter("反馈",text:feedback.message,limit:BulletinFeedbackDraft.limit)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            Button { submitCorrection(item,owner:owner) } label: {
+                UniCommitLabel(title,pending:feedbackJob != nil,receipt:feedbackReceipt)
+            }
+            .buttonStyle(.plain)
+            .opacity(ready || feedbackJob != nil || item.reported ? 1 : 0.5)
+            .disabled(!ready || feedbackJob != nil)
+            .accessibilityIdentifier("bulletin.correction.submit")
+        }
+    }
+
+    private func submitCorrection(_ item:SchoolBulletin,owner:String) {
+        let submitted = feedback
+        let previous = generation
+        guard feedbackJob == nil, showing(item,owner:owner), submitted.canSubmit(item,owner:owner) else { return }
+        let job = UUID()
+        feedbackJob = job
+        Task {
+            defer { if feedbackJob == job { feedbackJob = nil } }
+            guard feedbackJob == job, generation == previous, feedback == submitted,
+                  showing(item,owner:owner) else { return }
+            let accepted = await update {
+                let result = try await APIClient.shared.correctBulletin(item,message:submitted.message)
+                guard submitted.received(result.current,owner:owner) else {
+                    throw ToolIssue("未能确认反馈状态，请重新加载通知。")
+                }
+                return result
+            }
+            guard let accepted, generation == accepted, feedbackJob == job,
+                  owner == identity, feedback == submitted else { return }
+            writingCorrection = false
+            feedback = BulletinFeedbackDraft()
+            feedbackReceipt &+= 1
         }
     }
 

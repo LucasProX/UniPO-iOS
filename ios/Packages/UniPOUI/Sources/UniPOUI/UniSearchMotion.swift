@@ -9,9 +9,12 @@ private struct SearchWindow: Shape {
         get { fraction }
         set { fraction = newValue }
     }
+    func visibleWidth(in width: CGFloat) -> CGFloat {
+        max(0, width - max(0, width - 44) * fraction)
+    }
     func path(in rect: CGRect) -> Path {
         let travel = max(0, rect.width - 44 - inset)
-        let width = max(0, rect.width - max(0, rect.width - 44) * fraction)
+        let width = visibleWidth(in: rect.width)
         let frame = CGRect(x: travel * fraction, y: 0, width: width, height: rect.height)
         let radius = min(rect.height / 2, UniRadius.control + 11 * fraction)
         return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: frame)
@@ -37,6 +40,7 @@ private struct SearchMotion: ViewModifier {
         let compact = activate != nil && progress >= 0.5
         let fraction: CGFloat = reduce ? (compact ? 1 : 0) : progress
         let travel = max(0, width - 44 - inset)
+        let window = SearchWindow(fraction: fraction, inset: inset)
         // Only the editor goes transparent. An overlay attached to a disabled
         // TextField can remain visible to VoiceOver but reject all touches.
         ZStack(alignment: .leading) {
@@ -45,7 +49,7 @@ private struct SearchMotion: ViewModifier {
                 .allowsHitTesting(!compact)
                 .accessibilityHidden(compact)
                 .background(UniColor.paper.opacity(min(1, fraction * 2)))
-                .clipShape(SearchWindow(fraction: fraction, inset: inset))
+                .clipShape(window)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
 
             if !caption.isEmpty {
@@ -56,14 +60,16 @@ private struct SearchMotion: ViewModifier {
                     .accessibilityHidden(!compact).allowsHitTesting(false)
             }
 
-            // This is real layout space in the current writing direction. The
-            // visible lens and the system hit frame travel as one 44 pt button.
+            // If the scroll rests midway, the editor can already be hidden.
+            // The whole remaining pill then opens it, down to the last 44 pt.
             HStack(spacing: 0) {
                 Color.clear.frame(width: travel * fraction, height: 1)
                     .allowsHitTesting(false).accessibilityHidden(true)
                 if let activate {
                     Button(action: activate) {
-                        lens.contentShape(Rectangle())
+                        lens.frame(width: compact ? max(44, window.visibleWidth(in: width)) : 44,
+                                   alignment: .leading)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("展开搜索")

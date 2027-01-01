@@ -226,6 +226,52 @@ public struct BulletinDetail: Decodable {
     }
 }
 
+/// Editing stays tied to the notice that was on screen at the first meaningful
+/// keystroke. A reload can change the edition, but it cannot approve a new one.
+public struct BulletinFeedbackDraft: Equatable, Sendable {
+    public static let limit = 400
+    public private(set) var message = ""
+    public private(set) var version: Int?
+    private var noticeID = ""
+    private var owner = ""
+
+    public init() {}
+
+    public func belongs(to id: String, owner: String) -> Bool {
+        version != nil && noticeID == id && self.owner == owner
+    }
+
+    public mutating func write(_ text: String, on item: SchoolBulletin, owner: String) {
+        guard !owner.isEmpty, !item.id.isEmpty, item.version > 0, item.state != "WITHDRAWN",
+              version == nil || belongs(to: item.id, owner: owner) else { return }
+        message = text
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            version = nil
+            noticeID = ""
+            self.owner = ""
+        } else if version == nil {
+            version = item.version
+            noticeID = item.id
+            self.owner = owner
+        }
+    }
+
+    public mutating func confirmEdition(_ item: SchoolBulletin, owner: String) {
+        guard let version, item.version > version, item.state != "WITHDRAWN",
+              belongs(to: item.id, owner: owner) else { return }
+        self.version = item.version
+    }
+
+    public func canSubmit(_ item: SchoolBulletin, owner: String) -> Bool {
+        belongs(to: item.id, owner: owner) && version == item.version
+            && item.state != "WITHDRAWN" && message.utf16.count <= Self.limit
+    }
+
+    public func received(_ item: SchoolBulletin, owner: String) -> Bool {
+        item.reported && canSubmit(item, owner: owner)
+    }
+}
+
 public struct BulletinDraft: Codable, Equatable {
     public let id: String
     public let version: Int

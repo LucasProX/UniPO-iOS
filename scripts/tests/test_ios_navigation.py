@@ -210,11 +210,32 @@ class PagePresentationTests(unittest.TestCase):
         self.assertIn("Color.clear.frame(width: travel * fraction", motion)
         self.assertIn('compact ? "search.compact.open" : "search.field.focus"', motion)
         self.assertNotIn(".offset(x: travel", motion)
+        self.assertIn(".clipShape(window)", motion)
+        self.assertIn("let width = visibleWidth(in: rect.width)", motion)
+        self.assertIn("compact ? max(44, window.visibleWidth(in: width)) : 44", motion)
         journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
         tested = journey.split('capture(app, "trial-78-tools-folded"', 1)[1].split("\n    }", 1)[0]
         for check in ("tap(compact)", "compact.frame.height", "field.isHittable", 'field.typeText("PDF")',
                       'tap(app.buttons["清空搜索"])'):
             self.assertIn(check, tested)
+
+    def test_notice_correction_checks_the_writer_edition_and_actual_receipt(self):
+        source = (FEATURES / "SchoolBulletinViews.swift").read_text(encoding="utf-8-sig").split("struct BulletinReader: View", 1)[1]
+        for guard in ("feedback.belongs(to:id,owner:identity)", "feedback.write(value,on:item,owner:owner)",
+                      "feedback.confirmEdition(item,owner:owner)", "submitted.canSubmit(item,owner:owner)",
+                      "feedbackJob == job", "feedback == submitted", "generation == accepted",
+                      "feedbackReceipt &+= 1", "readOnlyCorrection(failure)", "UniWritingMeter"):
+            self.assertIn(guard, source)
+        action = source.split("private func submitCorrection", 1)[1].split("private func save(", 1)[0]
+        proof = action.index("submitted.received(result.current,owner:owner)")
+        self.assertLess(action.index("correctBulletin(item,message:submitted.message)"), proof)
+        self.assertLess(proof, action.index("feedback = BulletinFeedbackDraft()"))
+        self.assertLess(action.index("generation == accepted"), action.index("feedbackReceipt &+= 1"))
+        journey = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
+        correction = journey.split("private func checkBulletinDraft", 1)[1].split("private func checkPersonalPages", 1)[0]
+        for step in ('field.typeText("456")', 'tap(app.buttons["继续填写"])', 'tap(app.buttons["放弃反馈并返回"])',
+                     'field.typeText("789")', "tap(submit)", 'submit.label.contains("已提交")'):
+            self.assertIn(step, correction)
 
     def test_the_clock_and_the_writer_wait_for_real_values(self):
         ui = IOS / "Packages/UniPOUI/Sources/UniPOUI"

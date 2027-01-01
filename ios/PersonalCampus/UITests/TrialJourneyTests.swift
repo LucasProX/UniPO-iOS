@@ -1304,6 +1304,32 @@ final class TrialJourneyTests: XCTestCase {
         tap(app.buttons["放弃反馈并返回"])
         XCTAssertTrue(bar.waitForNonExistence(timeout: 8))
         require(exam)
+
+        // Re-open the same version to distinguish explicit discard from
+        // submission. This copy of the reader talks only to the local campus.
+        tap(exam)
+        requirePage(app, "通知详情")
+        revealDetail(app, field)
+        XCTAssertFalse((field.value as? String)?.contains("456") == true)
+        tap(field)
+        field.typeText("789")
+        require(close)
+        let submit = app.buttons["bulletin.correction.submit"]
+        for _ in 0..<3 {
+            if submit.exists && submit.isHittable { break }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.76, dy: 0.42))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -120)),
+                       withVelocity: .slow, thenHoldForDuration: 0.16)
+        }
+        requireEnabled(submit)
+        tap(submit)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 8))
+        revealDetail(app, submit)
+        XCTAssertTrue(submit.label.contains("已提交"), "未收到本次通知反馈的回执 \(submit.label)")
+        XCTAssertFalse(submit.isEnabled)
+        require(field)
+        XCTAssertFalse((field.value as? String)?.contains("789") == true)
+        back(app, "通知详情", returningTo: exam)
     }
 
     @MainActor private func checkPersonalPages(_ app: XCUIApplication) {

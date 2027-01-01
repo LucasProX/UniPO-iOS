@@ -2,6 +2,57 @@ import XCTest
 @testable import UniPOCore
 
 final class SchoolBulletinTests: XCTestCase {
+    func testCorrectionStaysWithTheEditionUntilTheWriterConfirms() throws {
+        let original = try sample()
+        let revision = try sample(properties: ["version":3])
+        let other = try sample(properties: ["id":"b","version":3])
+        let withdrawn = try sample(properties: ["version":4, "state":"WITHDRAWN", "reported":true])
+        var draft = BulletinFeedbackDraft()
+        draft.write("  \n", on:original, owner:"one")
+        XCTAssertNil(draft.version)
+        draft.write("材料不是两份", on:original, owner:"one")
+        XCTAssertTrue(draft.canSubmit(original, owner:"one"))
+        draft.write("材料应为一份", on:revision, owner:"one")
+        XCTAssertEqual(draft.version,2)
+        XCTAssertFalse(draft.canSubmit(revision, owner:"one"))
+        draft.confirmEdition(other, owner:"one")
+        draft.confirmEdition(revision, owner:"two")
+        draft.confirmEdition(withdrawn, owner:"one")
+        draft.write("覆盖", on:other, owner:"one")
+        draft.write("覆盖", on:revision, owner:"two")
+        XCTAssertEqual(draft.version,2)
+        XCTAssertEqual(draft.message,"材料应为一份")
+        draft.confirmEdition(revision, owner:"one")
+        XCTAssertTrue(draft.canSubmit(revision, owner:"one"))
+        draft.confirmEdition(original, owner:"one")
+        XCTAssertEqual(draft.version,3)
+        XCTAssertFalse(draft.canSubmit(withdrawn, owner:"one"))
+        XCTAssertFalse(draft.received(withdrawn, owner:"one"))
+        draft.write("", on:revision, owner:"one")
+        XCTAssertFalse(draft.canSubmit(revision, owner:"one"))
+        XCTAssertFalse(draft.belongs(to:revision.id, owner:"one"))
+    }
+
+    func testCorrectionLengthAndReceiptAreBoundToTheSameWriterAndNotice() throws {
+        let initial = try sample()
+        let acknowledged = try sample(properties:["reported":true])
+        let first = String(repeating:"🎓",count:200)
+        var draft = BulletinFeedbackDraft()
+        draft.write(first + "好", on:initial, owner:"one")
+        XCTAssertFalse(draft.canSubmit(initial, owner:"one"))
+        draft.write(first, on:initial, owner:"one")
+        XCTAssertTrue(draft.canSubmit(initial, owner:"one"))
+        XCTAssertFalse(draft.received(initial, owner:"one"))
+        XCTAssertFalse(draft.received(acknowledged, owner:"two"))
+        for extra in [["version":3], ["id":"b"], ["state":"WITHDRAWN"]] as [[String:Any]] {
+            let other = try sample(properties:extra.merging(["reported":true]) { lhs, _ in lhs })
+            XCTAssertFalse(draft.received(other, owner:"one"))
+        }
+        XCTAssertTrue(draft.received(acknowledged, owner:"one"))
+        draft.write("", on:initial, owner:"one")
+        XCTAssertFalse(draft.received(acknowledged, owner:"one"))
+    }
+
     func testRevisionAndWithdrawalIncludeTheOriginalSchoolAndConfirmedEdition() throws {
         let source = try sample()
         var draft = BulletinDraft(source,schoolId:41)
