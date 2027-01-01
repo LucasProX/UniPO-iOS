@@ -132,7 +132,7 @@ final class TrialDutiesTests: XCTestCase {
         XCTAssertEqual(found.title, mail.title)
     }
 
-    func testSchoolMandateAndNoticeSignature() throws {
+    private func publishNoticeAsAuthority() throws -> (String, String, BulletinDraft, BulletinDetail) {
         try select(1)
         let application: IdentityRequest = try runRoute("governance/applications","POST",[
             "role":"SCHOOL_AUTHORITY", "organization":"青岚大学教务处","statement":"考试安排与校内公告","expectedSchoolId":1
@@ -163,6 +163,46 @@ final class TrialDutiesTests: XCTestCase {
         let first: BulletinDetail = try runRoute(notice, "PUT", draft.body)
         XCTAssertEqual(first.current.publisherName, draft.sourceName)
         XCTAssertTrue(first.current.official)
+        return (path, notice, draft, first)
+    }
+
+    func testCorrectionChecksEditionAndWithdrawalEvenWithTheNewestVersionNumber() throws {
+        let (_,notice,draft,first) = try publishNoticeAsAuthority()
+        let path = notice + "/feedback"
+        let v1 = first.current.version
+        try select(8)
+        let text = String(repeating:"🎓", count:200)
+        XCTAssertThrowsError(try runRoute(path,"POST",["version":v1,"message":text + "!"],as:BulletinDetail.self))
+        let accepted: BulletinDetail = try runRoute(path,"POST",["version":v1,"message":text])
+        XCTAssertTrue(accepted.current.reported)
+        XCTAssertTrue(accepted.feedback.isEmpty)
+        try select(1)
+        let inbox: BulletinDetail = try runRoute(notice)
+        XCTAssertEqual(inbox.feedback,[text])
+        var withdrawal = draft.body
+        withdrawal["version"] = v1
+        withdrawal["state"] = "WITHDRAWN"
+        withdrawal["changeNote"] = "调整后另行通知"
+        let closed: BulletinDetail = try runRoute(notice,"PUT",withdrawal)
+        XCTAssertEqual(closed.current.version,v1 + 1)
+        try select(8)
+        for version in [v1,closed.current.version] {
+            let form: TrialRow = ["version":version,"message":"这条不能发送"]
+            XCTAssertThrowsError(try runRoute(path,"POST",form,as:BulletinDetail.self)) { error in
+                guard case APIError.server("STATE_CONFLICT",_,409) = error else {
+                    return XCTFail("撤回或改版应返回冲突，实际为 \(error)")
+                }
+            }
+        }
+        let reread: BulletinDetail = try runRoute(notice)
+        XCTAssertFalse(reread.current.reported)
+        try select(1)
+        let final: BulletinDetail = try runRoute(notice)
+        XCTAssertTrue(final.feedback.isEmpty)
+    }
+
+    func testSchoolMandateAndNoticeSignature() throws {
+        let (path,notice,draft,first) = try publishNoticeAsAuthority()
         try select(8)
         let _: BulletinDetail = try runRoute(notice + "/follow", "PUT", query:["enabled":"true"])
         let progress = try first.current.recordBody(true)

@@ -702,7 +702,13 @@ extension TrialCampus {
                 progress.append(next)
                 record["progress"] = progress
             case ("POST","feedback"):
-                guard version == form.tdInt("version"), !form.tdTrim("message").isEmpty else { throw deny("请刷新通知并填写反馈") }
+                guard version == form.tdInt("version"), old.tdText("state") != "WITHDRAWN" else {
+                    throw APIError.server(code:"STATE_CONFLICT",message:"通知已更新或撤回，请重新核对",status:409)
+                }
+                guard !form.tdTrim("message").isEmpty,
+                      form.tdText("message").utf16.count <= BulletinFeedbackDraft.limit else {
+                    throw deny("请填写 400 字以内的反馈")
+                }
                 var feedback = (record["reports"] as? [TrialRow] ?? []).filter {
                     $0.tdInt("account") != who || $0.tdInt("version") != version
                 }

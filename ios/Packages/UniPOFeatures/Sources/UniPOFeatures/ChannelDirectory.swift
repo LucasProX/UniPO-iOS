@@ -394,7 +394,7 @@ private struct CircleDirectoryRow: View {
 
 extension View {
     func channelAlert(_ problem: Binding<String?>) -> some View {
-        alert("操作提示", isPresented: Binding(get: { problem.wrappedValue != nil },
+        uniAlert("操作提示", isPresented: Binding(get: { problem.wrappedValue != nil },
               set: { if !$0 { problem.wrappedValue = nil } })) {
             Button("知道了", role: .cancel) {}
         } message: { Text(problem.wrappedValue ?? "") }

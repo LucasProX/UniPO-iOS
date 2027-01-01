@@ -165,6 +165,9 @@ class PagePresentationTests(unittest.TestCase):
             with self.subTest(component=path.name):
                 self.assertNotRegex(code, r"(?m)^\s*(?:return\s+)?NavigationLink\s*[(\{]")
                 self.assertNotRegex(code, r"\.navigationDestination\s*\(")
+                # A modifier called inside a View extension may have implicit
+                # self. A leading period is not required in that form.
+                self.assertNotRegex(code, r"\b(?:alert|confirmationDialog|contextMenu)\s*\(")
         root = (FEATURES / "RootView.swift").read_text(encoding="utf-8-sig")
         self.assertIn(".allowsHitTesting(!showCompose)", root)
         self.assertNotRegex(root, r"fullScreenCover\(isPresented:\s*\$showCompose")
@@ -516,6 +519,12 @@ class PagePresentationTests(unittest.TestCase):
         test = (IOS / "PersonalCampus/UITests/TrialJourneyTests.swift").read_text(encoding="utf-8-sig")
         self.assertEqual([name[6:8] for name in capture_names()], [f"{i:02d}" for i in range(1,83)])
         self.assertEqual(test.count("app.screenshot()"), 1)
+        capture = test.split("private func capture(", 1)[1].split("let shot = XCTAttachment", 1)[0]
+        for check in ("banner.waitForNonExistence", "alert.waitForNonExistence",
+                      "!app.alerts.firstMatch.exists", "!app.keyboards.firstMatch.exists",
+                      "anchor.frame.intersects(app.frame)", "app.state == .runningForeground"):
+            self.assertIn(check, capture)
+        self.assertNotIn(".tap()", capture)
         for detail in ("group.info.members", "group.info.files", "chat.file.preview", "circle.file.832",
                        "market.saved.801", "course.editor.name", "activity.roster.summary", "passport.level",
                        "collection.post.108", "history.item.闲置", "bulletin.detail.title", "grades.summary",

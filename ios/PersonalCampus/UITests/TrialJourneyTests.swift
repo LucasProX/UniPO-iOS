@@ -124,21 +124,30 @@ final class TrialJourneyTests: XCTestCase {
     private func capture(_ app: XCUIApplication, _ name: String, anchor: XCUIElement,
                          file: StaticString = #filePath, line: UInt = #line) {
         require(anchor, file: file, line: line)
-        guard app.state == .runningForeground, anchor.frame.intersects(app.frame),
+        // A newly booted simulator or a relaunch can briefly put a foreground
+        // banner over the page. Do not accept a permission or dismiss any alert.
+        let springboard = XCUIApplication(bundleIdentifier:"com.apple.springboard")
+        let banner = springboard.descendants(matching:.any).matching(
+            NSPredicate(format:"label CONTAINS[c] %@", "Apple Intelligence")).firstMatch
+        if banner.exists && !banner.waitForNonExistence(timeout:15) {
+            XCTFail("系统横幅尚未收起 \(name)", file:file, line:line)
+            return
+        }
+        let alert = app.alerts.firstMatch
+        if alert.exists {
+            print("UniPO-Journey-Alert \(name) \(alert.debugDescription.prefix(1200))")
+            if !alert.waitForNonExistence(timeout:15) {
+                XCTFail("页面仍有弹窗 \(name)\n\(alert.debugDescription.prefix(2500))", file:file, line:line)
+                return
+            }
+        }
+        guard app.state == .runningForeground, anchor.exists, anchor.frame.intersects(app.frame),
               !app.alerts.firstMatch.exists, !app.keyboards.firstMatch.exists,
               (name == "trial-77-draft-confirmation" ||
                !app.descendants(matching: .any).matching(identifier: "unipo.dialog").firstMatch.exists),
               !app.buttons["campus.guest.school"].exists else {
-            XCTFail("体验校园页面未就绪 \(name)", file: file, line: line)
+            XCTFail("体验校园页面未就绪 \(name)\n\(app.debugDescription.prefix(7000))", file:file, line:line)
             return
-        }
-        // A freshly booted simulator can show a first-run Apple Intelligence banner
-        // over the course toolbar. Wait it out, then capture only the application.
-        let springboard = XCUIApplication(bundleIdentifier:"com.apple.springboard")
-        let banner = springboard.descendants(matching:.any).matching(
-            NSPredicate(format:"label CONTAINS[c] %@", "Apple Intelligence")).firstMatch
-        if banner.exists {
-            XCTAssertTrue(banner.waitForNonExistence(timeout:15), "系统横幅尚未收起",file:file,line:line)
         }
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
